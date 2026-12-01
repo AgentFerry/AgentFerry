@@ -77,6 +77,8 @@ node dist/src/cli.js serve --open
 
 面板只监听 `127.0.0.1`，不上传任何数据。
 
+> 如果 `npm install` 在下载 Electron 二进制时失败，重试，或把 `ELECTRON_MIRROR` 指向镜像。CLI、测试和 `npm run build` 不需要 Electron 二进制；只有 `npm run desktop` / `npm run dist` 需要。
+
 桌面壳：
 
 ```bash

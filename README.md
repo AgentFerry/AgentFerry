@@ -83,6 +83,8 @@ node dist/src/cli.js serve --open
 
 The dashboard binds to `127.0.0.1` only. Nothing is sent anywhere.
 
+> If `npm install` fails while downloading the Electron binary, retry or point `ELECTRON_MIRROR` at a mirror. The CLI, tests and `npm run build` do not need the Electron binary; only `npm run desktop` / `npm run dist` do.
+
 ### Desktop shell
 
 ```bash
