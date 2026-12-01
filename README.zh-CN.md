@@ -86,6 +86,14 @@ npm run desktop     # Electron，复用同一个本地服务
 npm run dist        # 打包 Windows NSIS / macOS dmg / Linux AppImage、deb
 ```
 
+**Windows `.exe`：** 详细步骤见 [docs/BUILD-WINDOWS.md](docs/BUILD-WINDOWS.md)。最短路径：
+
+```powershell
+npm ci
+npm run dist:win      # release\AgentFerry-0.1.0-x64.exe（安装包）
+npm run pack:win      # release\win-unpacked\AgentFerry.exe（免安装文件夹）
+```
+
 ---
 
 ## 摆渡一次对话

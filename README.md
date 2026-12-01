@@ -94,6 +94,14 @@ npm run dist        # packaged installers via electron-builder
 
 Electron packaging targets Windows NSIS, macOS dmg/zip, and Linux AppImage/deb. The shell is a thin wrapper around the same HTTP service used by `agentferry serve`.
 
+**Windows `.exe`:** see [docs/BUILD-WINDOWS.md](docs/BUILD-WINDOWS.md). The short version:
+
+```powershell
+npm ci
+npm run dist:win      # release\AgentFerry-0.1.0-x64.exe (installer)
+npm run pack:win      # release\win-unpacked\AgentFerry.exe (no install)
+```
+
 ---
 
 ## Ferry a conversation
