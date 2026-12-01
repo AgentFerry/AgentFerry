@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>AgentFerry — session library</title>
+    <meta
+      name="description"
+      content="A local-first library for every coding-agent conversation on this machine, with loss-aware ferries between agents."
+    />
+    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="extras.css" />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <div class="grain" aria-hidden="true"></div>
+    <div class="app">
+      <aside class="rail">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" fill="none">
+              <path d="M4 21c4-6 8-6 12 0s8 6 12 0" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+              <path d="M6 12h20M20 7l6 5-6 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <div class="brand-text">
+            <div class="brand-name">AgentFerry</div>
+            <div class="brand-sub">会话摆渡 · local-first</div>
+          </div>
+        </div>
+
+        <nav class="nav" aria-label="Primary">
+          <button class="nav-item is-active" data-view="library">
+            <span class="nav-icon" data-icon="stack"></span>
+            <span class="nav-label">Library</span>
+            <span class="nav-count" id="nav-sessions">0</span>
+          </button>
+          <button class="nav-item" data-view="ferries">
+            <span class="nav-icon" data-icon="route"></span>
+            <span class="nav-label">Ferries</span>
+            <span class="nav-count" id="nav-ferries">0</span>
+          </button>
+          <button class="nav-item" data-view="agents">
+            <span class="nav-icon" data-icon="grid"></span>
+            <span class="nav-label">Agents</span>
+            <span class="nav-count" id="nav-agents">0</span>
+          </button>
+        </nav>
+
+        <div class="rail-section">
+          <div class="rail-label">
+            <span>Agents on this machine</span>
+            <span class="rail-label-count" id="agent-total">0</span>
+          </div>
+          <div class="agent-filters" id="agent-filters"></div>
+        </div>
+
+        <div class="rail-foot">
+          <div class="scan-state">
+            <span class="status-dot" id="scan-dot"></span>
+            <span id="scan-label">Ready</span>
+          </div>
+          <button class="scan-btn" id="scan-btn">
+            <span data-icon="radar"></span>
+            <span>Scan now</span>
+          </button>
+          <div class="data-dir" id="data-dir" title="">~/.agentferry</div>
+          <div class="rail-version"><span id="version">0.1.0</span> · MIT · offline</div>
+        </div>
+      </aside>
+
+      <main class="main">
+        <header class="topbar">
+          <div class="crumb">
+            <span class="eyebrow">Local session library</span>
+            <span class="slash">/</span>
+            <span class="crumb-current" id="view-crumb">All sessions</span>
+          </div>
+          <div class="top-actions">
+            <label class="search">
+              <span class="search-icon" data-icon="search"></span>
+              <input
+                id="search-input"
+                type="search"
+                placeholder="Search every agent, project, tool call…"
+                autocomplete="off"
+                spellcheck="false"
+                aria-label="Search sessions"
+              />
+              <kbd>/</kbd>
+            </label>
+            <button class="icon-btn" id="refresh-btn" title="Rescan all agents" aria-label="Rescan">
+              <span data-icon="refresh"></span>
+            </button>
+          </div>
+        </header>
+
+        <section class="view is-active" id="view-library">
+          <div class="hero">
+            <div class="hero-copy">
+              <div class="eyebrow accent">The whole shelf</div>
+              <h1 id="hero-title">Sessions</h1>
+              <p id="hero-sub">Conversations from every agent on this machine, in one quiet place.</p>
+            </div>
+            <div class="hero-metrics" id="hero-metrics"></div>
+          </div>
+
+          <div class="toolbar">
+            <div class="chips" id="filter-chips"></div>
+            <div class="toolbar-right">
+              <label class="select-wrap">
+                <span class="select-label">Project</span>
+                <select id="project-select" aria-label="Filter by project"></select>
+              </label>
+              <span class="result-count" id="result-count"></span>
+            </div>
+          </div>
+
+          <div class="scan-banner" id="scan-banner" hidden>
+            <div class="scan-banner-text">
+              <span class="pulse"></span>
+              <strong>Reading local stores</strong>
+              <span id="scan-banner-detail">Claude Code, Codex, Cursor…</span>
+            </div>
+            <div class="scan-bar"><span></span></div>
+          </div>
+
+          <div class="session-list" id="session-list" aria-live="polite"></div>
+        </section>
+
+        <section class="view" id="view-ferries">
+          <div class="hero compact">
+            <div class="hero-copy">
+              <div class="eyebrow accent">Provenance ledger</div>
+              <h1>Ferries</h1>
+              <p>Every copy you made between agents. Sources are never moved or deleted.</p>
+            </div>
+          </div>
+          <div id="ferry-list" class="ferry-list"></div>
+        </section>
+
+        <section class="view" id="view-agents">
+          <div class="hero compact">
+            <div class="hero-copy">
+              <div class="eyebrow accent">Coverage &amp; honesty</div>
+              <h1>Agents</h1>
+              <p>What can be read, what can be written, and where continuity gets lossy.</p>
+            </div>
+          </div>
+          <div id="agent-summary" class="agent-summary"></div>
+          <div id="agent-table" class="agent-table"></div>
+        </section>
+      </main>
+
+      <aside class="detail" id="detail" aria-hidden="true">
+        <div class="detail-scrim" id="detail-scrim"></div>
+        <div class="detail-panel" role="dialog" aria-modal="false" aria-label="Session detail">
+          <div class="detail-top">
+            <span class="eyebrow">Session</span>
+            <button class="icon-btn ghost" id="detail-close" aria-label="Close details">
+              <span data-icon="close"></span>
+            </button>
+          </div>
+          <div id="detail-content" class="detail-content"></div>
+        </div>
+      </aside>
+    </div>
+
+    <div id="modal-root"></div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <script src="app.js" defer></script>
+  </body>
+</html>
