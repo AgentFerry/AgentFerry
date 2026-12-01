@@ -27,7 +27,7 @@ win:
       arch:
         - x64
         - arm64
-  icon: build/icon.png
+  icon: build/icon.ico
   artifactName: AgentFerry-${version}-${arch}.${ext}
 
 nsis:

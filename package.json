@@ -21,6 +21,8 @@
     "desktop": "npm run build && electron .",
     "pack": "npm run build && electron-builder --dir",
     "dist": "npm run build && electron-builder",
+    "dist:win": "npm run build && electron-builder --win nsis --x64",
+    "pack:win": "npm run build && electron-builder --dir --win --x64",
     "test": "npm run build && node --test dist/test/*.test.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "screenshots": "node scripts/build-demo.mjs && node scripts/screenshot.mjs ui/demo-list.html docs/screenshot.png 1440 1000 && node scripts/screenshot-modal.mjs"
