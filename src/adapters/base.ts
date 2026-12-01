@@ -267,7 +267,7 @@ export function parseContent(
         block.tool_use_id ?? block.call_id ?? block.callId ?? block.toolCallId ?? block.id ?? "",
       );
       const output = extractText(
-        block.content ?? block.output ?? block.result ?? block.response ?? block,
+        block.content ?? block.output ?? block.result ?? block.response ?? block.toolResult ?? block,
       );
       addToolResult(c, base, callId, output, block.is_error === true || block.isError === true);
       continue;
