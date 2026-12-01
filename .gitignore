@@ -1,0 +1,6 @@
+node_modules/
+dist/
+release/
+.agentferry/
+*.log
+.DS_Store
