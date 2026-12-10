@@ -158,6 +158,12 @@
   negotiate `delta` or `zstd` is never sent either. The migration runner takes
   a Postgres advisory lock, so two servers starting at once can't race the
   same migration.
+- **A conversation taken from a server carries on here.** The Server page's
+  session view has **Carry into an agent**: the conversation is written into
+  Claude Code, Codex, Grok Build, Pi or oh-my-pi's own store on this computer
+  as a new session of that agent, in the folder it ran in, and opens from the
+  agent's history (`sessions.CarryArchive`, the same converter the Sessions
+  page's carry uses). Saving the JSON under `server-pulls/` stays available.
 - **Conversation archive on a self-hosted server.** Desktops push the sessions
   of their agents to another AgentFerry (a Remote agentferry provider) with
   `agentferry archive push`, and read back what the user's other computers

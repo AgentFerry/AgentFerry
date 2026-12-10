@@ -313,6 +313,10 @@ func serverLinkRoutes(mux *http.ServeMux, w Windows) {
 			Device string `json:"device"`
 			Agent  string `json:"agent"`
 			Key    string `json:"key"`
+			// To carries the conversation into that agent here: the file it
+			// keeps for the new session, into Cwd when one is named.
+			To  string `json:"to"`
+			Cwd string `json:"cwd"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, 1<<14)).Decode(&in); err != nil {
 			fail(rw, err)
@@ -335,6 +339,32 @@ func serverLinkRoutes(mux *http.ServeMux, w Windows) {
 			fail(rw, errors.New("the server has no conversation for that session"))
 			return
 		}
+		if in.To != "" {
+			var archived struct {
+				Agent string          `json:"agent"`
+				Title string          `json:"title"`
+				Cwd   string          `json:"cwd"`
+				Parts []sessions.Part `json:"parts"`
+			}
+			if err := json.Unmarshal(s.Payload, &archived); err != nil {
+				fail(rw, err)
+				return
+			}
+			cwd := in.Cwd
+			if cwd == "" {
+				cwd = archived.Cwd
+			}
+			got, err := sessions.CarryArchive(archived.Agent, archived.Parts, cwd, archived.Title, in.To)
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, map[string]string{
+				"agent": got.Agent, "session": got.ID,
+				"path": tilde(got.Path), "command": got.Command,
+			})
+			return
+		}
 		dir := filepath.Join(serverPullsDir(), safeName(in.Device, "device"), safeName(in.Agent, "agent"))
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			fail(rw, err)
@@ -346,6 +376,9 @@ func serverLinkRoutes(mux *http.ServeMux, w Windows) {
 			return
 		}
 		writeJSON(rw, map[string]string{"path": tilde(p), "dir": tilde(dir)})
+	})
+	mux.HandleFunc("GET /api/server-link/carry/targets", func(rw http.ResponseWriter, r *http.Request) {
+		writeJSON(rw, map[string]any{"agents": sessions.CarryTargets()})
 	})
 	mux.HandleFunc("POST /api/server-link/revoke", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct {

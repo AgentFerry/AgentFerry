@@ -186,7 +186,7 @@ func TestServerLinkRoutes(t *testing.T) {
 	fs := &fakeServer{
 		devices: []serverlink.Device{{ID: "dev-1", Name: "desk", Current: true}, {ID: "dev-2", Name: "laptop"}},
 		session: serverlink.Session{Agent: "claude", Key: "s1", Title: "T", Device: "dev-2",
-			Payload: json.RawMessage(`{"version":1,"agent":"claude","id":"s1","parts":[{"role":"user","kind":"text","text":"hi"}]}`)},
+			Payload: json.RawMessage(`{"version":1,"agent":"claude","id":"s1","cwd":"/work/app","parts":[{"role":"user","kind":"text","text":"hi"}]}`)},
 	}
 	srv := httptest.NewServer(fs.handler())
 	defer srv.Close()
@@ -291,6 +291,27 @@ func TestServerLinkRoutes(t *testing.T) {
 	b, err := os.ReadFile(saved)
 	if err != nil || !strings.Contains(string(b), `"agent":"claude"`) {
 		t.Fatalf("saved = %s, %v", b, err)
+	}
+
+	// carrying the same conversation into an agent here writes a session of
+	// that agent's own, which its listing then shows
+	if w, agents := do("GET", "/api/server-link/carry/targets", ""); w.Code != 200 || len(agents["agents"].([]any)) == 0 {
+		t.Fatalf("carry targets: %d %s", w.Code, w.Body)
+	}
+	w, carried := do("POST", "/api/server-link/save", `{"device":"dev-2","agent":"claude","key":"s1","to":"claude"}`)
+	if w.Code != 200 {
+		t.Fatalf("carry: %d %s", w.Code, w.Body)
+	}
+	id, _ := carried["session"].(string)
+	if id == "" {
+		t.Fatalf("carry = %v", carried)
+	}
+	matches, _ := filepath.Glob(filepath.Join(claude, "projects", "*", id+".jsonl"))
+	if len(matches) != 1 {
+		t.Fatalf("the carried session isn't in the agent's store: %v", matches)
+	}
+	if body, err := os.ReadFile(matches[0]); err != nil || !strings.Contains(string(body), "hi") {
+		t.Fatalf("the carried session = %s, %v", body, err)
 	}
 
 	// sharing, and the inbox with its one delivery

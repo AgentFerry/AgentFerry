@@ -60,6 +60,19 @@ func carries(s Session) []Carry {
 	return out
 }
 
+// CarryTargets are the agents a conversation taken from a server can be
+// written into here: a conversion target installed on this computer, in the
+// order they are offered.
+func CarryTargets() []string {
+	var out []string
+	for _, to := range []string{"claude", "codex", "grok", "pi", "omp"} {
+		if agentThere(to) {
+			out = append(out, to)
+		}
+	}
+	return out
+}
+
 // inFolder is a shell line running run in the folder cwd.
 func inFolder(cwd, run string) string {
 	if runtime.GOOS == "windows" {

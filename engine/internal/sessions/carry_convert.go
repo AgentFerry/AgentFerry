@@ -42,9 +42,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/agentferry/agentferry/engine/internal/codexsummary"
 	"github.com/agentferry/agentferry/engine/internal/proc"
+	"github.com/google/uuid"
 )
 
 // carryItem is one thing said in a conversation, in neither agent's form.
@@ -228,30 +228,84 @@ func CarryOver(s Session, to string) (CarryResult, error) {
 	if err != nil {
 		return CarryResult{}, err
 	}
+	r, err := writeCarryItems(items, s.Cwd, s.Title, s.Agent, to)
+	if err != nil {
+		return CarryResult{}, err
+	}
+	carried[key] = r
+	return r, nil
+}
+
+// CarryArchive writes an archived conversation — a push's parts, as a server
+// hands them back — into a new session of agent to in cwd, as if it had been
+// carried over from one of from's: a conversation taken from a server
+// carries on in the agent here. It says the new session's id, file and how
+// to open it.
+func CarryArchive(from string, parts []Part, cwd, title, to string) (CarryResult, error) {
+	if strings.TrimSpace(cwd) == "" {
+		return CarryResult{}, errors.New("the conversation has no folder to carry into")
+	}
+	if !agentThere(to) {
+		return CarryResult{}, fmt.Errorf("%s isn't installed on this computer", to)
+	}
+	var items []carryItem
+	call, n := "", 0
+	for _, p := range parts {
+		switch p.Kind {
+		case "tool_use":
+			n++
+			call = fmt.Sprintf("a%d", n)
+			items = append(items, carryItem{Kind: "call", Name: p.Name, Input: p.Text, ID: call})
+		case "tool_result":
+			items = append(items, carryItem{Kind: "result", Text: p.Text, ID: call})
+		case "thinking":
+			if strings.TrimSpace(p.Text) != "" {
+				items = append(items, carryItem{Kind: "assistant", Text: p.Text})
+			}
+		case "", "text":
+			if strings.TrimSpace(p.Text) == "" {
+				continue
+			}
+			switch p.Role {
+			case "user":
+				items = append(items, carryItem{Kind: "user", Text: p.Text})
+			case "assistant":
+				items = append(items, carryItem{Kind: "assistant", Text: p.Text})
+			}
+		}
+	}
+	return writeCarryItems(items, cwd, title, from, to)
+}
+
+// writeCarryItems pairs the calls with their results and writes the items as
+// a new session of agent to in cwd.
+func writeCarryItems(items []carryItem, cwd, title, from, to string) (CarryResult, error) {
 	items = pairCarry(items)
 	if !saysSomething(items) {
 		return CarryResult{}, errors.New("nothing was said in the session")
 	}
 	var r CarryResult
+	var err error
 	switch to {
 	case "claude":
-		r, err = writeClaudeCarry(s.Cwd, items, time.Now())
+		r, err = writeClaudeCarry(cwd, items, time.Now())
 	case "codex":
-		r, err = writeCodexCarry(CodexDir(), s.Cwd, items, time.Now())
+		r, err = writeCodexCarry(CodexDir(), cwd, items, time.Now())
 	case "opencode":
-		r, err = writeOpenCodeCarry(s.Agent, s.Cwd, s.Title, items, time.Now())
+		r, err = writeOpenCodeCarry(from, cwd, title, items, time.Now())
 	case "grok":
-		r, err = writeGrokCarry(GrokDir(), s.Cwd, s.Title, items, time.Now())
+		r, err = writeGrokCarry(GrokDir(), cwd, title, items, time.Now())
 	case "pi":
-		r, err = writePiCarry(s.Cwd, items, time.Now())
+		r, err = writePiCarry(cwd, items, time.Now())
 	case "omp":
-		r, err = writeOmpCarry(s.Cwd, s.Title, items, time.Now())
+		r, err = writeOmpCarry(cwd, title, items, time.Now())
+	default:
+		return CarryResult{}, fmt.Errorf("a conversation can't be carried into %s", to)
 	}
 	if err != nil {
 		return CarryResult{}, err
 	}
-	r.Command = resumeCommand("", to, r.ID, s.Cwd, r.Path)
-	carried[key] = r
+	r.Command = resumeCommand("", to, r.ID, cwd, r.Path)
 	return r, nil
 }
 
