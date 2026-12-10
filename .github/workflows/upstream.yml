@@ -1,0 +1,59 @@
+# Watches yetone/magpie once a day and keeps one issue with what landed
+# since the commit engine/UPSTREAM pins. Maintainer tooling only: the
+# shipped app never reads this, and nothing upstream is vendored by it.
+name: upstream
+
+on:
+  schedule:
+    - cron: "17 1 * * *" # 01:17 UTC, 09:17 in China
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: upstream
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    name: compare with yetone/magpie
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: What changed since the pin
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node scripts/upstream.mjs --json > upstream.json
+          node scripts/upstream.mjs --report upstream-report.md || true
+          cat upstream-report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the issue current
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          ahead=$(node -p "require('./upstream.json').ahead")
+          if [ "$ahead" = "0" ]; then
+            echo "up to date with upstream"
+            exit 0
+          fi
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .has_issues)" != "true" ]; then
+            echo "issues are off for this repository: the report is above"
+            exit 0
+          fi
+          title="Upstream Magpie changes"
+          number=$(gh issue list --state open --limit 100 \
+            --search "in:title \"$title\"" \
+            --json number,title --jq ".[] | select(.title == \"$title\") | .number" | head -n1)
+          if [ -n "$number" ]; then
+            gh issue edit "$number" --body-file upstream-report.md
+          else
+            gh issue create --title "$title" --body-file upstream-report.md
+          fi

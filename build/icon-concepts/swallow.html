@@ -1,0 +1,857 @@
+<title>AgentFerry 燕子图标</title>
+<meta name="viewport-fit-sides" content="cover">
+<meta name="claude:search" content="AgentFerry 的新图标方向：一只燕子。分叉尾羽对应模型路由，迁徙对应跨 agent / 跨机器，归巢对应本地持久库。页面展示 128/64/32/16 尺寸阶梯、单色剪影、小尺寸简化版，并与上一版 Vault Route 的复杂度做对照。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+  /* One bird, one silhouette: the fork is anatomy, not another symbol. */
+  :root {
+    --bg: #f3f5f1;
+    --surface: #fbfcfa;
+    --stage: #edf1eb;
+    --ink: #0e1713;
+    --muted: #5d6b65;
+    --line: #d9e0db;
+    --grid: rgba(14, 23, 19, 0.055);
+    --accent: #0b6e5b;
+    --swatch-light-bg: #f1f4ef;
+    --swatch-light-ink: #0c1210;
+    --swatch-dark-bg: #050907;
+    --swatch-dark-ink: #edf5f1;
+    --shadow: 0 22px 50px rgba(10, 30, 24, 0.16);
+    --font-display: "Space Grotesk", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --font-body: "Inter", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #080c0a;
+      --surface: #0d1411;
+      --stage: #111a16;
+      --ink: #e9f1ed;
+      --muted: #93a39c;
+      --line: #22302a;
+      --grid: rgba(233, 241, 237, 0.055);
+      --accent: #5eead4;
+      --swatch-light-bg: #f1f4ef;
+      --swatch-light-ink: #0c1210;
+      --swatch-dark-bg: #050907;
+      --swatch-dark-ink: #edf5f1;
+      --shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #080c0a;
+    --surface: #0d1411;
+    --stage: #111a16;
+    --ink: #e9f1ed;
+    --muted: #93a39c;
+    --line: #22302a;
+    --grid: rgba(233, 241, 237, 0.055);
+    --accent: #5eead4;
+    --swatch-light-bg: #f1f4ef;
+    --swatch-light-ink: #0c1210;
+    --swatch-dark-bg: #050907;
+    --swatch-dark-ink: #edf5f1;
+    --shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: 15.5px;
+    line-height: 1.7;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: clamp(28px, 5vw, 56px) 56px;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  .page {
+    width: min(1080px, 100%);
+    margin: 0 auto;
+  }
+
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 20px;
+    padding-bottom: 28px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    margin: 0 0 14px;
+    color: var(--accent);
+    font: 500 11px/1 var(--font-mono);
+    letter-spacing: 0.11em;
+    text-transform: uppercase;
+  }
+  .eyebrow::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 2px;
+    background: var(--accent);
+  }
+
+  h1 {
+    margin: 0;
+    max-width: 16ch;
+    font-family: var(--font-display);
+    font-size: clamp(34px, 5.1vw, 54px);
+    font-weight: 600;
+    line-height: 1.04;
+    letter-spacing: -0.035em;
+    text-wrap: balance;
+  }
+
+  .lede {
+    margin: 16px 0 0;
+    max-width: 58ch;
+    color: var(--muted);
+    font-size: 15px;
+    line-height: 1.75;
+  }
+
+  .head-note {
+    margin: 0;
+    padding-bottom: 4px;
+    color: var(--muted);
+    font: 400 11px/1.7 var(--font-mono);
+    letter-spacing: 0.02em;
+    text-align: right;
+    white-space: nowrap;
+  }
+  .head-note strong {
+    display: block;
+    color: var(--ink);
+    font-weight: 500;
+  }
+
+  .hero {
+    display: grid;
+    grid-template-columns: 360px minmax(0, 1fr);
+    gap: clamp(28px, 5vw, 56px);
+    align-items: start;
+    padding-block: clamp(34px, 5vw, 52px);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .specimen {
+    position: sticky;
+    top: 24px;
+    display: grid;
+    gap: 10px;
+  }
+
+  .stage {
+    aspect-ratio: 1;
+    display: grid;
+    place-items: center;
+    background-color: var(--stage);
+    background-image:
+      linear-gradient(to right, var(--grid) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
+    background-size: 24px 24px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    overflow: hidden;
+  }
+
+  .mark {
+    display: block;
+    filter: drop-shadow(var(--shadow));
+  }
+  .mark-lg { width: min(250px, 70%); height: auto; aspect-ratio: 1; }
+
+  .stage-caption {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    color: var(--muted);
+    font: 400 10.5px/1.5 var(--font-mono);
+    letter-spacing: 0.03em;
+  }
+
+  .id-row {
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+  }
+  .id {
+    color: var(--accent);
+    font: 500 12px/1 var(--font-mono);
+    letter-spacing: 0.1em;
+  }
+  h2 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: clamp(26px, 3.4vw, 34px);
+    font-weight: 600;
+    line-height: 1.1;
+    letter-spacing: -0.025em;
+  }
+
+  .kicker {
+    margin: 10px 0 0;
+    color: var(--ink);
+    font-size: 15px;
+    font-weight: 500;
+  }
+
+  .why {
+    margin: 10px 0 0;
+    max-width: 56ch;
+    color: var(--muted);
+    font-size: 14.5px;
+    line-height: 1.78;
+  }
+
+  .tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 18px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .tags li {
+    padding: 5px 10px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    color: var(--muted);
+    font: 400 11px/1.3 var(--font-mono);
+    letter-spacing: 0.02em;
+  }
+  .tags li:first-child {
+    border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
+    color: var(--accent);
+  }
+
+  .story {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 26px;
+  }
+  .story > div {
+    padding: 14px 16px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--surface) 72%, transparent);
+  }
+  .story .num {
+    color: var(--accent);
+    font: 500 10.5px/1 var(--font-mono);
+    letter-spacing: 0.08em;
+  }
+  .story b {
+    display: block;
+    margin-top: 8px;
+    font-family: var(--font-display);
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  .story p {
+    margin: 5px 0 0;
+    color: var(--muted);
+    font-size: 12.5px;
+    line-height: 1.6;
+  }
+
+  .band {
+    padding-block: clamp(30px, 4vw, 44px);
+    border-bottom: 1px solid var(--line);
+  }
+  .band-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 24px;
+  }
+  .band-head .eyebrow { margin-bottom: 8px; }
+  .band h3 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: clamp(21px, 2.6vw, 26px);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+  .note {
+    margin: 14px 0 0;
+    max-width: 62ch;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.7;
+  }
+
+  .ladder {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: clamp(22px, 4vw, 38px);
+  }
+
+  .size {
+    display: grid;
+    justify-items: center;
+    gap: 9px;
+  }
+  .size .mark { filter: none; }
+  .size span {
+    color: var(--muted);
+    font: 400 10px/1 var(--font-mono);
+    letter-spacing: 0.05em;
+  }
+  .s128 { width: 128px; height: 128px; }
+  .s64 { width: 64px; height: 64px; }
+  .s32 { width: 32px; height: 32px; }
+  .s16 { width: 16px; height: 16px; }
+
+  .mono-set {
+    display: flex;
+    gap: 8px;
+    margin-left: auto;
+  }
+  .mono {
+    display: grid;
+    gap: 6px;
+    justify-items: center;
+  }
+  .mono-swatch {
+    width: 58px;
+    height: 44px;
+    display: grid;
+    place-items: center;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+  }
+  .mono-swatch.light { background: var(--swatch-light-bg); color: var(--swatch-light-ink); }
+  .mono-swatch.dark { background: var(--swatch-dark-bg); color: var(--swatch-dark-ink); border-color: #1b2722; }
+  .glyph { width: 26px; height: 26px; display: block; }
+  .mono small {
+    color: var(--muted);
+    font: 400 10px/1 var(--font-mono);
+    letter-spacing: 0.04em;
+  }
+
+  .small-compare {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 16px;
+  }
+  .small-card {
+    display: grid;
+    gap: 12px;
+    padding: 18px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--surface) 64%, transparent);
+  }
+  .small-card h4 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  .small-card p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.65;
+  }
+  .small-row {
+    display: flex;
+    align-items: flex-end;
+    gap: 20px;
+    padding: 14px;
+    border-radius: 10px;
+    background-color: var(--stage);
+    background-image:
+      linear-gradient(to right, var(--grid) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
+    background-size: 20px 20px;
+  }
+
+  .palette {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+  }
+  .palette-card {
+    display: grid;
+    gap: 10px;
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--surface) 64%, transparent);
+  }
+  .palette-card.recommended {
+    border-color: color-mix(in srgb, var(--accent) 46%, var(--line));
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent);
+  }
+  .palette-stage {
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 18px;
+    min-height: 126px;
+    padding: 14px;
+    border-radius: 10px;
+    background-color: var(--stage);
+    background-image:
+      linear-gradient(to right, var(--grid) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
+    background-size: 20px 20px;
+  }
+  .palette-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .palette-id {
+    color: var(--accent);
+    font: 500 10.5px/1 var(--font-mono);
+    letter-spacing: 0.08em;
+  }
+  .palette-card h4 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  .palette-card code {
+    color: var(--muted);
+    font: 400 10.5px/1.4 var(--font-mono);
+    letter-spacing: 0.01em;
+  }
+  .palette-card p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12.5px;
+    line-height: 1.6;
+  }
+
+  .contrast {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 16px;
+    align-items: stretch;
+  }  .contrast-card {
+    display: grid;
+    gap: 12px;
+    padding: 18px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--surface) 64%, transparent);
+  }
+  .contrast-stage {
+    display: grid;
+    place-items: center;
+    min-height: 142px;
+    border-radius: 10px;
+    background-color: var(--stage);
+    background-image:
+      linear-gradient(to right, var(--grid) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
+    background-size: 20px 20px;
+  }
+  .contrast-card .label {
+    color: var(--accent);
+    font: 500 10.5px/1.3 var(--font-mono);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+  .contrast-card h4 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 17px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  .contrast-card p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.68;
+  }
+
+  .split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+    gap: clamp(24px, 4vw, 48px);
+    align-items: start;
+  }
+  .split h3 {
+    margin: 0 0 12px;
+    font-family: var(--font-display);
+    font-size: clamp(21px, 2.6vw, 26px);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+  .split p {
+    margin: 0;
+    max-width: 56ch;
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 1.75;
+  }
+  .split p + p { margin-top: 10px; }
+
+  .ink-compare {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .ink-card {
+    display: grid;
+    gap: 8px;
+    justify-items: center;
+  }
+  .ink-stage {
+    width: 132px;
+    height: 132px;
+    display: grid;
+    place-items: center;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+  }
+  .ink-stage.pale { background-color: var(--stage); }
+  .ink-stage.light { background: var(--swatch-light-bg); color: var(--swatch-light-ink); }
+  .ink-stage.dark { background: var(--swatch-dark-bg); color: var(--swatch-dark-ink); border-color: #1b2722; }
+  .ink-stage svg { width: 104px; height: 104px; }
+  .ink-card span {
+    color: var(--muted);
+    font: 400 10px/1.3 var(--font-mono);
+    letter-spacing: 0.04em;
+    text-align: center;
+  }
+
+  footer {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    gap: clamp(24px, 5vw, 56px);
+    padding-top: 40px;
+  }
+  footer h3 {
+    margin: 0 0 10px;
+    font-family: var(--font-display);
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  footer p {
+    margin: 0;
+    max-width: 58ch;
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 1.75;
+  }
+  footer p + p { margin-top: 10px; }
+  .reply {
+    margin-top: 16px;
+    color: var(--ink);
+    font: 500 13px/1.6 var(--font-mono);
+    letter-spacing: 0.02em;
+  }
+  .reply b {
+    color: var(--accent);
+    font-weight: 500;
+  }
+
+  @media (max-width: 820px) {
+    .hero, .split, footer { grid-template-columns: minmax(0, 1fr); }
+    .specimen { position: static; max-width: 360px; }
+    .stage { max-width: 360px; }
+    .mark-lg { width: 210px; }
+    .head-note { text-align: left; }
+    .story, .small-compare, .contrast, .palette { grid-template-columns: minmax(0, 1fr); }
+    .mono-set { margin-left: 0; }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .mark { transition: transform 220ms cubic-bezier(0.3, 0, 0.3, 1); }
+    .stage:hover .mark-lg { transform: scale(1.03); }
+  }
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="tile-mint" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#DDF7EC"/>
+      <stop offset="1" stop-color="#BFE8DB"/>
+    </linearGradient>
+    <linearGradient id="tile-teal" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#14574B"/>
+      <stop offset="1" stop-color="#0A342D"/>
+    </linearGradient>
+    <linearGradient id="tile-pine" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1A4A3C"/>
+      <stop offset="1" stop-color="#0D2E26"/>
+    </linearGradient>
+    <linearGradient id="tile-ocean" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#163A4E"/>
+      <stop offset="1" stop-color="#0A2332"/>
+    </linearGradient>
+    <linearGradient id="tile-paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F7F3E8"/>
+      <stop offset="1" stop-color="#E9E1CF"/>
+    </linearGradient>
+    <linearGradient id="tile-current" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0C1210"/>
+      <stop offset="1" stop-color="#070C0A"/>
+    </linearGradient>
+
+    <path id="swallow-shape" fill-rule="evenodd" d="M40 18 C38 16 36 15 34 15 C31 15 29 16 27 18 L7 5 C12 13 18 19 24 22 C22 24 19 25 16 26 L3 20 C7 24 11 26 15 28 L5 37 C9 33 13 31 18 30 C22 29 26 28 29 27 C32 26 34 24 35 22 C37 21 39 19 40 18 Z M35.5 17.8 C36.16 17.8 36.7 18.34 36.7 19 C36.7 19.66 36.16 20.2 35.5 20.2 C34.84 20.2 34.3 19.66 34.3 19 C34.3 18.34 34.84 17.8 35.5 17.8 Z"/>
+    <path id="swallow-shape-small" d="M40 18 C38 16 36 15 34 15 C31 15 29 16 27 18 L7 5 C12 13 18 19 24 22 C22 24 19 25 16 26 L6 21 C9 24 12 26 15 28 L7 35 C10 32 14 30 18 30 C22 29 26 28 29 27 C32 26 34 24 35 22 C37 21 39 19 40 18 Z"/>
+
+    <g id="mark-swallow">
+      <rect width="44" height="44" rx="9.9" fill="url(#tile-mint)"/>
+      <use href="#swallow-shape" fill="#0B3B32"/>
+    </g>
+    <g id="mark-swallow-small">
+      <rect width="44" height="44" rx="9.9" fill="url(#tile-mint)"/>
+      <use href="#swallow-shape-small" fill="#0B3B32"/>
+    </g>
+    <g id="mark-swallow-teal">
+      <rect width="44" height="44" rx="9.9" fill="url(#tile-teal)"/>
+      <use href="#swallow-shape" fill="#5EEAD4"/>
+    </g>
+    <g id="mark-swallow-pine">
+      <rect width="44" height="44" rx="9.9" fill="url(#tile-pine)"/>
+      <use href="#swallow-shape" fill="#5EEAD4"/>
+    </g>
+    <g id="mark-swallow-ocean">
+      <rect width="44" height="44" rx="9.9" fill="url(#tile-ocean)"/>
+      <use href="#swallow-shape" fill="#5EEAD4"/>
+    </g>
+    <g id="mark-swallow-paper">
+      <rect width="44" height="44" rx="9.9" fill="url(#tile-paper)"/>
+      <use href="#swallow-shape" fill="#123B32"/>
+    </g>
+    <g id="mark-swallow-current">
+      <rect width="44" height="44" rx="9.9" fill="url(#tile-current)"/>
+      <use href="#swallow-shape" fill="#5EEAD4"/>
+    </g>
+
+    <g id="glyph-swallow">
+      <mask id="gm-swallow" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x="0" y="0" width="44" height="44">
+        <use href="#swallow-shape" fill="#fff"/>
+      </mask>
+      <rect width="44" height="44" fill="currentColor" mask="url(#gm-swallow)"/>
+    </g>
+    <g id="glyph-swallow-small">
+      <mask id="gm-swallow-small" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x="0" y="0" width="44" height="44">
+        <use href="#swallow-shape-small" fill="#fff"/>
+      </mask>
+      <rect width="44" height="44" fill="currentColor" mask="url(#gm-swallow-small)"/>
+    </g>
+
+    <g id="mark-vault">
+      <rect width="44" height="44" rx="9.9" fill="#0C1411"/>
+      <rect x="9" y="2" width="26" height="12" rx="4" fill="#A7F3E4"/>
+      <rect x="15" y="6" width="14" height="2.2" rx="1.1" fill="#0C1411"/>
+      <path d="M22 14 L22 18 L10 25 M22 18 L34 25" fill="none" stroke="#A7F3E4" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+      <path fill="#5EEAD4" d="M5 28 C5 25 10 24 22 24 C34 24 39 25 39 28 L39 37 C39 40 34 42 22 42 C10 42 5 40 5 37 Z"/>
+      <rect x="5" y="31" width="34" height="2.5" fill="#0C1411"/>
+      <rect x="5" y="37" width="34" height="2.5" fill="#0C1411"/>
+    </g>
+
+  </defs>
+</svg>
+
+<div class="page">
+  <header>
+    <div>
+      <p class="eyebrow">AgentFerry · Swallow</p>
+      <h1>让会话飞过去</h1>
+      <p class="lede">上一版 Vault 用了气泡、Y 分叉、数据库三个符号；这次只用一只燕子。形状不动，只把底色从近黑绿换成浅薄荷，鸟从薄荷换成深松。</p>
+    </div>
+    <p class="head-note"><strong>底色 v2</strong>浅薄荷 + 深松<br>128 → 16px</p>
+  </header>
+
+  <section class="hero">
+    <div class="specimen">
+      <div class="stage">
+        <svg class="mark mark-lg" viewBox="0 0 44 44" role="img" aria-label="燕子图标"><use href="#mark-swallow"/></svg>
+      </div>
+      <div class="stage-caption"><span>应用图标</span><span>512 × 512</span></div>
+    </div>
+    <div>
+      <div class="id-row"><span class="id">01</span><h2>Swallow / 燕子</h2></div>
+      <p class="kicker">一只鸟，把迁徙、分叉、归巢讲完。</p>
+      <p class="why">燕子是候鸟：跨 agent、跨机器，像换季一样自然。它的尾羽天生分叉，正好是模型路由的 Y；它又总会回到同一个巢，对应本地持久库。底色从近黑绿换成浅薄荷，鸟从薄荷换成深松：浅底上更像剪影，深色桌面上也不沉。</p>
+      <ul class="tags"><li>浅底深鸟</li><li>分叉尾 = 路由</li><li>一只鸟 / 一个轮廓</li></ul>
+      <div class="story">
+        <div><span class="num">01</span><b>迁徙</b><p>跨 agent、跨机器；会话不该被锁在一台电脑里。</p></div>
+        <div><span class="num">02</span><b>分叉尾</b><p>尾羽天然是一个 Y；模型路由不用再画一个分叉。</p></div>
+        <div><span class="num">03</span><b>归巢</b><p>燕子回到同一个巢；对应本地持久库和长期记忆。</p></div>
+      </div>
+      <p class="note">巢不画出来。再画一个巢，就又回到四个元素——这只鸟只负责“飞”和“回来”。</p>
+    </div>
+  </section>
+
+  <section class="band">
+    <div class="band-head">
+      <div>
+        <p class="eyebrow">Palette</p>
+        <h3>五种底色</h3>
+      </div>
+      <p class="note" style="margin:0; text-align:right;">推荐 01 浅薄荷<br>保留深色选 02 深青</p>
+    </div>
+    <div class="palette">
+      <article class="palette-card recommended">
+        <div class="palette-stage"><svg width="104" height="104" viewBox="0 0 44 44" aria-hidden="true"><use href="#mark-swallow"/></svg><svg width="36" height="36" viewBox="0 0 44 44" aria-hidden="true"><use href="#mark-swallow"/></svg></div>
+        <div class="palette-meta"><span class="palette-id">01</span><h4>浅薄荷</h4><code>#DDF7EC → #BFE8DB</code></div>
+        <p>浅底深鸟，最轻的一版；眼睛是浅色洞。</p>
+      </article>
+      <article class="palette-card">
+        <div class="palette-stage"><svg width="104" height="104" viewBox="0 0 44 44" aria-hidden="true"><use href="#mark-swallow-teal"/></svg><svg width="36" height="36" viewBox="0 0 44 44" aria-hidden="true"><use href="#mark-swallow-teal"/></svg></div>
+        <div class="palette-meta"><span class="palette-id">02</span><h4>深青</h4><code>#14574B → #0A342D</code></div>
+        <p>保留薄荷鸟，只是不再近黑；深色外观用这版。</p>
+      </article>
+      <article class="palette-card">
+        <div class="palette-stage"><svg width="104" height="104" viewBox="0 0 44 44" aria-hidden="true"><use href="#mark-swallow-pine"/></svg><svg width="36" height="36" viewBox="0 0 44 44" aria-hidden="true"><use href="#mark-swallow-pine"/></svg></div>
+        <div class="palette-meta"><span class="palette-id">03</span><h4>松林</h4><code>#1A4A3C → #0D2E26</code></div>
+        <p>更偏森林，安静；比深青再沉一点。</p>
+      </article>
+      <article class="palette-card">
+        <div class="palette-stage"><svg width="104" height="104" viewBox="0 0 44 44" aria-hidden="true"><use href="#mark-swallow-ocean"/></svg><svg width="36" height="36" viewBox="0 0 44 44" aria-hidden="true"><use href="#mark-swallow-ocean"/></svg></div>
+        <div class="palette-meta"><span class="palette-id">04</span><h4>深海</h4><code>#163A4E → #0A2332</code></div>
+        <p>偏蓝，冷；和薄荷是经典对比。</p>
+      </article>
+      <article class="palette-card">
+        <div class="palette-stage"><svg width="104" height="104" viewBox="0 0 44 44" aria-hidden="true"><use href="#mark-swallow-paper"/></svg><svg width="36" height="36" viewBox="0 0 44 44" aria-hidden="true"><use href="#mark-swallow-paper"/></svg></div>
+        <div class="palette-meta"><span class="palette-id">05</span><h4>纸白</h4><code>#F7F3E8 → #E9E1CF</code></div>
+        <p>暖纸色，最不像科技产品；喜欢印刷感再选。</p>
+      </article>
+      <article class="palette-card">
+        <div class="palette-stage"><svg width="104" height="104" viewBox="0 0 44 44" aria-hidden="true"><use href="#mark-swallow-current"/></svg><svg width="36" height="36" viewBox="0 0 44 44" aria-hidden="true"><use href="#mark-swallow-current"/></svg></div>
+        <div class="palette-meta"><span class="palette-id">06</span><h4>现在</h4><code>#0C1210 → #070C0A</code></div>
+        <p>原来的近黑绿，放进来做参照。</p>
+      </article>
+    </div>
+    <p class="note">底色变了，形状没有动。01 和 02 是同一套色的明暗两面：默认浅底，Dock 深色外观切深青。</p>
+  </section>
+
+  <section class="band">
+    <div class="band-head">
+      <div>
+        <p class="eyebrow">Size ladder</p>
+        <h3>从 128 到 16</h3>
+      </div>
+      <p class="note" style="margin:0; text-align:right;">实心 = 应用图标<br>剪影 = 托盘 / favicon</p>
+    </div>
+    <div class="ladder">
+      <div class="size"><svg class="mark s128" viewBox="0 0 44 44" aria-hidden="true"><use href="#mark-swallow"/></svg><span>128</span></div>
+      <div class="size"><svg class="mark s64" viewBox="0 0 44 44" aria-hidden="true"><use href="#mark-swallow"/></svg><span>64</span></div>
+      <div class="size"><svg class="mark s32" viewBox="0 0 44 44" aria-hidden="true"><use href="#mark-swallow"/></svg><span>32</span></div>
+      <div class="size"><svg class="mark s16" viewBox="0 0 44 44" aria-hidden="true"><use href="#mark-swallow"/></svg><span>16</span></div>
+      <div class="mono-set">
+        <div class="mono"><div class="mono-swatch light"><svg class="glyph" viewBox="0 0 44 44" aria-hidden="true"><use href="#glyph-swallow"/></svg></div><small>剪影 · 浅</small></div>
+        <div class="mono"><div class="mono-swatch dark"><svg class="glyph" viewBox="0 0 44 44" aria-hidden="true"><use href="#glyph-swallow"/></svg></div><small>剪影 · 深</small></div>
+      </div>
+    </div>
+    <p class="note">浅底深鸟在 16px 更清楚：翅膀、身体、分叉尾三段还分得开；眼睛会消失，这是故意的。</p>
+  </section>
+
+  <section class="band">
+    <div class="band-head">
+      <div>
+        <p class="eyebrow">Small variant</p>
+        <h3>小尺寸收一点</h3>
+      </div>
+      <p class="note" style="margin:0;">32 / 16px 对照</p>
+    </div>
+    <div class="small-compare">
+      <div class="small-card">
+        <h4>完整版</h4>
+        <div class="small-row">
+          <div class="size"><svg class="mark s64" viewBox="0 0 44 44" aria-hidden="true"><use href="#mark-swallow"/></svg><span>64</span></div>
+          <div class="size"><svg class="mark s32" viewBox="0 0 44 44" aria-hidden="true"><use href="#mark-swallow"/></svg><span>32</span></div>
+          <div class="size"><svg class="mark s16" viewBox="0 0 44 44" aria-hidden="true"><use href="#mark-swallow"/></svg><span>16</span></div>
+        </div>
+        <p>浅薄荷底上的完整版；长尾羽和小眼睛保留，适合 64px 以上。</p>
+      </div>
+      <div class="small-card">
+        <h4>小尺寸版</h4>
+        <div class="small-row">
+          <div class="size"><svg class="mark s64" viewBox="0 0 44 44" aria-hidden="true"><use href="#mark-swallow-small"/></svg><span>64</span></div>
+          <div class="size"><svg class="mark s32" viewBox="0 0 44 44" aria-hidden="true"><use href="#mark-swallow-small"/></svg><span>32</span></div>
+          <div class="size"><svg class="mark s16" viewBox="0 0 44 44" aria-hidden="true"><use href="#mark-swallow-small"/></svg><span>16</span></div>
+        </div>
+        <p>浅薄荷底上的小尺寸版；尾羽收短、眼睛去掉，16px 不糊。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="band">
+    <div class="band-head">
+      <div>
+        <p class="eyebrow">Why a bird</p>
+        <h3>从四个元素回到一个轮廓</h3>
+      </div>
+      <p class="note" style="margin:0;">同样是“存储 + 路由”，复杂度差一档</p>
+    </div>
+    <div class="contrast">
+      <div class="contrast-card">
+        <div class="contrast-stage"><svg width="104" height="104" viewBox="0 0 44 44" aria-hidden="true"><use href="#mark-vault"/></svg></div>
+        <span class="label">上一版 · Vault Route</span>
+        <h4>四个元素</h4>
+        <p>气泡、Y 分叉、数据库、两道横带。语义完整，但 16px 下要同时保住四件事，越看越忙。</p>
+      </div>
+      <div class="contrast-card">
+        <div class="contrast-stage"><svg width="104" height="104" viewBox="0 0 44 44" aria-hidden="true"><use href="#mark-swallow"/></svg></div>
+        <span class="label">这一版 · Swallow</span>
+        <h4>一个轮廓</h4>
+        <p>分叉、迁徙、归巢都长在鸟身上。没有数据库、没有气泡、没有额外的 Y；16px 只需要认出一只鸟。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="band split">
+    <div>
+      <p class="eyebrow">Ink</p>
+      <h3>鸟是单色，底色是表面</h3>
+      <p>燕子只有一个深松色轮廓，眼睛是同一个路径里的洞。底色从近黑绿换成浅薄荷；应用图标默认浅底，Dock 深色外观切深青。</p>
+      <p class="note">静态图标不用改双色逻辑：把 full 和 small 两条路径换掉，再改 tile 的底色和 ink 就能生成。托盘点击动画和网页 header 还写死了旧的 F/箭头，需要单独换成翅膀动作。</p>
+    </div>
+    <div class="ink-compare">
+      <div class="ink-card"><div class="ink-stage pale"><svg viewBox="0 0 44 44" aria-hidden="true"><use href="#mark-swallow"/></svg></div><span>实心 · 浅薄荷</span></div>
+      <div class="ink-card"><div class="ink-stage light"><svg viewBox="0 0 44 44" aria-hidden="true"><use href="#glyph-swallow"/></svg></div><span>剪影 · 浅底</span></div>
+      <div class="ink-card"><div class="ink-stage dark"><svg viewBox="0 0 44 44" aria-hidden="true"><use href="#glyph-swallow"/></svg></div><span>剪影 · 深底</span></div>
+    </div>
+  </section>
+
+  <footer>
+    <div>
+      <h3>下一步</h3>
+      <p>确认燕子后，我会生成 1024、512、256、128、64、32、16 全套 PNG、ICO、ICNS、托盘模板和网页 favicon，并同步 Electron、浏览器扩展与文档。</p>
+      <p class="reply">回复 <b>燕子</b> 即可；也可以说“燕子，但尾巴再长一点 / 翅膀再收一点”。</p>
+    </div>
+    <div>
+      <h3>还可以微调</h3>
+      <p>尾羽长度、翅膀角度、头部钝度、眼睛大小。16px 的小尺寸版会单独维护，不跟完整版共用一条路径。</p>
+    </div>
+  </footer>
+</div>

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=AgentFerry
+GenericName=Agent session library
+Comment=Local-first session library and ferry for coding agents
+Exec=agentferry
+Icon=agentferry
+Terminal=false
+Categories=Development;Network;
+Keywords=AI;agent;session;gateway;MCP;
+StartupWMClass=agentferry

@@ -1,0 +1,17 @@
+version: 2
+
+# Keep the workflow actions on current majors. GitHub forces older majors onto
+# a newer Node runtime and prints a deprecation warning on every job, so a stale
+# actions/checkout or actions/setup-node eventually becomes a build failure.
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns: ["*"]
+    labels:
+      - dependencies
+    commit-message:
+      prefix: "ci"

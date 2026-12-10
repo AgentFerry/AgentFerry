@@ -1,0 +1,402 @@
+<title>AgentFerry 薄荷白主题</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f3f7f3;
+    --bg-soft: #eaf2ec;
+    --panel: #ffffff;
+    --line: #d8e4db;
+    --text: #10201a;
+    --muted: #5f6f67;
+    --faint: #7d8d84;
+    --accent: #0b6e5b;
+    --accent-soft: #dff3ea;
+    --shadow: 0 18px 40px -24px rgba(16, 48, 38, 0.35);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --bg: #0a1411;
+      --bg-soft: #0e1c17;
+      --panel: #10201b;
+      --line: #1f342d;
+      --text: #e6f1ec;
+      --muted: #9aada4;
+      --faint: #6f827a;
+      --accent: #5eead4;
+      --accent-soft: #123c34;
+      --shadow: 0 18px 40px -24px rgba(0, 0, 0, 0.8);
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0a1411;
+    --bg-soft: #0e1c17;
+    --panel: #10201b;
+    --line: #1f342d;
+    --text: #e6f1ec;
+    --muted: #9aada4;
+    --faint: #6f827a;
+    --accent: #5eead4;
+    --accent-soft: #123c34;
+    --shadow: 0 18px 40px -24px rgba(0, 0, 0, 0.8);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: Inter, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    font-size: 15px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap {
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 56px max(16px, env(safe-area-inset-right, 0px)) 80px max(16px, env(safe-area-inset-left, 0px));
+  }
+  .eyebrow {
+    font-family: ui-monospace, "SF Mono", Consolas, monospace;
+    font-size: 11px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin: 0 0 14px;
+  }
+  h1 {
+    margin: 0;
+    font-family: Fraunces, "Songti SC", Georgia, serif;
+    font-weight: 600;
+    font-size: clamp(34px, 5vw, 56px);
+    line-height: 1.05;
+    letter-spacing: -0.015em;
+    text-wrap: balance;
+  }
+  .lede {
+    max-width: 62ch;
+    margin: 18px 0 0;
+    color: var(--muted);
+    font-size: 15.5px;
+  }
+  .swatches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin: 28px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .swatches li {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 7px 12px 7px 8px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--panel);
+    font-family: ui-monospace, "SF Mono", Consolas, monospace;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .swatches i {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    border: 1px solid rgba(0,0,0,0.08);
+    flex: none;
+  }
+  .rule {
+    margin: 48px 0 0;
+    border: 0;
+    border-top: 1px solid var(--line);
+  }
+  section { margin-top: 48px; }
+  .sec-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-bottom: 18px;
+  }
+  h2 {
+    margin: 0;
+    font-family: Fraunces, "Songti SC", Georgia, serif;
+    font-weight: 600;
+    font-size: 24px;
+    letter-spacing: -0.01em;
+  }
+  .sec-head p { margin: 0; color: var(--faint); font-size: 13px; max-width: 48ch; }
+  .pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+    align-items: start;
+  }
+  figure { margin: 0; }
+  .shot {
+    display: block;
+    width: 100%;
+    padding: 0;
+    position: relative;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    overflow: hidden;
+    background: var(--panel);
+    box-shadow: var(--shadow);
+    cursor: zoom-in;
+    text-align: inherit;
+    font: inherit;
+    color: inherit;
+  }
+  .shot img { display: block; width: 100%; height: auto; }
+  .shot::after {
+    content: "放大";
+    position: absolute;
+    right: 10px;
+    bottom: 10px;
+    padding: 4px 9px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--panel) 82%, transparent);
+    border: 1px solid var(--line);
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    opacity: 0;
+    transition: opacity 140ms ease;
+    backdrop-filter: blur(4px);
+  }
+  .shot:hover::after, .shot:focus-visible::after { opacity: 1; }
+  .shot:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  figcaption {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+    font-family: ui-monospace, "SF Mono", Consolas, monospace;
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--faint);
+  }
+  figcaption b { font-weight: 500; color: var(--muted); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+  .dot.dark { background: #5eead4; }
+  .note {
+    margin-top: 56px;
+    padding: 18px 20px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--panel);
+    color: var(--muted);
+    font-size: 13.5px;
+  }
+  .note b { color: var(--text); font-weight: 600; }
+  .narrow-pair { max-width: 760px; }
+  @media (max-width: 760px) {
+    .wrap { padding-top: 36px; }
+    .pair { grid-template-columns: 1fr; }
+  }
+  dialog.lightbox {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    padding: 24px;
+    border: 0;
+    background: rgba(6, 12, 10, 0.92);
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  dialog.lightbox:not([open]) { display: none; }
+  dialog.lightbox::backdrop { background: rgba(6, 12, 10, 0.6); }
+  dialog.lightbox img {
+    display: block;
+    max-width: 100%;
+    max-height: calc(100dvh - 48px);
+    margin: 0 auto;
+    border-radius: 10px;
+    box-shadow: 0 30px 80px rgba(0,0,0,0.6);
+  }
+  dialog.lightbox button {
+    position: fixed;
+    top: 18px;
+    right: 18px;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    border: 1px solid rgba(255,255,255,0.28);
+    background: rgba(255,255,255,0.12);
+    color: #fff;
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+  }
+</style>
+
+<div class="wrap">
+  <p class="eyebrow">A · Mint Paper / 02 · Deep Teal</p>
+  <h1>薄荷白，轻快明亮的 AgentFerry</h1>
+  <p class="lede">整套界面已从深色橙调换成 A · 薄荷白：纸白底、松绿主色、薄荷浅染。系统切到深色时自动换成与图标一致的 02 · 深青夜间配色。以下截图来自实际构建的 <code>ui/demo.html</code>。</p>
+
+  <ul class="swatches" aria-label="主题色板">
+    <li><i style="background:#f3f7f3"></i>纸白 #F3F7F3</li>
+    <li><i style="background:#0b6e5b"></i>松绿 #0B6E5B</li>
+    <li><i style="background:#dff3ea"></i>薄荷染 #DFF3EA</li>
+    <li><i style="background:#0a1411"></i>深青 #0A1411</li>
+    <li><i style="background:#5eead4"></i>亮薄荷 #5EEAD4</li>
+  </ul>
+
+  <hr class="rule" />
+
+  <section>
+    <div class="sec-head">
+      <h2>主界面 · 会话库</h2>
+      <p>同一套信息密度，浅色下保持纸张感，深色下用深青而不是纯黑。</p>
+    </div>
+    <div class="pair">
+      <figure>
+        <button class="shot" type="button" data-full="dash-light-library.jpg" aria-label="放大浅色主界面">
+          <img src="dash-light-library.jpg" alt="薄荷白浅色主题的会话库主界面" loading="lazy" />
+        </button>
+        <figcaption><span class="dot"></span><b>浅色</b> 默认</figcaption>
+      </figure>
+      <figure>
+        <button class="shot" type="button" data-full="dash-dark-library.jpg" aria-label="放大深色主界面">
+          <img src="dash-dark-library.jpg" alt="深青夜间主题的会话库主界面" loading="lazy" />
+        </button>
+        <figcaption><span class="dot dark"></span><b>深色</b> 跟随系统</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <h2>转换弹窗</h2>
+      <p>连续度报告、目标卡片、主按钮都沿用新的松绿强调色。</p>
+    </div>
+    <div class="pair">
+      <figure>
+        <button class="shot" type="button" data-full="dash-light-modal.jpg" aria-label="放大浅色转换弹窗">
+          <img src="dash-light-modal.jpg" alt="浅色主题的 Ferry this session 弹窗" loading="lazy" />
+        </button>
+        <figcaption><span class="dot"></span><b>浅色</b> Ferry this session</figcaption>
+      </figure>
+      <figure>
+        <button class="shot" type="button" data-full="dash-dark-modal.jpg" aria-label="放大深色转换弹窗">
+          <img src="dash-dark-modal.jpg" alt="深色主题的 Ferry this session 弹窗" loading="lazy" />
+        </button>
+        <figcaption><span class="dot dark"></span><b>深色</b> Ferry this session</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <h2>会话详情</h2>
+      <p>正文与代码块在两种主题下都保持足够的对比度。</p>
+    </div>
+    <div class="pair">
+      <figure>
+        <button class="shot" type="button" data-full="dash-light-detail.jpg" aria-label="放大浅色详情">
+          <img src="dash-light-detail.jpg" alt="浅色主题的会话详情与时间线" loading="lazy" />
+        </button>
+        <figcaption><span class="dot"></span><b>浅色</b> 时间线</figcaption>
+      </figure>
+      <figure>
+        <button class="shot" type="button" data-full="dash-dark-detail.jpg" aria-label="放大深色详情">
+          <img src="dash-dark-detail.jpg" alt="深色主题的会话详情与时间线" loading="lazy" />
+        </button>
+        <figcaption><span class="dot dark"></span><b>深色</b> 时间线</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <h2>Ferries · Agents</h2>
+      <p>来源账本与适配器覆盖表：状态标签改了配色，结构未动。</p>
+    </div>
+    <div class="pair">
+      <figure>
+        <button class="shot" type="button" data-full="dash-light-ferries.jpg" aria-label="放大浅色 Ferries">
+          <img src="dash-light-ferries.jpg" alt="浅色主题的 Ferries 来源账本" loading="lazy" />
+        </button>
+        <figcaption><span class="dot"></span><b>浅色</b> Ferries</figcaption>
+      </figure>
+      <figure>
+        <button class="shot" type="button" data-full="dash-dark-ferries.jpg" aria-label="放大深色 Ferries">
+          <img src="dash-dark-ferries.jpg" alt="深色主题的 Ferries 来源账本" loading="lazy" />
+        </button>
+        <figcaption><span class="dot dark"></span><b>深色</b> Ferries</figcaption>
+      </figure>
+      <figure>
+        <button class="shot" type="button" data-full="dash-light-agents.jpg" aria-label="放大浅色 Agents">
+          <img src="dash-light-agents.jpg" alt="浅色主题的 Agents 覆盖表" loading="lazy" />
+        </button>
+        <figcaption><span class="dot"></span><b>浅色</b> Agents</figcaption>
+      </figure>
+      <figure>
+        <button class="shot" type="button" data-full="dash-dark-agents.jpg" aria-label="放大深色 Agents">
+          <img src="dash-dark-agents.jpg" alt="深色主题的 Agents 覆盖表" loading="lazy" />
+        </button>
+        <figcaption><span class="dot dark"></span><b>深色</b> Agents</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <h2>窄屏</h2>
+      <p>400px 宽度下侧栏收成图标条，列表与筛选仍然可用。</p>
+    </div>
+    <div class="pair narrow-pair">
+      <figure>
+        <button class="shot" type="button" data-full="dash-light-narrow.jpg" aria-label="放大浅色窄屏">
+          <img src="dash-light-narrow.jpg" alt="浅色主题的 400 像素窄屏界面" loading="lazy" />
+        </button>
+        <figcaption><span class="dot"></span><b>浅色</b> 400 px</figcaption>
+      </figure>
+      <figure>
+        <button class="shot" type="button" data-full="dash-dark-narrow.jpg" aria-label="放大深色窄屏">
+          <img src="dash-dark-narrow.jpg" alt="深色主题的 400 像素窄屏界面" loading="lazy" />
+        </button>
+        <figcaption><span class="dot dark"></span><b>深色</b> 400 px</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <p class="note"><b>范围说明：</b>这次只换了仪表盘（<code>ui/</code>）与 Electron 窗口底色；Go 引擎自带的 Wails 界面沿用原有配色。图标与网站 favicon 已经统一为 01 浅薄荷 / 02 深青。</p>
+</div>
+
+<dialog class="lightbox" id="lightbox" aria-label="放大预览">
+  <button type="button" id="lightbox-close" aria-label="关闭">×</button>
+  <img id="lightbox-img" alt="" />
+</dialog>
+
+<script>
+  (() => {
+    const dialog = document.getElementById("lightbox");
+    const img = document.getElementById("lightbox-img");
+    const close = document.getElementById("lightbox-close");
+    document.querySelectorAll(".shot").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        img.src = btn.dataset.full;
+        img.alt = btn.querySelector("img").alt;
+        dialog.showModal();
+      });
+    });
+    close.addEventListener("click", () => dialog.close());
+    dialog.addEventListener("click", (e) => {
+      if (e.target === dialog) dialog.close();
+    });
+  })();
+</script>

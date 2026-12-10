@@ -1,0 +1,234 @@
+name: release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build and publish (for example v0.1.0)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  meta:
+    name: version and release mode
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      version_tag: ${{ steps.meta.outputs.version_tag }}
+      release_tag: ${{ steps.meta.outputs.release_tag }}
+      rolling: ${{ steps.meta.outputs.rolling }}
+      publish_version: ${{ steps.meta.outputs.publish_version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: meta
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          tag="v${version}"
+          event="${GITHUB_EVENT_NAME}"
+          ref_type="${GITHUB_REF_TYPE}"
+          input_tag="$INPUT_TAG"
+          rolling=false
+          publish_version=false
+          release_tag="$tag"
+          if [ "$event" = "workflow_dispatch" ]; then
+            # A manual run always publishes: to the given tag, or to the
+            # package.json version when no tag was entered.
+            if [ -n "$input_tag" ]; then
+              release_tag="$input_tag"
+            fi
+            publish_version=true
+          elif [ "$ref_type" = "tag" ]; then
+            release_tag="$GITHUB_REF_NAME"
+            publish_version=true
+          elif [ "$event" = "push" ] && [ "$GITHUB_REF_NAME" = "main" ]; then
+            rolling=true
+            release_tag="main-latest"
+            # A new package.json version also gets its own release. Pushing
+            # main again for the same version only refreshes main-latest.
+            if ! git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null 2>&1; then
+              publish_version=true
+              release_tag="$tag"
+            fi
+          fi
+          {
+            echo "version=$version"
+            echo "version_tag=$tag"
+            echo "release_tag=$release_tag"
+            echo "rolling=$rolling"
+            echo "publish_version=$publish_version"
+          } >> "$GITHUB_OUTPUT"
+          echo "version=$version tag=$tag release=$release_tag rolling=$rolling publish_version=$publish_version"
+
+  build:
+    name: build ${{ matrix.name }}
+    needs: meta
+    runs-on: ${{ matrix.os }}
+    # A retired runner label queues forever instead of failing, so cap the job.
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-x64
+            os: windows-latest
+            flag: --windows
+            artifacts: |
+              release/*.exe
+          # macos-13 was retired in December 2025; this is the last Intel image.
+          - name: macos-x64
+            os: macos-15-intel
+            flag: --macos
+            artifacts: |
+              release/*.zip
+          - name: macos-arm64
+            os: macos-15
+            flag: --macos
+            artifacts: |
+              release/*.zip
+          - name: linux-x64
+            os: ubuntu-latest
+            flag: --linux
+            artifacts: |
+              release/*.tar.gz
+    env:
+      AGENTFERRY_VERSION: ${{ needs.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: engine/go.mod
+          cache-dependency-path: engine/go.sum
+      - name: GTK 3 and WebKitGTK 4.1 (the Linux window)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-3-dev libwebkit2gtk-4.1-dev
+      - name: Build and package
+        run: node scripts/release.mjs ${{ matrix.flag }}
+      # Release builds are unsigned. Windows SmartScreen and macOS Gatekeeper
+      # may warn until a maintainer signs an installer with their certificate.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}
+          path: ${{ matrix.artifacts }}
+          if-no-files-found: error
+          retention-days: 14
+
+  docker:
+    name: docker image
+    needs: meta
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: tags
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          release="${{ needs.meta.outputs.release_tag }}"
+          case "$release" in
+            v*) version_tag="$release" ;;
+            *) version_tag="v${{ needs.meta.outputs.version }}" ;;
+          esac
+          tags="${image}:sha-${GITHUB_SHA::12},${image}:${version_tag}"
+          if [ "${{ github.ref }}" = "refs/heads/main" ] || [ "${{ github.ref_type }}" = "tag" ]; then
+            tags="${tags},${image}:latest"
+          fi
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          build-args: |
+            VERSION=${{ needs.meta.outputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  publish:
+    name: publish release
+    needs: [meta, build]
+    if: needs.meta.outputs.publish_version == 'true' || needs.meta.outputs.rolling == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Generate checksums
+        run: |
+          cd artifacts
+          find . -maxdepth 1 -type f ! -name 'SHA256SUMS.txt' -printf '%f\0' \
+            | sort -z \
+            | xargs -0 -r sha256sum > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Publish versioned release
+        if: needs.meta.outputs.publish_version == 'true'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ needs.meta.outputs.release_tag }}
+          name: AgentFerry ${{ needs.meta.outputs.release_tag }}
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+          files: artifacts/*
+      - name: Publish rolling main build
+        if: needs.meta.outputs.rolling == 'true' && needs.meta.outputs.publish_version == 'true' && needs.meta.outputs.release_tag != 'main-latest'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: main-latest
+          name: AgentFerry main (rolling)
+          body: |
+            Build of the latest commit on `main`. This prerelease is replaced on
+            every push; download the binaries below or use the Docker image
+            `ghcr.io/agentferry/agentferry:latest`.
+          draft: false
+          prerelease: true
+          make_latest: false
+          files: artifacts/*
+      - name: Refresh rolling main build
+        if: needs.meta.outputs.release_tag == 'main-latest'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: main-latest
+          name: AgentFerry main (rolling)
+          body: |
+            Build of the latest commit on `main`. This prerelease is replaced on
+            every push; download the binaries below or use the Docker image
+            `ghcr.io/agentferry/agentferry:latest`.
+          draft: false
+          prerelease: true
+          make_latest: false
+          files: artifacts/*

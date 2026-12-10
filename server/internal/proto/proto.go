@@ -1,0 +1,177 @@
+// Package proto is the wire between an agentferry client and its server: the
+// account and device it signs in with, the projects and sessions it pushes,
+// what the user shares to another device, and the library items the server
+// keeps. The server stores what a client sends as it sent it; the fields here
+// are the ones it lists, filters and shares by.
+package proto
+
+import (
+	"encoding/json"
+	"time"
+)
+
+// Account is one server account: not an agent's sign-in, but the account
+// this server was given, which several computers' clients use together.
+type Account struct {
+	ID          string    `json:"id"`
+	Username    string    `json:"username"`
+	DisplayName string    `json:"display_name,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+	// Admin says this account may read and manage every account's data on the
+	// server; it is the only role there is.
+	Admin bool `json:"admin,omitempty"`
+	// Disabled accounts keep their rows but cannot sign in.
+	Disabled bool      `json:"disabled,omitempty"`
+	Updated  time.Time `json:"updated,omitempty"`
+}
+
+// ServerInfo is what a server says about itself before a client commits to
+// it: its version, the protocol it speaks, and the features a client may use.
+// A client works by the intersection of Features and its own, so a newer
+// server and an older client keep working together.
+type ServerInfo struct {
+	Service      string   `json:"service"`
+	Version      string   `json:"version"`
+	Protocol     int      `json:"protocol"`
+	Features     []string `json:"features"`
+	MinClient    string   `json:"min_client_version,omitempty"`
+	Registration bool     `json:"registration"` // whether a client may make the first account
+}
+
+// AuditEvent is one administrative action that was taken on this account.
+type AuditEvent struct {
+	ID        int64     `json:"id"`
+	Actor     string    `json:"actor"`
+	Action    string    `json:"action"`
+	Target    string    `json:"target,omitempty"`
+	Detail    string    `json:"detail,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// Device is one client computer signed in to an account. Its token is shown
+// once, when it signs in, and never again.
+type Device struct {
+	ID         string    `json:"id"`
+	AccountID  string    `json:"account_id,omitempty"`
+	Name       string    `json:"name"`
+	Platform   string    `json:"platform,omitempty"`
+	CreatedAt  time.Time `json:"created_at"`
+	LastSeenAt time.Time `json:"last_seen_at,omitempty"`
+	Revoked    bool      `json:"revoked,omitempty"`
+	Current    bool      `json:"current,omitempty"` // the device asking
+}
+
+// Login is one client signing in: the account, the computer's name, and what
+// it runs on.
+type Login struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+	Device   Device `json:"device"`
+}
+
+// Session is what one client pushed: a conversation's metadata and its whole
+// payload as the client read it (its parts, in order). The server does not
+// parse the payload; it lists by the metadata and hands the payload back.
+type Session struct {
+	ID       string          `json:"id,omitempty"` // the server's row
+	Agent    string          `json:"agent"`
+	Key      string          `json:"key"` // the session's id in its agent
+	Project  string          `json:"project,omitempty"`
+	Title    string          `json:"title,omitempty"`
+	Cwd      string          `json:"cwd,omitempty"`
+	Start    time.Time       `json:"start,omitempty"`
+	Last     time.Time       `json:"last,omitempty"`
+	Turns    int             `json:"turns,omitempty"`
+	Hash     string          `json:"hash,omitempty"`
+	Redacted bool            `json:"redacted,omitempty"`
+	Source   string          `json:"source,omitempty"`
+	Payload  json.RawMessage `json:"payload,omitempty"`
+	// Device, Bytes and Pushed are the server's: which computer pushed it,
+	// how large the payload is, and when it last changed there.
+	Device string    `json:"device,omitempty"`
+	Bytes  int64     `json:"bytes,omitempty"`
+	Pushed time.Time `json:"pushed,omitempty"`
+}
+
+// Project is one folder the sessions ran in, as a client pushed it.
+type Project struct {
+	Key      string    `json:"key"` // the folder, canonical
+	Name     string    `json:"name,omitempty"`
+	Path     string    `json:"path,omitempty"`
+	Sessions int       `json:"sessions,omitempty"`
+	Agents   []string  `json:"agents,omitempty"`
+	Last     time.Time `json:"last,omitempty"`
+	Device   string    `json:"device,omitempty"` // the computer that pushed it
+	Updated  time.Time `json:"updated,omitempty"`
+}
+
+// Push is one client's batch of what changed on it: projects and sessions,
+// upserted by (device, project key) and (device, agent, session key).
+type Push struct {
+	Projects []Project `json:"projects"`
+	Sessions []Session `json:"sessions"`
+}
+
+// PushResult says what the server took.
+type PushResult struct {
+	Projects int `json:"projects"`
+	Sessions int `json:"sessions"`
+}
+
+// ShareItem names what the user shares: a project's key, a session's
+// "agent:key", or a library item's id.
+type ShareItem struct {
+	Device string `json:"device"` // the computer it came from (project, session)
+	Key    string `json:"key"`
+}
+
+// Share is the user's own action: these items, from these computers, to
+// these devices. No targets means every device of the account, the one it
+// came from included.
+type Share struct {
+	Kind          string      `json:"kind"` // project | session | library
+	Items         []ShareItem `json:"items"`
+	TargetDevices []string    `json:"target_devices,omitempty"`
+	Note          string      `json:"note,omitempty"`
+}
+
+// Delivery is one item shared to one device, with what the device needs to
+// take it: the project or session itself, or the library item.
+type Delivery struct {
+	ID             string       `json:"id"`
+	DistributionID string       `json:"distribution_id"`
+	Kind           string       `json:"kind"`
+	ItemKey        string       `json:"item_key"`              // project key, agent:key, or library id
+	ItemDevice     string       `json:"item_device,omitempty"` // the computer it came from
+	Title          string       `json:"title,omitempty"`
+	FromDevice     string       `json:"from_device,omitempty"`
+	FromName       string       `json:"from_name,omitempty"`
+	ToDevice       string       `json:"to_device"`
+	Note           string       `json:"note,omitempty"`
+	CreatedAt      time.Time    `json:"created_at"`
+	AckedAt        *time.Time   `json:"acked_at,omitempty"`
+	Project        *Project     `json:"project,omitempty"`
+	Sessions       []Session    `json:"sessions,omitempty"` // a project's, or the one session
+	Library        *LibraryItem `json:"library,omitempty"`
+}
+
+// LibraryItem is one resource the server keeps and hands out: a skill, an MCP
+// server, a prompt, or an extracted knowledge document.
+type LibraryItem struct {
+	ID          string          `json:"id"`
+	Kind        string          `json:"kind"` // skill | mcp | prompt | knowledge
+	Name        string          `json:"name"`
+	Version     string          `json:"version,omitempty"`
+	Source      string          `json:"source,omitempty"` // user, or the repository it came from
+	Description string          `json:"description,omitempty"`
+	Payload     json.RawMessage `json:"payload,omitempty"`
+	Updated     time.Time       `json:"updated,omitempty"`
+}
+
+// SessionFilter narrows a listing.
+type SessionFilter struct {
+	Device  string
+	Agent   string
+	Project string
+	Limit   int
+}

@@ -1,0 +1,834 @@
+// Package store's Postgres implementation: one database, every account's
+// rows tagged by account_id, and a transaction per push and share.
+package store
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/agentferry/agentferry/server/internal/proto"
+)
+
+// PG is the server's Postgres store.
+type PG struct {
+	pool *pgxpool.Pool
+}
+
+// jsonbSafe drops the escaped NUL (U+0000) sequences a session's text can
+// carry. Postgres's jsonb cannot store \u0000 and refuses the whole
+// transaction otherwise (SQLSTATE 22P05). Only a backslash that itself
+// starts an escape is dropped: one preceded by an odd run of backslashes
+// is escaped (\\u0000, the text), and stays.
+func jsonbSafe(b []byte) []byte {
+	if !bytes.Contains(b, []byte(`\u0000`)) {
+		return b
+	}
+	out := make([]byte, 0, len(b))
+	for i := 0; i < len(b); i++ {
+		if b[i] == '\\' && bytes.HasPrefix(b[i:], []byte(`\u0000`)) {
+			run := 0
+			for j := i - 1; j >= 0 && b[j] == '\\'; j-- {
+				run++
+			}
+			if run%2 == 0 { // an escape, not escaped text
+				i += len(`\u0000`) - 1
+				continue
+			}
+		}
+		out = append(out, b[i])
+	}
+	return out
+}
+
+// Open connects to url and checks it answers.
+func Open(ctx context.Context, url string) (*PG, error) {
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, fmt.Errorf("database address: %w", err)
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("connect: %w", err)
+	}
+	if err := pool.Ping(ctx); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("connect: %w", err)
+	}
+	return &PG{pool: pool}, nil
+}
+
+// Close gives the connections back.
+func (p *PG) Close() { p.pool.Close() }
+
+// isTaken says whether err is a unique violation (SQLSTATE 23505).
+func isTaken(err error) bool {
+	var pe *pgconn.PgError
+	return errors.As(err, &pe) && pe.Code == "23505"
+}
+
+func (p *PG) CreateAccount(ctx context.Context, username, display, passwordHash string) (proto.Account, error) {
+	var a proto.Account
+	err := p.pool.QueryRow(ctx,
+		`insert into accounts (username, display_name, password_hash) values ($1, $2, $3)
+		 returning id::text, username, display_name, created_at, updated_at`,
+		username, display, passwordHash).
+		Scan(&a.ID, &a.Username, &a.DisplayName, &a.CreatedAt, &a.Updated)
+	if isTaken(err) {
+		return a, ErrTaken
+	}
+	return a, err
+}
+
+func (p *PG) AccountByUsername(ctx context.Context, username string) (proto.Account, string, error) {
+	var a proto.Account
+	var hash string
+	err := p.pool.QueryRow(ctx,
+		`select id::text, username, display_name, created_at, is_admin, disabled, updated_at, password_hash
+		 from accounts where lower(username) = lower($1) and not disabled`, username).
+		Scan(&a.ID, &a.Username, &a.DisplayName, &a.CreatedAt, &a.Admin, &a.Disabled, &a.Updated, &hash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return a, "", ErrNotFound
+	}
+	return a, hash, err
+}
+
+func (p *PG) AccountByID(ctx context.Context, id string) (proto.Account, error) {
+	var a proto.Account
+	err := p.pool.QueryRow(ctx,
+		`select id::text, username, display_name, created_at, is_admin, disabled, updated_at
+		 from accounts where id = $1`, id).
+		Scan(&a.ID, &a.Username, &a.DisplayName, &a.CreatedAt, &a.Admin, &a.Disabled, &a.Updated)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return a, ErrNotFound
+	}
+	return a, err
+}
+
+func (p *PG) Accounts(ctx context.Context) ([]proto.Account, error) {
+	rows, err := p.pool.Query(ctx,
+		`select id::text, username, display_name, created_at, is_admin, disabled, updated_at
+		 from accounts order by created_at`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []proto.Account{}
+	for rows.Next() {
+		var a proto.Account
+		if err := rows.Scan(&a.ID, &a.Username, &a.DisplayName, &a.CreatedAt, &a.Admin, &a.Disabled, &a.Updated); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+func (p *PG) SetAccountPassword(ctx context.Context, id, passwordHash string) error {
+	tag, err := p.pool.Exec(ctx,
+		`update accounts set password_hash = $2, updated_at = now() where id = $1`, id, passwordHash)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (p *PG) SetAccountAdmin(ctx context.Context, id string, admin bool) error {
+	tag, err := p.pool.Exec(ctx,
+		`update accounts set is_admin = $2, updated_at = now() where id = $1`, id, admin)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (p *PG) SetAccountDisabled(ctx context.Context, id string, disabled bool) error {
+	tag, err := p.pool.Exec(ctx,
+		`update accounts set disabled = $2, updated_at = now() where id = $1`, id, disabled)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (p *PG) EnsureAdmin(ctx context.Context, username, display, passwordHash string) (bool, error) {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback(ctx)
+	var has bool
+	if err := tx.QueryRow(ctx, `select exists (select 1 from accounts where is_admin)`).Scan(&has); err != nil {
+		return false, err
+	}
+	if has {
+		return false, nil
+	}
+	// An account of that name may have been made before an administrator
+	// existed: make it the administrator, with the password the operator
+	// named, instead of failing on the name.
+	var id string
+	err = tx.QueryRow(ctx,
+		`select id::text from accounts where lower(username) = lower($1)`, username).Scan(&id)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		if err := tx.QueryRow(ctx,
+			`insert into accounts (username, display_name, password_hash, is_admin)
+			 values ($1, $2, $3, true) returning id::text`, username, display, passwordHash).Scan(&id); err != nil {
+			return false, err
+		}
+	case err != nil:
+		return false, err
+	default:
+		if _, err := tx.Exec(ctx,
+			`update accounts set display_name = $2, password_hash = $3, is_admin = true,
+			        disabled = false, updated_at = now() where id = $1`,
+			id, display, passwordHash); err != nil {
+			return false, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (p *PG) Audit(ctx context.Context, accountID, actorID, actorName, action, target, detail string) error {
+	_, err := p.pool.Exec(ctx,
+		`insert into audit_events (account_id, actor_id, actor_name, action, target, detail)
+		 values ($1, nullif($2, '')::uuid, $3, $4, $5, $6)`,
+		accountID, actorID, actorName, action, target, detail)
+	return err
+}
+
+func (p *PG) AuditEvents(ctx context.Context, accountID string, limit int) ([]proto.AuditEvent, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	rows, err := p.pool.Query(ctx,
+		`select id, actor_name, action, target, detail, at
+		 from audit_events where account_id = $1 order by at desc, id desc limit $2`,
+		accountID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []proto.AuditEvent{}
+	for rows.Next() {
+		var e proto.AuditEvent
+		if err := rows.Scan(&e.ID, &e.Actor, &e.Action, &e.Target, &e.Detail, &e.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+func (p *PG) CreateDevice(ctx context.Context, accountID, name, platform string, tokenHash []byte) (proto.Device, error) {
+	d := proto.Device{Name: name, Platform: platform}
+	err := p.pool.QueryRow(ctx,
+		`insert into devices (account_id, name, platform, token_hash) values ($1, $2, $3, $4)
+		 returning id::text, account_id::text, name, platform, created_at, last_seen_at`,
+		accountID, name, platform, tokenHash).
+		Scan(&d.ID, &d.AccountID, &d.Name, &d.Platform, &d.CreatedAt, &d.LastSeenAt)
+	if isTaken(err) {
+		return d, ErrTaken
+	}
+	return d, err
+}
+
+func (p *PG) DeviceByToken(ctx context.Context, tokenHash []byte) (proto.Device, proto.Account, error) {
+	var d proto.Device
+	var a proto.Account
+	err := p.pool.QueryRow(ctx,
+		`select d.id::text, d.account_id::text, d.name, d.platform, d.created_at, d.last_seen_at,
+		        a.username, a.display_name, a.created_at, a.is_admin, a.disabled, a.updated_at
+		 from devices d join accounts a on a.id = d.account_id
+		 where d.token_hash = $1 and not d.revoked and not a.disabled`, tokenHash).
+		Scan(&d.ID, &d.AccountID, &d.Name, &d.Platform, &d.CreatedAt, &d.LastSeenAt,
+			&a.Username, &a.DisplayName, &a.CreatedAt, &a.Admin, &a.Disabled, &a.Updated)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return d, a, ErrNotFound
+	}
+	a.ID = d.AccountID
+	return d, a, err
+}
+
+func (p *PG) TouchDevice(ctx context.Context, deviceID string) error {
+	_, err := p.pool.Exec(ctx, `update devices set last_seen_at = now() where id = $1`, deviceID)
+	return err
+}
+
+func (p *PG) Devices(ctx context.Context, accountID string) ([]proto.Device, error) {
+	rows, err := p.pool.Query(ctx,
+		`select id::text, name, platform, created_at, last_seen_at, revoked
+		 from devices where account_id = $1 order by created_at`, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []proto.Device{}
+	for rows.Next() {
+		var d proto.Device
+		if err := rows.Scan(&d.ID, &d.Name, &d.Platform, &d.CreatedAt, &d.LastSeenAt, &d.Revoked); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+func (p *PG) RevokeDevice(ctx context.Context, accountID, deviceID string) error {
+	tag, err := p.pool.Exec(ctx,
+		`update devices set revoked = true where id = $1 and account_id = $2`, deviceID, accountID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (p *PG) Push(ctx context.Context, accountID, deviceID string, in proto.Push) (proto.PushResult, error) {
+	var out proto.PushResult
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return out, err
+	}
+	defer tx.Rollback(ctx)
+
+	for _, pr := range in.Projects {
+		agents, err := json.Marshal(stringsOrEmpty(pr.Agents))
+		if err != nil {
+			return out, err
+		}
+		if _, err := tx.Exec(ctx,
+			`insert into projects (account_id, device_id, key, name, path, sessions, agents, last_at, updated_at)
+			 values ($1, $2, $3, $4, $5, $6, $7, $8, now())
+			 on conflict (device_id, key) do update set
+			   account_id = excluded.account_id, name = excluded.name, path = excluded.path,
+			   sessions = excluded.sessions, agents = excluded.agents, last_at = excluded.last_at,
+			   updated_at = now()`,
+			accountID, deviceID, pr.Key, pr.Name, pr.Path, pr.Sessions, agents, nullTime(pr.Last)); err != nil {
+			return out, err
+		}
+		out.Projects++
+	}
+
+	for _, s := range in.Sessions {
+		payload := s.Payload
+		if len(payload) == 0 {
+			payload = json.RawMessage(`{}`)
+		}
+		payload = jsonbSafe(payload)
+		if _, err := tx.Exec(ctx,
+			`insert into sessions (account_id, device_id, agent, key, project_key, title, cwd,
+			   started_at, last_at, turns, hash, redacted, source, payload, bytes, pushed_at)
+			 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, now())
+			 on conflict (device_id, agent, key) do update set
+			   account_id = excluded.account_id, project_key = excluded.project_key,
+			   title = excluded.title, cwd = excluded.cwd, started_at = excluded.started_at,
+			   last_at = excluded.last_at, turns = excluded.turns, hash = excluded.hash,
+			   redacted = excluded.redacted, source = excluded.source, payload = excluded.payload,
+			   bytes = excluded.bytes, pushed_at = now()`,
+			accountID, deviceID, s.Agent, s.Key, s.Project, s.Title, s.Cwd,
+			nullTime(s.Start), nullTime(s.Last), s.Turns, s.Hash, s.Redacted, s.Source,
+			[]byte(payload), int64(len(payload))); err != nil {
+			return out, err
+		}
+		out.Sessions++
+	}
+	return out, tx.Commit(ctx)
+}
+
+func (p *PG) Projects(ctx context.Context, accountID, deviceID string) ([]proto.Project, error) {
+	q := `select p.key, p.name, p.path, p.sessions, p.agents, p.last_at, p.updated_at,
+	             d.id::text, d.name
+	      from projects p join devices d on d.id = p.device_id
+	      where p.account_id = $1`
+	args := []any{accountID}
+	if deviceID != "" {
+		q += ` and p.device_id = $2`
+		args = append(args, deviceID)
+	}
+	q += ` order by p.updated_at desc`
+	rows, err := p.pool.Query(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []proto.Project{}
+	for rows.Next() {
+		var pr proto.Project
+		var agents []byte
+		var last *time.Time
+		var devID, devName string
+		if err := rows.Scan(&pr.Key, &pr.Name, &pr.Path, &pr.Sessions, &agents, &last, &pr.Updated, &devID, &devName); err != nil {
+			return nil, err
+		}
+		pr.Last = deref(last)
+		pr.Device = devID
+		_ = json.Unmarshal(agents, &pr.Agents)
+		out = append(out, pr)
+	}
+	return out, rows.Err()
+}
+
+func (p *PG) Sessions(ctx context.Context, accountID string, f proto.SessionFilter) ([]proto.Session, error) {
+	limit := f.Limit
+	if limit <= 0 || limit > 1000 {
+		limit = 200
+	}
+	q := `select id::text, device_id::text, agent, key, project_key, title, cwd,
+	             started_at, last_at, turns, hash, redacted, source, bytes, pushed_at
+	      from sessions where account_id = $1`
+	args := []any{accountID}
+	if f.Device != "" {
+		args = append(args, f.Device)
+		q += fmt.Sprintf(" and device_id = $%d", len(args))
+	}
+	if f.Agent != "" {
+		args = append(args, f.Agent)
+		q += fmt.Sprintf(" and agent = $%d", len(args))
+	}
+	if f.Project != "" {
+		args = append(args, f.Project)
+		q += fmt.Sprintf(" and project_key = $%d", len(args))
+	}
+	args = append(args, limit)
+	q += fmt.Sprintf(" order by last_at desc nulls last, pushed_at desc limit $%d", len(args))
+	rows, err := p.pool.Query(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []proto.Session{}
+	for rows.Next() {
+		var s proto.Session
+		var start, last *time.Time
+		if err := rows.Scan(&s.ID, &s.Device, &s.Agent, &s.Key, &s.Project, &s.Title, &s.Cwd,
+			&start, &last, &s.Turns, &s.Hash, &s.Redacted, &s.Source, &s.Bytes, &s.Pushed); err != nil {
+			return nil, err
+		}
+		s.Start, s.Last = deref(start), deref(last)
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+// sessionCols is what a session's row is read as, its payload left for the
+// calls that hand one out whole.
+const sessionCols = `id::text, device_id::text, agent, key, project_key, title, cwd,
+	started_at, last_at, turns, hash, redacted, source, bytes, pushed_at`
+
+func scanSession(row pgx.Row, withPayload bool) (proto.Session, error) {
+	var s proto.Session
+	var start, last *time.Time
+	var payload []byte
+	dst := []any{&s.ID, &s.Device, &s.Agent, &s.Key, &s.Project, &s.Title, &s.Cwd,
+		&start, &last, &s.Turns, &s.Hash, &s.Redacted, &s.Source, &s.Bytes, &s.Pushed}
+	if withPayload {
+		dst = append(dst, &payload)
+	}
+	if err := row.Scan(dst...); err != nil {
+		return s, err
+	}
+	s.Start, s.Last = deref(start), deref(last)
+	if withPayload && len(payload) > 0 {
+		s.Payload = payload
+	}
+	return s, nil
+}
+
+func (p *PG) Session(ctx context.Context, accountID, deviceID, agent, key string) (proto.Session, error) {
+	s, err := scanSession(p.pool.QueryRow(ctx,
+		`select `+sessionCols+`, payload from sessions
+		 where account_id = $1 and device_id = $2 and agent = $3 and key = $4`,
+		accountID, deviceID, agent, key), true)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return s, ErrNotFound
+	}
+	return s, err
+}
+
+func (p *PG) SessionByID(ctx context.Context, accountID, id string) (proto.Session, error) {
+	s, err := scanSession(p.pool.QueryRow(ctx,
+		`select `+sessionCols+`, payload from sessions where account_id = $1 and id = $2`,
+		accountID, id), true)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return s, ErrNotFound
+	}
+	return s, err
+}
+
+func (p *PG) Share(ctx context.Context, accountID, fromDevice string, in proto.Share) (int, error) {
+	switch in.Kind {
+	case "project", "session", "library":
+	default:
+		return 0, fmt.Errorf("unknown share kind %q", in.Kind)
+	}
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback(ctx)
+
+	targets, err := shareTargets(ctx, tx, accountID, in.TargetDevices)
+	if err != nil {
+		return 0, err
+	}
+	if len(targets) == 0 {
+		return 0, errors.New("no device of this account to share to")
+	}
+
+	var distID string
+	if err := tx.QueryRow(ctx,
+		`insert into distributions (account_id, from_device, kind, note) values ($1, $2, $3, $4)
+		 returning id::text`, accountID, fromDevice, in.Kind, in.Note).Scan(&distID); err != nil {
+		return 0, err
+	}
+
+	n := 0
+	for _, item := range in.Items {
+		device := item.Device
+		if device == "" {
+			device = fromDevice
+		}
+		key, title, err := shareItem(ctx, tx, accountID, in.Kind, device, item.Key)
+		if err != nil {
+			return 0, err
+		}
+		// the source device is only a target when the user named it
+		for _, target := range targets {
+			itemDevice := any(nil)
+			if in.Kind != "library" {
+				itemDevice = device
+			}
+			if _, err := tx.Exec(ctx,
+				`insert into deliveries (distribution_id, account_id, to_device, kind, item_key, item_device, title)
+				 values ($1, $2, $3, $4, $5, $6, $7)`,
+				distID, accountID, target, in.Kind, key, itemDevice, title); err != nil {
+				return 0, err
+			}
+			n++
+		}
+	}
+	return n, tx.Commit(ctx)
+}
+
+// shareTargets is the devices a share goes to: those named, checked to be the
+// account's, or every live device when none are.
+func shareTargets(ctx context.Context, tx pgx.Tx, accountID string, named []string) ([]string, error) {
+	if len(named) == 0 {
+		rows, err := tx.Query(ctx,
+			`select id::text from devices where account_id = $1 and not revoked`, accountID)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		var out []string
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				return nil, err
+			}
+			out = append(out, id)
+		}
+		return out, rows.Err()
+	}
+	out := make([]string, 0, len(named))
+	for _, id := range named {
+		var one string
+		err := tx.QueryRow(ctx,
+			`select id::text from devices where id = $1 and account_id = $2 and not revoked`,
+			id, accountID).Scan(&one)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, fmt.Errorf("device %s is not this account's", id)
+		}
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, one)
+	}
+	return out, nil
+}
+
+// shareItem checks that what is shared is there, and gives its key and title.
+func shareItem(ctx context.Context, tx pgx.Tx, accountID, kind, device, key string) (string, string, error) {
+	switch kind {
+	case "project":
+		var stored, name string
+		err := tx.QueryRow(ctx,
+			`select key, name from projects where account_id = $1 and device_id = $2 and key = $3`,
+			accountID, device, key).Scan(&stored, &name)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", "", fmt.Errorf("project %q of device %s is not here", key, device)
+		}
+		if name == "" {
+			name = stored
+		}
+		return stored, name, err
+	case "session":
+		agent, session, ok := strings.Cut(key, ":")
+		if !ok || agent == "" || session == "" {
+			return "", "", fmt.Errorf("a session is shared as agent:key, not %q", key)
+		}
+		var title string
+		err := tx.QueryRow(ctx,
+			`select title from sessions where account_id = $1 and device_id = $2 and agent = $3 and key = $4`,
+			accountID, device, agent, session).Scan(&title)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", "", fmt.Errorf("session %q of device %s is not here", key, device)
+		}
+		return agent + ":" + session, title, err
+	case "library":
+		var name string
+		err := tx.QueryRow(ctx,
+			`select name from library_items where account_id = $1 and id = $2`, accountID, key).Scan(&name)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", "", fmt.Errorf("library item %s is not here", key)
+		}
+		return key, name, err
+	}
+	return "", "", fmt.Errorf("unknown share kind %q", kind)
+}
+
+func (p *PG) Inbox(ctx context.Context, accountID, deviceID string, includeAcked bool) ([]proto.Delivery, error) {
+	rows, err := p.pool.Query(ctx,
+		`select dl.id::text, dl.distribution_id::text, dl.kind, dl.item_key, dl.title,
+		        coalesce(dl.item_device::text, ''), dl.created_at, dl.acked_at,
+		        dist.from_device::text, fd.name, dist.note, dl.to_device::text
+		 from deliveries dl
+		 join distributions dist on dist.id = dl.distribution_id
+		 join devices fd on fd.id = dist.from_device
+		 where dl.account_id = $1 and dl.to_device = $2`+
+			ackedClause(includeAcked)+`
+		 order by dl.created_at desc limit 200`, accountID, deviceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []proto.Delivery{}
+	for rows.Next() {
+		var d proto.Delivery
+		if err := rows.Scan(&d.ID, &d.DistributionID, &d.Kind, &d.ItemKey, &d.Title,
+			&d.ItemDevice, &d.CreatedAt, &d.AckedAt, &d.FromDevice, &d.FromName, &d.Note, &d.ToDevice); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// Fill each with what the device takes: kept as a second pass so a
+	// listing of the inbox never holds the transaction open.
+	for i := range out {
+		if err := p.fillDelivery(ctx, accountID, &out[i]); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+func ackedClause(includeAcked bool) string {
+	if includeAcked {
+		return ""
+	}
+	return " and dl.acked_at is null"
+}
+
+func (p *PG) fillDelivery(ctx context.Context, accountID string, d *proto.Delivery) error {
+	switch d.Kind {
+	case "project":
+		pr, err := p.project(ctx, accountID, d.ItemDevice, d.ItemKey)
+		if err != nil {
+			return err
+		}
+		d.Project = &pr
+		ss, err := p.projectSessions(ctx, accountID, d.ItemDevice, pr.Key)
+		if err != nil {
+			return err
+		}
+		d.Sessions = ss
+	case "session":
+		agent, key, _ := strings.Cut(d.ItemKey, ":")
+		s, err := p.Session(ctx, accountID, d.ItemDevice, agent, key)
+		if err != nil {
+			return err
+		}
+		d.Sessions = []proto.Session{s}
+	case "library":
+		it, err := p.LibraryItem(ctx, accountID, d.ItemKey)
+		if err != nil {
+			return err
+		}
+		d.Library = &it
+	}
+	return nil
+}
+
+// project is one project row of a device.
+func (p *PG) project(ctx context.Context, accountID, deviceID, key string) (proto.Project, error) {
+	var pr proto.Project
+	var agents []byte
+	var last *time.Time
+	err := p.pool.QueryRow(ctx,
+		`select key, name, path, sessions, agents, last_at, updated_at
+		 from projects where account_id = $1 and device_id = $2 and key = $3`,
+		accountID, deviceID, key).
+		Scan(&pr.Key, &pr.Name, &pr.Path, &pr.Sessions, &agents, &last, &pr.Updated)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return pr, ErrNotFound
+	}
+	if err != nil {
+		return pr, err
+	}
+	pr.Last = deref(last)
+	pr.Device = deviceID
+	_ = json.Unmarshal(agents, &pr.Agents)
+	return pr, nil
+}
+
+// projectSessions is a project's sessions, payloads included, for a delivery.
+func (p *PG) projectSessions(ctx context.Context, accountID, deviceID, project string) ([]proto.Session, error) {
+	rows, err := p.pool.Query(ctx,
+		`select `+sessionCols+`, payload from sessions
+		 where account_id = $1 and device_id = $2 and project_key = $3
+		 order by last_at desc nulls last limit 500`, accountID, deviceID, project)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []proto.Session{}
+	for rows.Next() {
+		s, err := scanSession(rows, true)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+func (p *PG) Ack(ctx context.Context, accountID, deviceID, deliveryID string) error {
+	tag, err := p.pool.Exec(ctx,
+		`update deliveries set acked_at = now()
+		 where id = $1 and account_id = $2 and to_device = $3 and acked_at is null`,
+		deliveryID, accountID, deviceID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (p *PG) PutLibrary(ctx context.Context, accountID string, item proto.LibraryItem) (proto.LibraryItem, error) {
+	payload := item.Payload
+	if len(payload) == 0 {
+		payload = json.RawMessage(`{}`)
+	}
+	payload = jsonbSafe(payload)
+	err := p.pool.QueryRow(ctx,
+		`insert into library_items (account_id, kind, name, version, source, description, payload)
+		 values ($1, $2, $3, $4, $5, $6, $7)
+		 on conflict (account_id, kind, name, version) do update set
+		   source = excluded.source, description = excluded.description,
+		   payload = excluded.payload, updated_at = now()
+		 returning id::text, kind, name, version, source, description, updated_at`,
+		accountID, item.Kind, item.Name, item.Version, item.Source, item.Description, []byte(payload)).
+		Scan(&item.ID, &item.Kind, &item.Name, &item.Version, &item.Source, &item.Description, &item.Updated)
+	item.Payload = payload
+	return item, err
+}
+
+func (p *PG) Library(ctx context.Context, accountID, kind string) ([]proto.LibraryItem, error) {
+	q := `select id::text, kind, name, version, source, description, updated_at
+	      from library_items where account_id = $1`
+	args := []any{accountID}
+	if kind != "" {
+		args = append(args, kind)
+		q += ` and kind = $2`
+	}
+	q += ` order by kind, name, version`
+	rows, err := p.pool.Query(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []proto.LibraryItem{}
+	for rows.Next() {
+		var it proto.LibraryItem
+		if err := rows.Scan(&it.ID, &it.Kind, &it.Name, &it.Version, &it.Source, &it.Description, &it.Updated); err != nil {
+			return nil, err
+		}
+		out = append(out, it)
+	}
+	return out, rows.Err()
+}
+
+func (p *PG) LibraryItem(ctx context.Context, accountID, id string) (proto.LibraryItem, error) {
+	var it proto.LibraryItem
+	var payload []byte
+	err := p.pool.QueryRow(ctx,
+		`select id::text, kind, name, version, source, description, payload, updated_at
+		 from library_items where account_id = $1 and id = $2`, accountID, id).
+		Scan(&it.ID, &it.Kind, &it.Name, &it.Version, &it.Source, &it.Description, &payload, &it.Updated)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return it, ErrNotFound
+	}
+	it.Payload = payload
+	return it, err
+}
+
+func (p *PG) DeleteLibrary(ctx context.Context, accountID, id string) error {
+	tag, err := p.pool.Exec(ctx,
+		`delete from library_items where account_id = $1 and id = $2`, accountID, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func nullTime(t time.Time) any {
+	if t.IsZero() {
+		return nil
+	}
+	return t
+}
+
+func deref(t *time.Time) time.Time {
+	if t == nil {
+		return time.Time{}
+	}
+	return *t
+}
+
+func stringsOrEmpty(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}

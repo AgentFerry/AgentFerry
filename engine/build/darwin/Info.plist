@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key><string>agentferry</string>
+	<key>CFBundleDisplayName</key><string>agentferry</string>
+	<key>CFBundleIdentifier</key><string>com.yetone.agentferry</string>
+	<key>CFBundleExecutable</key><string>agentferry</string>
+	<key>CFBundleIconFile</key><string>agentferry</string>
+	<key>CFBundleIconName</key><string>AppIcon</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleShortVersionString</key><string>@VERSION@</string>
+	<key>CFBundleVersion</key><string>@VERSION@</string>
+	<key>LSMinimumSystemVersion</key><string>12.0</string>
+	<key>LSUIElement</key><true/>
+	<key>NSHighResolutionCapable</key><true/>
+	<key>NSLocalNetworkUsageDescription</key><string>agentferry reaches agentferry on your other computers, and models served on your local network.</string>
+	<key>NSAppleEventsUsageDescription</key><string>Tools and agents agentferry runs for you, such as MCP servers, can control other apps once you allow it.</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key><string>com.yetone.agentferry.import</string>
+			<key>CFBundleURLSchemes</key><array><string>agentferry</string></array>
+		</dict>
+	</array>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSExceptionDomains</key>
+		<dict>
+			<key>ts.net</key>
+			<dict>
+				<key>NSIncludesSubdomains</key><true/>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key><true/>
+			</dict>
+		</dict>
+	</dict>
+	<key>NSHumanReadableCopyright</key><string>yetone</string>
+</dict>
+</plist>

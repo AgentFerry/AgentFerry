@@ -1,44 +1,22 @@
 {
   "name": "agentferry",
   "version": "0.1.0",
-  "description": "Local-first session library and ferry for coding agents. Index Claude Code, Codex, Cursor and more — then ferry a conversation into another agent without deleting the original.",
+  "description": "Local-first session library and ferry for coding agents — one Go/Wails app (the engine), with a window, a tray, a TUI and a web UI.",
   "author": "AgentFerry contributors",
   "type": "module",
   "license": "MIT",
-  "bin": {
-    "agentferry": "./dist/src/cli.js",
-    "ferry": "./dist/src/cli.js"
-  },
-  "main": "electron/main.cjs",
   "engines": {
     "node": ">=22.5"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "build:demo": "npm run build && node scripts/build-demo.mjs",
-    "dev": "npm run build && node dist/src/cli.js serve --open",
-    "start": "node dist/src/cli.js serve --open",
-    "desktop": "npm run build && electron .",
-    "pack": "npm run build && electron-builder --dir",
-    "dist": "npm run build && electron-builder",
-    "dist:win": "npm run build && electron-builder --win nsis --x64",
-    "pack:win": "npm run build && electron-builder --dir --win --x64",
-    "test": "npm run build && node --test dist/test/*.test.js",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "screenshots": "node scripts/build-demo.mjs && node scripts/screenshot.mjs ui/demo-list.html docs/screenshot.png 1440 1000 && node scripts/screenshot-modal.mjs"
+    "build": "node scripts/build-app.mjs",
+    "build:headless": "node scripts/build-app.mjs --headless",
+    "start": "node scripts/run-app.mjs",
+    "smoke": "node scripts/smoke-engine.mjs",
+    "test": "go -C engine vet ./... && go -C engine test ./...",
+    "check:actions": "node scripts/check-actions.mjs",
+    "check:upstream": "node scripts/upstream.mjs"
   },
-  "files": [
-    "dist",
-    "ui",
-    "electron",
-    "scripts",
-    "docs",
-    "README.md",
-    "README.zh-CN.md",
-    "CHANGELOG.md",
-    "SECURITY.md",
-    "LICENSE"
-  ],
   "keywords": [
     "ai-agents",
     "claude-code",
@@ -56,15 +34,14 @@
   "bugs": {
     "url": "https://github.com/agentferry/agentferry/issues"
   },
-  "devDependencies": {
-    "@types/node": "^22.10.0",
-    "electron": "^38.0.0",
-    "electron-builder": "^26.0.0",
-    "playwright": "^1.65.1",
-    "typescript": "^5.7.0"
-  },
-  "dependencies": {
-    "fzstd": "^0.1.1",
-    "sql.js": "^1.13.0"
-  }
+  "files": [
+    "engine",
+    "scripts",
+    "docs",
+    "README.md",
+    "README.zh-CN.md",
+    "CHANGELOG.md",
+    "SECURITY.md",
+    "LICENSE"
+  ]
 }

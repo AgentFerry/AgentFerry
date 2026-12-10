@@ -1,0 +1,49 @@
+# The server a set of agentferry computers share. Everything it persists is
+# under ./data, beside this file: the database in ./data/postgres, and the
+# files the database points at (open-source checkouts, knowledge documents)
+# in ./data/files. Only the API's port is published; Postgres stays on the
+# compose network.
+name: agentferry-server
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: agentferry
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agentferry}
+      POSTGRES_DB: agentferry
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agentferry -d agentferry"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  server:
+    build: .
+    image: agentferry-server:latest
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      AGENTFERRY_SERVER_ADDR: 0.0.0.0:17640
+      AGENTFERRY_DATABASE_URL: postgres://agentferry:${POSTGRES_PASSWORD:-agentferry}@postgres:5432/agentferry?sslmode=disable
+      AGENTFERRY_DATA_DIR: /data
+      # The first administrator, made on the first start (see .env.example).
+      # Only used while the server has no administrator.
+      AGENTFERRY_ADMIN_USER: ${AGENTFERRY_ADMIN_USER:-}
+      AGENTFERRY_ADMIN_PASSWORD: ${AGENTFERRY_ADMIN_PASSWORD:-}
+      # on: anyone may make an account; after the first, set it to off in
+      # .env and restart, and add accounts from a client that is signed in.
+      AGENTFERRY_REGISTRATION: ${AGENTFERRY_REGISTRATION:-on}
+      # What GET /v2/info says, and the oldest client that may write.
+      AGENTFERRY_VERSION: ${AGENTFERRY_VERSION:-0.1.0}
+      AGENTFERRY_MIN_CLIENT: ${AGENTFERRY_MIN_CLIENT:-0.1.0}
+    ports:
+      # behind a reverse proxy (TLS) bind it to 127.0.0.1 instead
+      - "${AGENTFERRY_SERVER_BIND:-0.0.0.0}:${AGENTFERRY_SERVER_PORT:-17640}:17640"
+    volumes:
+      - ./data/files:/data
+    restart: unless-stopped
