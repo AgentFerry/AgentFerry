@@ -328,7 +328,7 @@ func readFor(want, all []file, quick bool) (pending map[string]bool, done func()
 // (subIDs, zcodeBareID).
 func idInFile(agent string) bool {
 	switch agent {
-	case "codex", "pi", "raft", "cindy", "stepcode", "omp", "dsh", "grok", "droid", "zcode", "gemini":
+	case "codex", "pi", "raft", "cindy", "stepcode", "omp", "dsh", "grok", "droid", "zcode", "gemini", "minimax-code":
 		return true
 	}
 	return false

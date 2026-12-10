@@ -118,6 +118,7 @@ func geminiEach(path string, add func(geminiMsg)) (sessionID string, start, last
 		}
 	}
 	seen := map[string]bool{}
+	decoded := 0
 	each := func(m geminiMsg) {
 		if m.ID != "" {
 			if seen[m.ID] {
@@ -134,6 +135,7 @@ func geminiEach(path string, add func(geminiMsg)) (sessionID string, start, last
 		if len(b) > 0 && b[0] == '{' {
 			var d geminiRecord
 			if json.Unmarshal(b, &d) == nil {
+				decoded++
 				if d.SessionID != "" {
 					sessionID = d.SessionID
 				}
@@ -165,6 +167,9 @@ func geminiEach(path string, add func(geminiMsg)) (sessionID string, start, last
 			}
 			return sessionID, start, last, err
 		}
+	}
+	if decoded == 0 {
+		return sessionID, start, last, errors.New("no Gemini session record in the file")
 	}
 	return sessionID, start, last, nil
 }
@@ -221,7 +226,7 @@ func geminiCwd(projectDir string) string {
 func parseGemini(f file) *state {
 	s := &state{Size: f.size, Mod: f.mod.UnixNano()}
 	projectDir := filepath.Base(filepath.Dir(filepath.Dir(f.path)))
-	sessionID, start, last, _ := geminiEach(f.path, func(m geminiMsg) {
+	sessionID, start, last, err := geminiEach(f.path, func(m geminiMsg) {
 		if m.Timestamp.IsZero() {
 			return
 		}
@@ -256,6 +261,11 @@ func parseGemini(f file) *state {
 			}
 		}
 	})
+	if err != nil {
+		// not a Gemini session this reader knows, or one it could not read:
+		// the scan health says so, and the listing leaves it out
+		return nil
+	}
 	if sessionID == "" {
 		sessionID = strings.TrimPrefix(f.key, "gemini:")
 	}

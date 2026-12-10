@@ -59,15 +59,55 @@ func TestLiveServer(t *testing.T) {
 	user := "live" + suffix
 	password := "live-password-1"
 
-	first, err := SignIn(ctx, url, user, password, "live-box-a-"+suffix, true)
+	// the server's own terms: the protocol and features the two sides share
+	info, err := InfoOf(ctx, url)
 	if err != nil {
-		t.Fatalf("register: %v", err)
+		t.Fatalf("info: %v", err)
+	}
+	if info.Negotiated == nil || info.Negotiated.Protocol < 1 {
+		t.Fatalf("the server negotiated %+v", info.Negotiated)
+	}
+
+	// registering, or an administrator making the account when the server
+	// takes no new ones (AGENTFERRY_REGISTRATION is off by default)
+	var first SignedIn
+	if info.Registration {
+		first, err = SignIn(ctx, url, user, password, "live-box-a-"+suffix, true)
+		if err != nil {
+			t.Fatalf("register: %v", err)
+		}
+	} else {
+		adminUser, adminPass := os.Getenv("AGENTFERRY_TEST_ADMIN_USER"), os.Getenv("AGENTFERRY_TEST_ADMIN_PASSWORD")
+		if adminUser == "" || adminPass == "" {
+			t.Skip("the server takes no new accounts; set AGENTFERRY_TEST_ADMIN_USER and AGENTFERRY_TEST_ADMIN_PASSWORD")
+		}
+		adminIn, err := SignIn(ctx, url, adminUser, adminPass, "live-admin-"+suffix, false)
+		if err != nil {
+			t.Fatalf("admin sign in: %v", err)
+		}
+		admin := New(Conf{URL: url, Token: adminIn.Token})
+		if _, err := admin.CreateAccount(ctx, user, "live test", password, false); err != nil {
+			t.Fatalf("admin makes the account: %v", err)
+		}
+		first, err = SignIn(ctx, url, user, password, "live-box-a-"+suffix, false)
+		if err != nil {
+			t.Fatalf("register: %v", err)
+		}
 	}
 	if first.Token == "" || first.Device.ID == "" {
 		t.Fatalf("register answered %+v", first)
 	}
 	conf := Conf{URL: url, Username: user, Token: first.Token, DeviceID: first.Device.ID, DeviceName: "live-box-a-" + suffix}
 	c := New(conf)
+
+	// what a push would take, worked out before anything is sent
+	plan, err := PlanPush(&conf, true, nil)
+	if err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	if plan.Sessions < 1 || len(plan.Projects) == 0 {
+		t.Fatalf("plan = %+v, the synthetic conversation is not in it", plan)
+	}
 
 	// the pushed conversation
 	res, err := Push(ctx, c, &conf, true)
@@ -145,6 +185,22 @@ func TestLiveServer(t *testing.T) {
 	}
 	c2 := New(Conf{URL: url, Username: user, Token: second.Token, DeviceID: second.Device.ID})
 
+	// what the share would hand the second computer, before it is sent
+	pv, err := c.PreviewShare(ctx, Preview{
+		Kind:    "project",
+		Items:   []ShareItem{{Device: first.Device.ID, Key: "/work/app"}},
+		Targets: []string{second.Device.ID},
+	})
+	if err != nil {
+		t.Fatalf("share preview: %v", err)
+	}
+	if len(pv) != 1 || pv[0].DeviceID != second.Device.ID || pv[0].Sessions < 1 || pv[0].Bytes == 0 {
+		t.Fatalf("share preview = %+v", pv)
+	}
+	if inbox, _ := c2.Inbox(ctx, false); len(inbox) != 0 {
+		t.Fatalf("a preview delivered %+v", inbox)
+	}
+
 	n, err := c2.Share(ctx, Share{
 		Kind:          "project",
 		Items:         []ShareItem{{Device: first.Device.ID, Key: "/work/app"}},
@@ -165,6 +221,9 @@ func TestLiveServer(t *testing.T) {
 	}
 	if len(inbox[0].Sessions) == 0 {
 		t.Fatalf("the shared project came without sessions: %+v", inbox[0])
+	}
+	if pv, err := c2.PreviewDelivery(ctx, inbox[0].ID); err != nil || pv.Sessions < 1 {
+		t.Fatalf("delivery preview = %+v, %v", pv, err)
 	}
 	if err := c2.Ack(ctx, inbox[0].ID); err != nil {
 		t.Fatalf("ack: %v", err)

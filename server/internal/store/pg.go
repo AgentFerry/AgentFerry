@@ -534,8 +534,210 @@ func (p *PG) Share(ctx context.Context, accountID, fromDevice string, in proto.S
 	return n, tx.Commit(ctx)
 }
 
-// shareTargets is the devices a share goes to: those named, checked to be the
-// account's, or every live device when none are.
+// PreviewShare says what a share would hand each target and what it would
+// meet there; nothing is written.
+func (p *PG) PreviewShare(ctx context.Context, accountID, fromDevice string, in proto.Preview) ([]proto.PreviewDevice, error) {
+	switch in.Kind {
+	case "project", "session", "library":
+	default:
+		return nil, fmt.Errorf("unknown share kind %q", in.Kind)
+	}
+	targets, err := p.previewTargets(ctx, accountID, in.TargetDevices)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]proto.PreviewDevice, 0, len(targets))
+	for _, t := range targets {
+		d := proto.PreviewDevice{DeviceID: t.id, Name: t.name}
+		for _, item := range in.Items {
+			device := item.Device
+			if device == "" {
+				device = fromDevice
+			}
+			pi, err := p.previewItem(ctx, accountID, in.Kind, device, item.Key, t.id)
+			if err != nil {
+				return nil, err
+			}
+			d.Items = append(d.Items, pi)
+			d.Sessions += pi.Sessions
+			d.Bytes += pi.Bytes
+			d.Conflict += len(pi.Conflicts)
+		}
+		out = append(out, d)
+	}
+	return out, nil
+}
+
+// PreviewDelivery is one delivery as its target would take it now.
+func (p *PG) PreviewDelivery(ctx context.Context, accountID, deviceID, deliveryID string) (proto.PreviewDevice, error) {
+	var (
+		kind, itemKey, itemDevice, toDevice, name string
+	)
+	err := p.pool.QueryRow(ctx,
+		`select dl.kind, dl.item_key, coalesce(dl.item_device::text, ''), dl.to_device::text, coalesce(d.name, '')
+		 from deliveries dl join devices d on d.id = dl.to_device
+		 where dl.id = $1 and dl.account_id = $2 and dl.to_device = $3`,
+		deliveryID, accountID, deviceID).Scan(&kind, &itemKey, &itemDevice, &toDevice, &name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return proto.PreviewDevice{}, ErrNotFound
+	}
+	if err != nil {
+		return proto.PreviewDevice{}, err
+	}
+	pi, err := p.previewItem(ctx, accountID, kind, itemDevice, itemKey, toDevice)
+	if err != nil {
+		return proto.PreviewDevice{}, err
+	}
+	return proto.PreviewDevice{
+		DeviceID: toDevice, Name: name,
+		Items: []proto.PreviewItem{pi}, Sessions: pi.Sessions, Bytes: pi.Bytes, Conflict: len(pi.Conflicts),
+	}, nil
+}
+
+// previewTarget is a live device a preview goes to.
+type previewTarget struct{ id, name string }
+
+// previewTargets is what a share would target: the devices named, checked
+// to be the account's and live, or every live device when none are.
+func (p *PG) previewTargets(ctx context.Context, accountID string, named []string) ([]previewTarget, error) {
+	if len(named) == 0 {
+		rows, err := p.pool.Query(ctx,
+			`select id::text, coalesce(name, '') from devices where account_id = $1 and not revoked order by created_at`,
+			accountID)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		var out []previewTarget
+		for rows.Next() {
+			var t previewTarget
+			if err := rows.Scan(&t.id, &t.name); err != nil {
+				return nil, err
+			}
+			out = append(out, t)
+		}
+		return out, rows.Err()
+	}
+	out := make([]previewTarget, 0, len(named))
+	for _, id := range named {
+		var t previewTarget
+		err := p.pool.QueryRow(ctx,
+			`select id::text, coalesce(name, '') from devices where id = $1 and account_id = $2 and not revoked`,
+			id, accountID).Scan(&t.id, &t.name)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, fmt.Errorf("device %s is not this account's", id)
+		}
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, nil
+}
+
+// previewItem is one item as targetDevice would take it: what it carries,
+// and what the target already has under the same name.
+func (p *PG) previewItem(ctx context.Context, accountID, kind, sourceDevice, key, targetDevice string) (proto.PreviewItem, error) {
+	pi := proto.PreviewItem{Kind: kind, Key: key}
+	switch kind {
+	case "project":
+		var name string
+		err := p.pool.QueryRow(ctx,
+			`select key, coalesce(name, '') from projects where account_id = $1 and device_id = $2 and key = $3`,
+			accountID, sourceDevice, key).Scan(&pi.Key, &name)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return pi, fmt.Errorf("project %q of device %s is not here", key, sourceDevice)
+		}
+		if err != nil {
+			return pi, err
+		}
+		pi.Title = name
+		if err := p.pool.QueryRow(ctx,
+			`select count(*), coalesce(sum(bytes), 0) from sessions
+			 where account_id = $1 and device_id = $2 and project_key = $3`,
+			accountID, sourceDevice, pi.Key).Scan(&pi.Sessions, &pi.Bytes); err != nil {
+			return pi, err
+		}
+		rows, err := p.pool.Query(ctx,
+			`select key, coalesce(name, '') from projects
+			 where account_id = $1 and device_id = $2 and (key = $3 or (coalesce(name, '') <> '' and name = $4))`,
+			accountID, targetDevice, pi.Key, name)
+		if err != nil {
+			return pi, err
+		}
+		for rows.Next() {
+			var k, n string
+			if err := rows.Scan(&k, &n); err != nil {
+				rows.Close()
+				return pi, err
+			}
+			detail := "same folder"
+			if k != pi.Key {
+				detail = "same name"
+			}
+			pi.Conflicts = append(pi.Conflicts, proto.PreviewConflict{What: "project", Key: k, Detail: detail})
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return pi, err
+		}
+		if err := p.pool.QueryRow(ctx,
+			`select count(*) from sessions s join sessions t
+			   on t.account_id = s.account_id and t.device_id = $4 and t.agent = s.agent and t.key = s.key
+			 where s.account_id = $1 and s.device_id = $2 and s.project_key = $3`,
+			accountID, sourceDevice, pi.Key, targetDevice).Scan(&pi.Replace); err != nil {
+			return pi, err
+		}
+	case "session":
+		agent, session, ok := strings.Cut(key, ":")
+		if !ok || agent == "" || session == "" {
+			return pi, fmt.Errorf("a session is shared as agent:key, not %q", key)
+		}
+		var title string
+		err := p.pool.QueryRow(ctx,
+			`select coalesce(title, ''), bytes from sessions
+			 where account_id = $1 and device_id = $2 and agent = $3 and key = $4`,
+			accountID, sourceDevice, agent, session).Scan(&title, &pi.Bytes)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return pi, fmt.Errorf("session %q of device %s is not here", key, sourceDevice)
+		}
+		if err != nil {
+			return pi, err
+		}
+		pi.Title, pi.Sessions = title, 1
+		var there string
+		err = p.pool.QueryRow(ctx,
+			`select coalesce(title, '') from sessions
+			 where account_id = $1 and device_id = $2 and agent = $3 and key = $4`,
+			accountID, targetDevice, agent, session).Scan(&there)
+		switch {
+		case err == nil:
+			pi.Replace = 1
+			pi.Conflicts = append(pi.Conflicts, proto.PreviewConflict{What: "session", Key: agent + ":" + session, Detail: "same key: " + there})
+		case errors.Is(err, pgx.ErrNoRows):
+		default:
+			return pi, err
+		}
+	case "library":
+		var name, version string
+		err := p.pool.QueryRow(ctx,
+			`select kind, name, coalesce(version, ''), coalesce(octet_length(payload::text), 0)
+			 from library_items where account_id = $1 and id = $2`,
+			accountID, key).Scan(&pi.Kind, &name, &version, &pi.Bytes)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return pi, fmt.Errorf("library item %s is not here", key)
+		}
+		if err != nil {
+			return pi, err
+		}
+		pi.Title = name
+		if version != "" {
+			pi.Title += " " + version
+		}
+	}
+	return pi, nil
+}
+
 func shareTargets(ctx context.Context, tx pgx.Tx, accountID string, named []string) ([]string, error) {
 	if len(named) == 0 {
 		rows, err := tx.Query(ctx,

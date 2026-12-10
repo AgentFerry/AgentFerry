@@ -7,6 +7,7 @@ package proto
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
 )
 
@@ -36,6 +37,53 @@ type ServerInfo struct {
 	Features     []string `json:"features"`
 	MinClient    string   `json:"min_client_version,omitempty"`
 	Registration bool     `json:"registration"` // whether a client may make the first account
+	// Negotiated is what the asking client and this server settled on: the
+	// lower protocol both speak and the features both know. It is absent
+	// when the client named neither.
+	Negotiated *Negotiation `json:"negotiated,omitempty"`
+}
+
+// Negotiation is a client's and a server's common ground: the protocol and
+// the features both of them have. Each side goes on with this, so a newer
+// server and an older client (or the other way round) never use a call or a
+// field the other does not have.
+type Negotiation struct {
+	Protocol int      `json:"protocol"`
+	Features []string `json:"features"`
+}
+
+// Protocol is the API's version: a call or a field added to it means the
+// next one, so /v2/info alone still tells a very old client what it faces.
+const Protocol = 2
+
+// Features is everything this server's protocol offers.
+var Features = []string{"accounts", "devices", "sync", "share", "inbox", "library", "admin", "audit"}
+
+// Negotiate intersects what a client offers with the server's, and takes
+// the lower protocol of the two. Unknown features are left out; a feature
+// only one side knows is never used.
+func Negotiate(clientProtocol int, clientFeatures []string) Negotiation {
+	p := Protocol
+	if clientProtocol > 0 && clientProtocol < p {
+		p = clientProtocol
+	}
+	have := make(map[string]bool, len(Features))
+	for _, f := range Features {
+		have[f] = true
+	}
+	var out []string
+	seen := make(map[string]bool, len(clientFeatures))
+	for _, f := range clientFeatures {
+		f = strings.ToLower(strings.TrimSpace(f))
+		if f != "" && have[f] && !seen[f] {
+			out = append(out, f)
+			seen[f] = true
+		}
+	}
+	if out == nil {
+		out = []string{}
+	}
+	return Negotiation{Protocol: p, Features: out}
 }
 
 // AuditEvent is one administrative action that was taken on this account.
@@ -174,4 +222,45 @@ type SessionFilter struct {
 	Agent   string
 	Project string
 	Limit   int
+}
+
+// Preview is what handing these items to these devices would mean, asked
+// before the user commits to it: what each device would receive, how much,
+// and what it would replace or collide with there. It changes nothing.
+type Preview struct {
+	Kind          string      `json:"kind"` // project | session | library
+	Items         []ShareItem `json:"items"`
+	TargetDevices []string    `json:"target_devices,omitempty"`
+}
+
+// PreviewDevice is one target computer's part of a preview.
+type PreviewDevice struct {
+	DeviceID string        `json:"device_id"`
+	Name     string        `json:"name,omitempty"`
+	Items    []PreviewItem `json:"items"`
+	Sessions int           `json:"sessions"`
+	Bytes    int64         `json:"bytes"`
+	Conflict int           `json:"conflicts"`
+}
+
+// PreviewItem is one shared item as a target would take it.
+type PreviewItem struct {
+	Kind     string `json:"kind"`
+	Key      string `json:"key"`
+	Title    string `json:"title,omitempty"`
+	Sessions int    `json:"sessions,omitempty"`
+	Bytes    int64  `json:"bytes,omitempty"`
+	// Replace counts what is already on the target under the same name and
+	// would be overwritten or duplicated: a project of the same folder, a
+	// conversation of the same agent and key, a library item of the same
+	// kind and name.
+	Replace   int               `json:"replace,omitempty"`
+	Conflicts []PreviewConflict `json:"conflicts,omitempty"`
+}
+
+// PreviewConflict is one thing already on the target that the item meets.
+type PreviewConflict struct {
+	What   string `json:"what"` // project | session | library
+	Key    string `json:"key"`
+	Detail string `json:"detail,omitempty"`
 }

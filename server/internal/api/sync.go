@@ -109,6 +109,45 @@ func (s *Server) share(rw http.ResponseWriter, r *http.Request) {
 	writeJSON(rw, http.StatusOK, map[string]any{"deliveries": n})
 }
 
+// sharePreview says what a share would hand each computer, and what it
+// would meet there, before the user commits to it.
+func (s *Server) sharePreview(rw http.ResponseWriter, r *http.Request) {
+	var in proto.Preview
+	if !readJSON(rw, r, 1<<20, &in) {
+		return
+	}
+	if len(in.Items) == 0 {
+		writeErr(rw, http.StatusBadRequest, "nothing to preview")
+		return
+	}
+	if len(in.Items) > 1000 || len(in.TargetDevices) > 1000 {
+		writeErr(rw, http.StatusBadRequest, "a preview takes at most 1000 items and 1000 devices")
+		return
+	}
+	c := callOf(r)
+	devices, err := s.Store.PreviewShare(r.Context(), c.Account.ID, c.Device.ID, in)
+	if err != nil {
+		writeErr(rw, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(rw, http.StatusOK, map[string]any{"devices": devices})
+}
+
+// inboxPreview is one delivery as this computer would take it now.
+func (s *Server) inboxPreview(rw http.ResponseWriter, r *http.Request) {
+	c := callOf(r)
+	dev, err := s.Store.PreviewDelivery(r.Context(), c.Account.ID, c.Device.ID, r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(rw, http.StatusNotFound, "no such delivery waiting here")
+		return
+	}
+	if err != nil {
+		writeErr(rw, http.StatusInternalServerError, "the delivery could not be previewed")
+		return
+	}
+	writeJSON(rw, http.StatusOK, map[string]any{"preview": dev})
+}
+
 func (s *Server) inbox(rw http.ResponseWriter, r *http.Request) {
 	c := callOf(r)
 	includeAcked := r.URL.Query().Get("include_acked") == "1"

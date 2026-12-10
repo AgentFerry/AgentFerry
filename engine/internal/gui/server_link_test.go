@@ -41,6 +41,9 @@ func (f *fakeServer) handler() http.Handler {
 		}
 		return true
 	}
+	mux.HandleFunc("GET /v2/info", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"service":"agentferry-server","version":"test","protocol":2,"features":["accounts","sync","share","inbox","library","admin"],"registration":true}`)
+	})
 	mux.HandleFunc("POST /v2/accounts/register", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `{"account":{"id":"acc-1","username":"demo"},"device":{"id":"dev-1","name":"desk","current":true},"token":"afs_test"}`)
 	})
@@ -51,7 +54,7 @@ func (f *fakeServer) handler() http.Handler {
 		if !signed(w, r) {
 			return
 		}
-		fmt.Fprint(w, `{"account":{"id":"acc-1","username":"demo"},"device":{"id":"dev-1","name":"desk","current":true}}`)
+		fmt.Fprint(w, `{"account":{"id":"acc-1","username":"demo","admin":true},"device":{"id":"dev-1","name":"desk","current":true}}`)
 	})
 	mux.HandleFunc("GET /v2/devices", func(w http.ResponseWriter, r *http.Request) {
 		if !signed(w, r) {
@@ -116,6 +119,24 @@ func (f *fakeServer) handler() http.Handler {
 			return
 		}
 		fmt.Fprint(w, `{"deliveries":2}`)
+	})
+	mux.HandleFunc("POST /v2/sync/share/preview", func(w http.ResponseWriter, r *http.Request) {
+		if !signed(w, r) {
+			return
+		}
+		fmt.Fprint(w, `{"devices":[{"device_id":"dev-2","name":"laptop","sessions":1,"bytes":40,"conflicts":1,"items":[{"kind":"project","key":"/work/app","sessions":1,"bytes":40,"replace":1,"conflicts":[{"what":"project","key":"/home/app","detail":"same name"}]}]}]}`)
+	})
+	mux.HandleFunc("GET /v2/sync/inbox/{id}/preview", func(w http.ResponseWriter, r *http.Request) {
+		if !signed(w, r) {
+			return
+		}
+		fmt.Fprint(w, `{"preview":{"device_id":"dev-1","sessions":1,"bytes":30,"conflicts":0,"items":[{"kind":"session","key":"claude:s1","sessions":1,"bytes":30}]}}`)
+	})
+	mux.HandleFunc("GET /v2/admin/accounts", func(w http.ResponseWriter, r *http.Request) {
+		if !signed(w, r) {
+			return
+		}
+		fmt.Fprint(w, `{"accounts":[{"id":"acc-1","username":"demo","admin":true},{"id":"acc-2","username":"other"}]}`)
 	})
 	mux.HandleFunc("GET /v2/sync/inbox", func(w http.ResponseWriter, r *http.Request) {
 		if !signed(w, r) {
@@ -206,6 +227,9 @@ func TestServerLinkRoutes(t *testing.T) {
 	if len(devs) != 2 {
 		t.Fatalf("devices = %v, want the account's two", st["devices"])
 	}
+	if st["server_version"] != "test" || st["protocol"] != float64(2) || st["admin"] != true {
+		t.Fatalf("the link does not report the server: %v", st)
+	}
 	conf, err := serverlink.Load()
 	if err != nil || conf.Token != "afs_test" || conf.URL != srv.URL || conf.DeviceID != "dev-1" {
 		t.Fatalf("server-link.json = %+v, %v", conf, err)
@@ -242,6 +266,11 @@ func TestServerLinkRoutes(t *testing.T) {
 		t.Fatalf("second push = %d %v", w.Code, again)
 	}
 
+	// what a push would take, worked out here and not sent
+	if w, plan := do("GET", "/api/server-link/plan?all=1", ""); w.Code != 200 || plan["sessions"] != float64(1) {
+		t.Fatalf("plan: %d %s", w.Code, w.Body)
+	}
+
 	// the account's projects, sessions and one session whole
 	if w, out := do("GET", "/api/server-link/projects", ""); w.Code != 200 || len(out["projects"].([]any)) != 1 {
 		t.Fatalf("projects: %d %s", w.Code, w.Body)
@@ -265,6 +294,15 @@ func TestServerLinkRoutes(t *testing.T) {
 	}
 
 	// sharing, and the inbox with its one delivery
+	if w, out := do("POST", "/api/server-link/share/preview", `{"kind":"project","items":[{"device":"dev-1","key":"/work/app"}],"targets":["dev-2"]}`); w.Code != 200 || len(out["devices"].([]any)) != 1 {
+		t.Fatalf("share preview: %d %s", w.Code, w.Body)
+	}
+	if w, out := do("GET", "/api/server-link/inbox/preview?id=d1", ""); w.Code != 200 || out["preview"].(map[string]any)["sessions"] != float64(1) {
+		t.Fatalf("inbox preview: %d %s", w.Code, w.Body)
+	}
+	if w, out := do("GET", "/api/server-link/admin/accounts", ""); w.Code != 200 || len(out["accounts"].([]any)) != 2 {
+		t.Fatalf("admin accounts: %d %s", w.Code, w.Body)
+	}
 	if w, out := do("POST", "/api/server-link/share", `{"kind":"session","items":[{"device":"dev-2","key":"claude:s1"}],"targets":["dev-1"]}`); w.Code != 200 || out["deliveries"] != float64(2) {
 		t.Fatalf("share: %d %s", w.Code, w.Body)
 	}

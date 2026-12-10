@@ -34,9 +34,12 @@ only from the compose network. The port is AgentFerry's own — not Magpie's
 `AGENTFERRY_SERVER_PORT` (host) and `AGENTFERRY_SERVER_ADDR` (inside). The
 policy and the reasoning are in [PORTS.md](../docs/PORTS.md).
 
-On the first start the binary creates the schema itself. `AGENTFERRY_REGISTRATION`
-is `on` so the first account can be made from a client; once it exists, set it
-to `off` in `.env` and restart if the server is reachable by others.
+On the first start the binary creates the schema itself and the first
+administrator from `AGENTFERRY_ADMIN_USER` / `AGENTFERRY_ADMIN_PASSWORD`.
+`AGENTFERRY_REGISTRATION` is `off` by default: accounts are made by an
+administrator, from the client's Server page or `POST /v2/admin/accounts`.
+Set it to `on` only while you want anyone who can reach the server to make
+their own account.
 
 Put TLS in front before exposing it to the internet: terminate it in a reverse
 proxy and bind `AGENTFERRY_SERVER_BIND=127.0.0.1`, or give the server a

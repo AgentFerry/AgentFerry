@@ -11,8 +11,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -47,7 +49,9 @@ func (s *Server) loginLimitFor() *loginLimit {
 	return s.limit
 }
 
-// Handler is every route.
+// Handler is every route. Every answer carries the protocol and the
+// features this client and the server have in common, so a client learns
+// what it may call without asking again.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.health)
@@ -65,8 +69,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v2/sync/sessions", auth(s.sessions))
 	mux.HandleFunc("GET /v2/sync/sessions/{agent}/{key}", auth(s.session))
 	mux.HandleFunc("POST /v2/sync/share", auth(s.share))
+	mux.HandleFunc("POST /v2/sync/share/preview", auth(s.sharePreview))
 	mux.HandleFunc("GET /v2/sync/inbox", auth(s.inbox))
 	mux.HandleFunc("POST /v2/sync/inbox/{id}/ack", auth(s.ack))
+	mux.HandleFunc("GET /v2/sync/inbox/{id}/preview", auth(s.inboxPreview))
 
 	mux.HandleFunc("PUT /v2/library/items", auth(s.putLibrary))
 	mux.HandleFunc("GET /v2/library/items", auth(s.library))
@@ -83,26 +89,96 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v2/admin/accounts/{id}/sessions", admin(s.adminSessions))
 	mux.HandleFunc("GET /v2/admin/accounts/{id}/audit", admin(s.adminAudit))
 
-	return mux
+	return s.withNegotiation(mux)
 }
 
 // features are what this server's protocol offers; a client works by the
 // intersection with the ones it knows.
-var features = []string{"accounts", "devices", "sync", "share", "inbox", "library", "admin", "audit"}
+var features = proto.Features
+
+// negotiationKey carries a request's negotiation in its context.
+type negotiationKey struct{}
+
+// negotiationOf is what this request settled on; the server's own when the
+// client named nothing.
+func negotiationOf(r *http.Request) proto.Negotiation {
+	if n, ok := r.Context().Value(negotiationKey{}).(proto.Negotiation); ok {
+		return n
+	}
+	return proto.Negotiation{Protocol: proto.Protocol, Features: features}
+}
+
+// withNegotiation reads the protocol and features a client names (headers
+// on every call, query on /v2/info) and answers with the intersection in
+// X-AgentFerry-Protocol and X-AgentFerry-Features.
+func (s *Server) withNegotiation(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		p, named := clientProtocol(r)
+		f, featuresNamed := clientFeatures(r)
+		n := proto.Negotiate(p, f)
+		rw.Header().Set("X-AgentFerry-Protocol", fmt.Sprint(n.Protocol))
+		if len(n.Features) > 0 {
+			rw.Header().Set("X-AgentFerry-Features", strings.Join(n.Features, ","))
+		}
+		r = r.WithContext(context.WithValue(r.Context(), negotiationKey{}, n))
+		if named || featuresNamed {
+			r = r.WithContext(context.WithValue(r.Context(), negotiationNamedKey{}, true))
+		}
+		next.ServeHTTP(rw, r)
+	})
+}
+
+// negotiationNamedKey says whether a request named a protocol or features at
+// all, so /v2/info can leave the answer's Negotiated out for an old client.
+type negotiationNamedKey struct{}
+
+// clientProtocol is X-AgentFerry-Protocol, or the info route's ?protocol=.
+func clientProtocol(r *http.Request) (int, bool) {
+	v := r.Header.Get("X-AgentFerry-Protocol")
+	if v == "" {
+		v = r.URL.Query().Get("protocol")
+	}
+	if v == "" {
+		return 0, false
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(v))
+	if err != nil || n < 1 {
+		return 0, true
+	}
+	return n, true
+}
+
+// clientFeatures is X-AgentFerry-Features, or the info route's ?features=,
+// comma separated.
+func clientFeatures(r *http.Request) ([]string, bool) {
+	v := r.Header.Get("X-AgentFerry-Features")
+	if v == "" {
+		v = r.URL.Query().Get("features")
+	}
+	if v == "" {
+		return nil, false
+	}
+	return strings.Split(v, ","), true
+}
 
 func (s *Server) info(rw http.ResponseWriter, r *http.Request) {
 	v := s.Version
 	if v == "" {
 		v = "dev"
 	}
-	writeJSON(rw, http.StatusOK, proto.ServerInfo{
+	out := proto.ServerInfo{
 		Service:      "agentferry-server",
 		Version:      v,
-		Protocol:     2,
+		Protocol:     proto.Protocol,
 		Features:     features,
 		MinClient:    s.MinClient,
 		Registration: s.Registration,
-	})
+	}
+	if named, _ := r.Context().Value(negotiationNamedKey{}).(bool); named {
+		n := negotiationOf(r)
+		out.Negotiated = &n
+	}
+	writeJSON(rw, http.StatusOK, out)
 }
 
 func (s *Server) health(rw http.ResponseWriter, r *http.Request) {

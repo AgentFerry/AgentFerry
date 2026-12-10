@@ -114,6 +114,9 @@ body.window .sm-group .row.sm-sess { padding-left: 32px; }
 .sm-store-path { flex: 1 1 auto; min-width: 0; font-family: var(--code-font, var(--code)); font-size: 11.5px; color: var(--fg); overflow-wrap: anywhere; }
 :where(html[data-fonts]) .sm-store-path { font-style: var(--code-style, inherit); font-weight: var(--code-weight, inherit); font-stretch: var(--code-stretch, 100%); }
 .sm-store-missing { flex: none; font-size: 11px; color: var(--amber); }
+.sm-health-row { padding: 5px 0; border-bottom: 1px solid var(--line-2); }
+.sm-health-row .sm-store-kind:first-child { min-width: 90px; font-weight: 600; color: var(--fg); }
+.sm-health-row.bad .sm-store-kind:nth-child(2) { color: var(--red); }
 .sm-store-edit { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .sm-store-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .sm-store-row .sm-store-input { flex: 1 1 auto; min-width: 0; }

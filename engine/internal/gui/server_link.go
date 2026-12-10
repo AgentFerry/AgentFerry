@@ -25,6 +25,7 @@ import (
 // be reached (the link is kept, so a server that is down is not a sign-out).
 type serverLinkJSON struct {
 	Connected bool                `json:"connected"`
+	State     string              `json:"state,omitempty"` // signed-out | connected | offline
 	URL       string              `json:"url,omitempty"`
 	Username  string              `json:"username,omitempty"`
 	Account   *serverlink.Account `json:"account,omitempty"`
@@ -33,6 +34,13 @@ type serverLinkJSON struct {
 	Offline   string              `json:"offline,omitempty"`
 	// Hostname is the device name the page offers for a new sign-in.
 	Hostname string `json:"hostname,omitempty"`
+	// What the server said about itself, and what the two sides settled on.
+	ServerVersion string   `json:"server_version,omitempty"`
+	MinClient     string   `json:"min_client_version,omitempty"`
+	Protocol      int      `json:"protocol,omitempty"`
+	Features      []string `json:"features,omitempty"`
+	Registration  bool     `json:"registration"`
+	Admin         bool     `json:"admin,omitempty"`
 }
 
 // serverPullsDir is where a conversation taken from the server is saved.
@@ -42,32 +50,42 @@ func serverPullsDir() string { return filepath.Join(settings.Dir(), "server-pull
 // account has; a server that doesn't answer is an Offline state, not an
 // error.
 func serverLinkState(ctx context.Context) serverLinkJSON {
-	out := serverLinkJSON{}
+	out := serverLinkJSON{State: "signed-out"}
 	if host, err := os.Hostname(); err == nil {
 		out.Hostname = host
 	}
 	conf, err := serverlink.Load()
 	if err != nil {
-		out.Offline = err.Error()
+		out.State, out.Offline = "offline", err.Error()
 		return out
 	}
 	if conf.URL == "" || conf.Token == "" {
 		return out
 	}
-	out.Connected, out.URL, out.Username = true, conf.URL, conf.Username
-	c := serverlink.New(conf)
+	out.Connected, out.State, out.URL, out.Username = true, "connected", conf.URL, conf.Username
 	st, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
+	info, err := serverlink.InfoOf(st, conf.URL)
+	if err != nil {
+		out.Offline, out.State = err.Error(), "offline"
+		return out
+	}
+	out.ServerVersion, out.MinClient, out.Registration = info.Version, info.MinClient, info.Registration
+	if info.Negotiated != nil {
+		out.Protocol, out.Features = info.Negotiated.Protocol, info.Negotiated.Features
+	}
+	c := serverlink.New(conf)
 	me, err := c.Me(st)
 	if err != nil {
-		out.Offline = err.Error()
+		out.Offline, out.State = err.Error(), "offline"
 		return out
 	}
 	out.Account = &me.Account
 	out.Device = &me.Device
+	out.Admin = me.Account.Admin
 	devices, err := c.Devices(st)
 	if err != nil {
-		out.Offline = err.Error()
+		out.Offline, out.State = err.Error(), "offline"
 		return out
 	}
 	out.Devices = devices
@@ -149,17 +167,52 @@ func serverLinkRoutes(mux *http.ServeMux, w Windows) {
 		}
 		writeJSON(rw, serverLinkState(r.Context()))
 	})
+	mux.HandleFunc("GET /api/server-link/info", func(rw http.ResponseWriter, r *http.Request) {
+		addr, err := serverlink.ParseURL(r.URL.Query().Get("url"))
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		defer cancel()
+		info, err := serverlink.InfoOf(ctx, addr)
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, info)
+	})
+	mux.HandleFunc("GET /api/server-link/plan", func(rw http.ResponseWriter, r *http.Request) {
+		conf, err := serverlink.Load()
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		sel := selectionOf(r)
+		plan, err := serverlink.PlanPush(&conf, r.URL.Query().Get("all") == "1", sel)
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, plan)
+	})
 	mux.HandleFunc("POST /api/server-link/push", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct {
-			All bool `json:"all"`
+			All      bool     `json:"all"`
+			Projects []string `json:"projects"`
+			Agents   []string `json:"agents"`
 		}
-		_ = json.NewDecoder(http.MaxBytesReader(rw, r.Body, 1<<12)).Decode(&in)
+		_ = json.NewDecoder(http.MaxBytesReader(rw, r.Body, 1<<20)).Decode(&in)
 		c, conf, err := signedInClient()
 		if err != nil {
 			fail(rw, err)
 			return
 		}
-		out, err := serverlink.Push(r.Context(), c, &conf, in.All)
+		sel := &serverlink.Selection{Projects: in.Projects, Agents: in.Agents}
+		if len(sel.Projects) == 0 && len(sel.Agents) == 0 {
+			sel = nil
+		}
+		out, err := serverlink.PushSelected(r.Context(), c, &conf, in.All, sel)
 		if err != nil {
 			fail(rw, err)
 			return
@@ -311,6 +364,201 @@ func serverLinkRoutes(mux *http.ServeMux, w Windows) {
 		}
 		writeJSON(rw, map[string]int{"deliveries": n})
 	})
+	mux.HandleFunc("POST /api/server-link/share/preview", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Kind    string                 `json:"kind"`
+			Items   []serverlink.ShareItem `json:"items"`
+			Targets []string               `json:"targets"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, 1<<20)).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		c, _, err := signedInClient()
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		devices, err := c.PreviewShare(r.Context(), serverlink.Preview{Kind: in.Kind, Items: in.Items, Targets: in.Targets})
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, map[string]any{"devices": devices})
+	})
+	mux.HandleFunc("GET /api/server-link/inbox/preview", func(rw http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("id")
+		if id == "" {
+			fail(rw, errors.New("name the delivery to preview"))
+			return
+		}
+		c, _, err := signedInClient()
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		preview, err := c.PreviewDelivery(r.Context(), id)
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, map[string]any{"preview": preview})
+	})
+	// An administrator sees and manages every account of the server through
+	// these; the account page shows them only when the server says so.
+	mux.HandleFunc("GET /api/server-link/admin/accounts", func(rw http.ResponseWriter, r *http.Request) {
+		c, _, err := signedInClient()
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		accounts, err := c.Accounts(r.Context())
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, map[string]any{"accounts": accounts})
+	})
+	mux.HandleFunc("POST /api/server-link/admin/create", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Username    string `json:"username"`
+			DisplayName string `json:"display_name"`
+			Password    string `json:"password"`
+			Admin       bool   `json:"admin"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, 1<<16)).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		c, _, err := signedInClient()
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		account, err := c.CreateAccount(r.Context(), strings.TrimSpace(in.Username), strings.TrimSpace(in.DisplayName), in.Password, in.Admin)
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, map[string]any{"account": account})
+	})
+	mux.HandleFunc("POST /api/server-link/admin/password", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct {
+			ID       string `json:"id"`
+			Password string `json:"password"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, 1<<16)).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		c, _, err := signedInClient()
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		if err := c.SetAccountPassword(r.Context(), in.ID, in.Password); err != nil {
+			fail(rw, err)
+			return
+		}
+		rw.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /api/server-link/admin/admin", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct {
+			ID    string `json:"id"`
+			Admin bool   `json:"admin"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, 1<<12)).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		c, _, err := signedInClient()
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		if err := c.SetAccountAdmin(r.Context(), in.ID, in.Admin); err != nil {
+			fail(rw, err)
+			return
+		}
+		rw.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /api/server-link/admin/disabled", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct {
+			ID       string `json:"id"`
+			Disabled bool   `json:"disabled"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, 1<<12)).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		c, _, err := signedInClient()
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		if err := c.SetAccountDisabled(r.Context(), in.ID, in.Disabled); err != nil {
+			fail(rw, err)
+			return
+		}
+		rw.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("GET /api/server-link/admin/audit", func(rw http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("id")
+		if id == "" {
+			fail(rw, errors.New("name the account"))
+			return
+		}
+		c, _, err := signedInClient()
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		events, err := c.AuditEvents(r.Context(), id, atoiOr(r.URL.Query().Get("limit"), 100))
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, map[string]any{"events": events})
+	})
+	mux.HandleFunc("GET /api/server-link/admin/projects", func(rw http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("id")
+		if id == "" {
+			fail(rw, errors.New("name the account"))
+			return
+		}
+		c, _, err := signedInClient()
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		projects, err := c.AdminProjects(r.Context(), id)
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, map[string]any{"projects": projects})
+	})
+	mux.HandleFunc("GET /api/server-link/admin/sessions", func(rw http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("id")
+		if id == "" {
+			fail(rw, errors.New("name the account"))
+			return
+		}
+		c, _, err := signedInClient()
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		q := r.URL.Query()
+		sessions, err := c.AdminSessions(r.Context(), id, serverlink.Filter{
+			Device: q.Get("device"), Agent: q.Get("agent"), Project: q.Get("project"), Limit: atoiOr(q.Get("limit"), 0),
+		})
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, map[string]any{"sessions": sessions})
+	})
 	mux.HandleFunc("GET /api/server-link/inbox", func(rw http.ResponseWriter, r *http.Request) {
 		c, _, err := signedInClient()
 		if err != nil {
@@ -430,6 +678,26 @@ func safeName(s, fallback string) string {
 		out = out[:120]
 	}
 	return out
+}
+
+// selectionOf is the projects and agents a plan or a push is narrowed to,
+// named comma separated; none named is nil, which is everything.
+func selectionOf(r *http.Request) *serverlink.Selection {
+	split := func(v string) []string {
+		var out []string
+		for _, x := range strings.Split(v, ",") {
+			if x = strings.TrimSpace(x); x != "" {
+				out = append(out, x)
+			}
+		}
+		return out
+	}
+	q := r.URL.Query()
+	sel := &serverlink.Selection{Projects: split(q.Get("projects")), Agents: split(q.Get("agents"))}
+	if len(sel.Projects) == 0 && len(sel.Agents) == 0 {
+		return nil
+	}
+	return sel
 }
 
 // atoiOr is n parsed, or def when it isn't a number.

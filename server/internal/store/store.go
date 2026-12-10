@@ -64,6 +64,12 @@ type Store interface {
 
 	// Shares: the user's own handing of items between devices.
 	Share(ctx context.Context, accountID, fromDevice string, s proto.Share) (int, error)
+	// PreviewShare says what a share would hand each target, and what it
+	// would replace or collide with there; it keeps nothing.
+	PreviewShare(ctx context.Context, accountID, fromDevice string, p proto.Preview) ([]proto.PreviewDevice, error)
+	// PreviewDelivery is the same for one delivery waiting in a device's
+	// inbox, as that device would take it now.
+	PreviewDelivery(ctx context.Context, accountID, deviceID, deliveryID string) (proto.PreviewDevice, error)
 	Inbox(ctx context.Context, accountID, deviceID string, includeAcked bool) ([]proto.Delivery, error)
 	Ack(ctx context.Context, accountID, deviceID, deliveryID string) error
 
