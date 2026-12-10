@@ -122,6 +122,42 @@
   under `server/data/` (`postgres/`, `files/`) and publishes only the API's
   port (17640); registration can be turned off once the first account exists.
   Guide: [server/README.md](server/README.md).
+- **A knowledge base the server writes and searches.** `POST /v2/knowledge/ingest`
+  splits conversations, documents and notes into overlapping chunks and keeps
+  them per account, deduplicated by content hash; `GET /v2/knowledge/search`
+  finds them by vector when an OpenAI-compatible embedding endpoint is
+  configured (`AGENTFERRY_EMBEDDING_*`) and by full-text and substring match
+  when it is not. `POST /v2/knowledge/extract` lets the deployment's model
+  write a document from selected conversations (`AGENTFERRY_LLM_*`). The
+  client's Library tab searches the base, and every conversation's
+  **Knowledge** action keeps it as it is or generates a draft.
+- **Deployments that upgrade, back up and sit behind TLS.** `server/`
+  `docker-compose.yml` has profiles: `core` (Postgres and the server),
+  `standard` (plus the backup sidecar) and `full` (plus Caddy, TLS before
+  internet exposure); images are pinned, `migrate` runs the schema one-shot,
+  and `scripts/backup.sh` / `restore.sh` keep and restore a snapshot. CI runs
+  the server tests against pgvector and replays golden pushes from a protocol
+  1 and a protocol 2 client.
+- **Projects identified by their git origin.** Two checkouts of one repository
+  are one project on the Projects page: the project's key is its normalized
+  `origin` remote when it has one (credentials, ports and `.git` stripped),
+  the folder otherwise, and the remote is shown beside the path. Claude
+  Desktop's Cowork sessions are discovered at any depth near its data folder
+  instead of one fixed three-level glob, and Gemini's folder is marked with
+  where it came from (`cwd_from`), including when it was only a hash. MiniMax
+  Code's sessions (a folder per session under `v2/sessions/…`) are listed and
+  open like every other agent's.
+- **Incremental sync, deletions and compression.** A push sends only changed
+  conversations; one that only grew goes as a continuation (`base_hash` +
+  `parts_from`) the server appends, and a continuation of a version the server
+  doesn't hold comes back in `stale` for the client to resend whole. Deleting a
+  conversation or project tells the server through `removed`, which drops its
+  copy and records a **tombstone** (`GET /v2/sync/tombstones`) for the
+  account's other computers. Request bodies may be sent with
+  `Content-Encoding: zstd`. Both are features: a server or client that didn't
+  negotiate `delta` or `zstd` is never sent either. The migration runner takes
+  a Postgres advisory lock, so two servers starting at once can't race the
+  same migration.
 - **Conversation archive on a self-hosted server.** Desktops push the sessions
   of their agents to another AgentFerry (a Remote agentferry provider) with
   `agentferry archive push`, and read back what the user's other computers

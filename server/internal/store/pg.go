@@ -339,6 +339,19 @@ func (p *PG) Push(ctx context.Context, accountID, deviceID string, in proto.Push
 		if len(payload) == 0 {
 			payload = json.RawMessage(`{}`)
 		}
+		if s.PartsFrom > 0 {
+			merged, ok, err := mergeParts(ctx, tx, accountID, deviceID, s)
+			if err != nil {
+				return out, err
+			}
+			if !ok {
+				// the version this continues is not the one held here: the
+				// client is asked for the whole conversation instead
+				out.Stale = append(out.Stale, s.Agent+":"+s.Key)
+				continue
+			}
+			payload = merged
+		}
 		payload = jsonbSafe(payload)
 		if _, err := tx.Exec(ctx,
 			`insert into sessions (account_id, device_id, agent, key, project_key, title, cwd,
@@ -387,6 +400,54 @@ func (p *PG) Push(ctx context.Context, accountID, deviceID string, in proto.Push
 		out.Removed++
 	}
 	return out, tx.Commit(ctx)
+}
+
+// mergeParts appends a continuation's parts to the payload the server holds:
+// the stored version must be the one the client built on (BaseHash), with
+// exactly PartsFrom parts. The stored payload's other fields (a title that
+// changed, the last time, the turns) are replaced by the continuation's; its
+// parts are the stored ones followed by the new. ok is false when the stored
+// version isn't the base named, and the client must send the whole.
+func mergeParts(ctx context.Context, tx pgx.Tx, accountID, deviceID string, s proto.Session) (json.RawMessage, bool, error) {
+	var stored []byte
+	var hash string
+	err := tx.QueryRow(ctx,
+		`select payload, coalesce(hash, '') from sessions
+		 where account_id = $1 and device_id = $2 and agent = $3 and key = $4`,
+		accountID, deviceID, s.Agent, s.Key).Scan(&stored, &hash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	if s.BaseHash == "" || hash != s.BaseHash {
+		return nil, false, nil
+	}
+	var oldDoc, newDoc map[string]json.RawMessage
+	if json.Unmarshal(stored, &oldDoc) != nil || json.Unmarshal(s.Payload, &newDoc) != nil {
+		return nil, false, nil
+	}
+	var oldParts, newParts []json.RawMessage
+	if json.Unmarshal(oldDoc["parts"], &oldParts) != nil || len(oldParts) != s.PartsFrom {
+		return nil, false, nil
+	}
+	if json.Unmarshal(newDoc["parts"], &newParts) != nil {
+		return nil, false, nil
+	}
+	merged := make([]json.RawMessage, 0, len(oldParts)+len(newParts))
+	merged = append(merged, oldParts...)
+	merged = append(merged, newParts...)
+	parts, err := json.Marshal(merged)
+	if err != nil {
+		return nil, false, err
+	}
+	newDoc["parts"] = parts
+	out, err := json.Marshal(newDoc)
+	if err != nil {
+		return nil, false, err
+	}
+	return out, true, nil
 }
 
 // Tombstones is what was removed from this account's computers after since.

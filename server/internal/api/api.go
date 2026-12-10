@@ -12,11 +12,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/klauspost/compress/zstd"
 
 	"github.com/agentferry/agentferry/server/internal/embed"
 	"github.com/agentferry/agentferry/server/internal/llm"
@@ -285,19 +288,44 @@ func writeErr(rw http.ResponseWriter, code int, msg string) {
 	writeJSON(rw, code, map[string]string{"error": msg})
 }
 
-// readJSON decodes a request body of at most max bytes into v.
+// readJSON decodes a request body of at most max bytes into v. A client that
+// negotiated the zstd feature may send it compressed, saying so in
+// Content-Encoding; the limit is on what the JSON comes to either way.
 func readJSON(rw http.ResponseWriter, r *http.Request, max int64, v any) bool {
 	if r.Body == nil {
 		writeErr(rw, http.StatusBadRequest, "the request has no body")
 		return false
 	}
-	dec := json.NewDecoder(http.MaxBytesReader(rw, r.Body, max))
-	if err := dec.Decode(v); err != nil {
+	var body io.Reader = http.MaxBytesReader(rw, r.Body, max)
+	switch enc := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Encoding"))); enc {
+	case "", "identity":
+	case "zstd":
+		zr, err := zstd.NewReader(body)
+		if err != nil {
+			writeErr(rw, http.StatusBadRequest, "the compressed request doesn't parse: "+err.Error())
+			return false
+		}
+		defer zr.Close()
+		body = zr
+	default:
+		writeErr(rw, http.StatusUnsupportedMediaType, "the request can be sent plain or compressed with zstd")
+		return false
+	}
+	data, err := io.ReadAll(io.LimitReader(body, max+1))
+	if err != nil {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {
 			writeErr(rw, http.StatusRequestEntityTooLarge, "the request is larger than this server takes")
 			return false
 		}
+		writeErr(rw, http.StatusBadRequest, "the request couldn't be read: "+err.Error())
+		return false
+	}
+	if int64(len(data)) > max {
+		writeErr(rw, http.StatusRequestEntityTooLarge, "the request is larger than this server takes")
+		return false
+	}
+	if err := json.Unmarshal(data, v); err != nil {
 		writeErr(rw, http.StatusBadRequest, "the request doesn't parse: "+err.Error())
 		return false
 	}

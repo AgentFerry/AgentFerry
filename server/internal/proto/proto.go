@@ -57,7 +57,7 @@ type Negotiation struct {
 const Protocol = 2
 
 // Features is everything this server's protocol offers.
-var Features = []string{"accounts", "devices", "sync", "share", "inbox", "library", "knowledge", "extract", "tombstones", "admin", "audit"}
+var Features = []string{"accounts", "devices", "sync", "share", "inbox", "library", "knowledge", "extract", "tombstones", "delta", "zstd", "admin", "audit"}
 
 // Negotiate intersects what a client offers with the server's, and takes
 // the lower protocol of the two. Unknown features are left out; a feature
@@ -134,6 +134,13 @@ type Session struct {
 	Redacted bool            `json:"redacted,omitempty"`
 	Source   string          `json:"source,omitempty"`
 	Payload  json.RawMessage `json:"payload,omitempty"`
+	// BaseHash and PartsFrom make a session a continuation: The payload's
+	// parts follow the first PartsFrom parts of the version whose hash was
+	// BaseHash, which the server holds. The server appends them, and answers
+	// the session in PushResult.Stale instead when that version is not the
+	// one it has, so the client sends it whole.
+	BaseHash  string `json:"base_hash,omitempty"`
+	PartsFrom int    `json:"parts_from,omitempty"`
 	// Device, Bytes and Pushed are the server's: which computer pushed it,
 	// how large the payload is, and when it last changed there.
 	Device string    `json:"device,omitempty"`
@@ -170,11 +177,14 @@ type Push struct {
 	Removed  []Removed `json:"removed,omitempty"`
 }
 
-// PushResult says what the server took.
+// PushResult says what the server took. Stale names the sessions sent as a
+// continuation of a version the server does not have (by "agent:key"): they
+// were not stored, and are asked for whole.
 type PushResult struct {
-	Projects int `json:"projects"`
-	Sessions int `json:"sessions"`
-	Removed  int `json:"removed,omitempty"`
+	Projects int      `json:"projects"`
+	Sessions int      `json:"sessions"`
+	Removed  int      `json:"removed,omitempty"`
+	Stale    []string `json:"stale,omitempty"`
 }
 
 // Tombstone is one item that was removed from one computer of the account.
