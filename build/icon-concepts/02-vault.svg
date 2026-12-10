@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44" role="img" aria-label="AgentFerry Vault">
+  <rect width="44" height="44" rx="9.9" fill="#0C1411"/>
+  <path fill="#5EEAD4" d="M6 20 C6 16 11 14 19 14 C27 14 32 16 32 20 L32 34 C32 38 27 40 19 40 C11 40 6 38 6 34 Z"/>
+  <rect x="6" y="24.5" width="26" height="3" fill="#0C1411"/>
+  <rect x="6" y="32.5" width="26" height="3" fill="#0C1411"/>
+  <path fill="#0C1411" d="M22 3 L40 3 C42.2 3 44 4.8 44 7 L44 17 C44 19.2 42.2 21 40 21 L30 21 L24 26 L24 21 L22 21 C19.8 21 18 19.2 18 17 L18 7 C18 4.8 19.8 3 22 3 Z"/>
+  <path fill="#A7F3E4" d="M23 5 L39 5 C40.7 5 42 6.3 42 8 L42 16 C42 17.7 40.7 19 39 19 L29 19 L24 23 L24 19 L23 19 C21.3 19 20 17.7 20 16 L20 8 C20 6.3 21.3 5 23 5 Z"/>
+  <rect x="24" y="9" width="12" height="2.2" rx="1.1" fill="#0C1411"/>
+</svg>

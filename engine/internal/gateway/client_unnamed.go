@@ -1,0 +1,192 @@
+package gateway
+
+import (
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"unicode"
+
+	"github.com/agentferry/agentferry/engine/internal/access"
+	"github.com/agentferry/agentferry/engine/internal/browserext"
+	"github.com/agentferry/agentferry/engine/internal/usage"
+)
+
+// unnamedClient names a request usage.AgentOf (as) can only call "other"
+// (no User-Agent, or a browser's that names no agent agentferry knows) or an
+// HTTP library (curl, python-httpx, the OpenAI SDK): the app or page that
+// sent it, by what it says of itself, so Usage and the Routing page show
+// it apart from the rest (TJHHHH on Discord: a row of 249 calls named
+// "other" said nothing of where they came from). In order:
+//
+//   - the name the user gave the gateway key it carries, a label of their
+//     own (not the default sharing key, nor the browser extension's): a
+//     key made for one app or script names it, whatever library it uses;
+//   - for "other" only, the desktop app a browser's User-Agent names:
+//     Electron puts the app's name and version before Chrome's
+//     ("Mozilla/5.0 (…) AppleWebKit/537.36 (KHTML, like Gecko)
+//     MyApp/1.2.0 Chrome/… Electron/… Safari/537.36");
+//   - for "other" only, the web page's site, from its Origin (http or
+//     https, not agentferry's own address);
+//   - for "other" only, the browser extension its Origin names
+//     (extensionOf): an extension sends its browser's own User-Agent, so
+//     nothing else tells two extensions apart (TJHHHH on Discord: an
+//     Edge extension's calls were "other"). The user names it on the
+//     Requests page (settings.ClientLooks).
+//
+// "" when none says anything: the request keeps as. A name that
+// usage.AgentOf would read as someone else's (an agent agentferry knows, an
+// HTTP library, agentferry) is not taken, so a key named "Codex" doesn't make
+// a request Codex's.
+func unnamedClient(r *http.Request, as string) string {
+	if who := access.Caller(r.Context()); who.KeyName != "" && !who.Default && !who.Browser {
+		if n := clientWord(who.KeyName); n != "" {
+			return n
+		}
+	}
+	if as != "other" {
+		return ""
+	}
+	if n := webAppOf(r.Header.Get("User-Agent")); n != "" {
+		return n
+	}
+	if n := pageSiteOf(r, r.Header.Get("Origin")); n != "" {
+		return n
+	}
+	return extensionOf(r.Header.Get("Origin"))
+}
+
+// extensionOf names the browser extension origin is, by the start of its
+// id: "extension-" and the id's first 8 characters, which the browser's
+// extensions page shows at the head of the id (Chrome's and Edge's
+// chrome-extension://<32 letters>, Firefox's moz-extension://<uuid>,
+// Safari's safari-web-extension://<uuid>). The id is the same for every
+// call of one extension, and one extension's apart from another's. ""
+// for an origin of no extension, and for agentferry's own (browserext.ID),
+// whose calls are agentferry's.
+func extensionOf(origin string) string {
+	u, err := url.Parse(strings.TrimSpace(origin))
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "extension" && !strings.HasSuffix(scheme, "-extension") {
+		return ""
+	}
+	id := strings.ToLower(u.Hostname())
+	if id == browserext.ID || strings.Trim(id, "abcdefghijklmnopqrstuvwxyz0123456789-") != "" {
+		return ""
+	}
+	id = strings.ReplaceAll(id, "-", "")
+	if len(id) < 8 {
+		return ""
+	}
+	return clientWord("extension-" + id[:8])
+}
+
+// clientWord is s as a client's name a record can keep: one word, as
+// usage.AgentOf reads a record's agent back (up to a space or a "/"), so
+// "Home Assistant" is "Home-Assistant"; "#" and "@" too, which other ids
+// are cut at (agent@wsl:distro, provider#key). "" for a name that would be read
+// as another's, or says nothing.
+func clientWord(s string) string {
+	var b strings.Builder
+	dash := false
+	for _, c := range strings.TrimSpace(s) {
+		switch {
+		case unicode.IsSpace(c) || c == '/' || c == '\\' || c == '#' || c == '@':
+			dash = b.Len() > 0
+		case unicode.IsControl(c) || c == '(' || c == ')' || c == ',' || c == ';':
+		default:
+			if dash {
+				b.WriteByte('-')
+				dash = false
+			}
+			b.WriteRune(c)
+		}
+	}
+	n := b.String()
+	if r := []rune(n); len(r) > 48 {
+		n = string(r[:48])
+	}
+	l := strings.ToLower(n)
+	if n == "" || l == "other" || l == "mozilla" || strings.HasPrefix(l, "agentferry") ||
+		usage.IsLibrary(n) || usage.IsAgent(n) || usage.AgentOf(n) != n {
+		return ""
+	}
+	return n
+}
+
+// browserWords are the products a browser's or a webview's User-Agent
+// lists of its own engine, lower-cased: what is left is the app's.
+var browserWords = map[string]bool{
+	"mozilla": true, "applewebkit": true, "khtml": true, "gecko": true, "like": true,
+	"chrome": true, "chromium": true, "headlesschrome": true, "safari": true, "version": true, "mobile": true,
+	"firefox": true, "electron": true, "edg": true, "edge": true, "edga": true, "edgios": true,
+	"opr": true, "opera": true, "crios": true, "fxios": true, "yabrowser": true, "samsungbrowser": true,
+	"ucbrowser": true, "qqbrowser": true, "mqqbrowser": true, "vivaldi": true, "brave": true,
+	"trident": true, "presto": true, "duckduckgo": true, "qtwebengine": true,
+	"micromessenger": true, "nettype": true, "language": true, "wv": true,
+}
+
+// webAppOf is the app a browser's User-Agent names among its products
+// (outside the comments in parentheses), past the engine's own: the
+// Electron app's name. "" for a plain browser, or a User-Agent that isn't
+// a browser's.
+func webAppOf(ua string) string {
+	ua = strings.TrimSpace(ua)
+	if !strings.HasPrefix(strings.ToLower(ua), "mozilla/") {
+		return ""
+	}
+	var b strings.Builder
+	depth := 0
+	for _, c := range ua {
+		switch {
+		case c == '(':
+			depth++
+		case c == ')' && depth > 0:
+			depth--
+		case depth == 0:
+			b.WriteRune(c)
+		}
+	}
+	for _, w := range strings.Fields(b.String()) {
+		name, _, _ := strings.Cut(w, "/")
+		if name == "" || browserWords[strings.ToLower(name)] {
+			continue
+		}
+		if n := clientWord(name); n != "" {
+			return n
+		}
+	}
+	return ""
+}
+
+// pageSiteOf is the site of the web page origin names, its host (and
+// port, for a page on this computer), or "": an origin that isn't an
+// http(s) page's (an app's or an extension's scheme, "null"), agentferry's own
+// address, or a webview's name under .localhost.
+func pageSiteOf(r *http.Request, origin string) string {
+	u, err := url.Parse(strings.TrimSpace(origin))
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return ""
+	}
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	if host == "" || strings.HasSuffix(host, ".localhost") || hostPort(u.Host, scheme) == hostPort(r.Host, scheme) {
+		return ""
+	}
+	site := host
+	if p := u.Port(); p != "" && (host == "localhost" || loopbackIP(host)) {
+		site = net.JoinHostPort(host, p) // a dev server on this computer is its port
+	}
+	return clientWord(site)
+}
+
+func loopbackIP(host string) bool {
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}

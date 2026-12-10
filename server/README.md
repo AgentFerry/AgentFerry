@@ -1,0 +1,140 @@
+# AgentFerry server
+
+The server several AgentFerry computers share. One **server account** — not
+any agent's sign-in — signs in every computer that uses it; each computer is a
+**device**, and what one device pushes (its projects, the conversations in
+them, the library) can be handed to another device by the user, from the
+client.
+
+This folder is a product of its own. It does not include the desktop's agent
+scanning or window; the desktop app stays the client, and talks to this server
+over `/v2`. It is built on a heavier stack than the client on purpose:
+Postgres with pgvector, SQL migrations applied by the binary, accounts and
+per-device tokens, an inbox of deliveries, and a library — so the knowledge
+base can live beside the conversations and the vector backend can change
+without moving the metadata.
+
+## Run it
+
+```sh
+cp .env.example .env        # change POSTGRES_PASSWORD
+docker compose up -d --build
+```
+
+Everything it keeps is under `./data` beside `docker-compose.yml`:
+
+| folder              | holds                                             |
+| ------------------- | ------------------------------------------------- |
+| `./data/postgres`   | the database (accounts, devices, projects, sessions, deliveries, library, knowledge chunks) |
+| `./data/files`      | files the database points at (open-source checkouts, extracted knowledge documents) |
+
+Only the API's port is published (`17640` by default). Postgres is reachable
+only from the compose network. The port is AgentFerry's own — not Magpie's
+`3425` and not one common software takes; change it with
+`AGENTFERRY_SERVER_PORT` (host) and `AGENTFERRY_SERVER_ADDR` (inside). The
+policy and the reasoning are in [PORTS.md](../docs/PORTS.md).
+
+On the first start the binary creates the schema itself. `AGENTFERRY_REGISTRATION`
+is `on` so the first account can be made from a client; once it exists, set it
+to `off` in `.env` and restart if the server is reachable by others.
+
+Put TLS in front before exposing it to the internet: terminate it in a reverse
+proxy and bind `AGENTFERRY_SERVER_BIND=127.0.0.1`, or give the server a
+certificate with `AGENTFERRY_TLS_CERT` / `AGENTFERRY_TLS_KEY`.
+
+## Administrators
+
+The first administrator is made on the first start from
+`AGENTFERRY_ADMIN_USER` and `AGENTFERRY_ADMIN_PASSWORD` in `.env`. Once any
+administrator exists the variables are ignored, so they are not a second way
+in. An administrator's token calls the `/v2/admin` routes below; every admin
+read and change is written to `audit_events` and answered by
+`GET /v2/admin/audit`. An administrator cannot demote or disable themself, and
+the last administrator cannot be removed.
+
+## Connect a client
+
+In AgentFerry, open **Server** (the server rack in the sidebar) and type the
+address this service is published at, the account and the password. The first
+computer can create the account from that page; every other computer signs in
+to it. The page lists the account's **devices** and everything they pushed:
+
+- **Projects** — expand one to read its conversations whole, save one as
+  JSON, or share it.
+- **Share** — pick the computers that should receive a project or a
+  conversation. They find it under **Inbox**, save it under
+  `<config>/agentferry/server-pulls/`, and mark it done.
+- **Library** — the skills, MCP servers, prompts and knowledge documents kept
+  on the server, saveable as JSON.
+- **Push this computer** — send what changed since the last push (or
+  everything), scrubbed of keys, tokens and passwords first.
+
+The client keeps its device token in `<config>/agentferry/server-link.json`,
+readable by its owner alone. Nothing else on the client reads it.
+
+## Without Docker
+
+```sh
+go build -o agentferry-server ./cmd/agentferry-server
+AGENTFERRY_DATABASE_URL='postgres://agentferry:agentferry@127.0.0.1:5432/agentferry?sslmode=disable' \
+AGENTFERRY_DATA_DIR=./data ./agentferry-server
+```
+
+On Windows, `make build-windows` links the app icon, version and a DPI-aware
+manifest into `agentferry-server.exe` (go-winres, from `build/windows`); a
+plain `go build` there shows the generic Go icon. `make build` is the same
+build for the host platform.
+
+The database must have the `vector` extension available (`pgvector/pgvector`
+image, or `CREATE EXTENSION vector` as a superuser once).
+
+## API, `/v2`
+
+Accounts and devices (no token needed to sign in):
+
+| route                      | does                                                        |
+| -------------------------- | ----------------------------------------------------------- |
+| `POST /v2/accounts/register` | `{username,password,display_name,device:{name,platform}}` → account, device, **token shown once** |
+| `POST /v2/accounts/login`  | the same, for an existing account                           |
+| `GET /v2/me`               | this device and its account                                 |
+| `GET /v2/devices`          | every device of the account                                 |
+| `DELETE /v2/devices/{id}`  | revoke another device's sign-in                             |
+| `GET /v2/info`             | the service, its version, protocol 2, `features`, `min_client_version`, and whether registration is on |
+
+Everything below needs `Authorization: Bearer <device token>`.
+
+| route                                | does                                                  |
+| ------------------------------------ | ----------------------------------------------------- |
+| `POST /v2/sync/push`                 | upsert this device's projects and sessions (metadata + the conversation as the client read it) |
+| `GET /v2/sync/projects`              | the account's projects, across devices                |
+| `GET /v2/sync/sessions`              | sessions, by `device`, `agent`, `project`, `limit`    |
+| `GET /v2/sync/sessions/{agent}/{key}` | one session with its payload                         |
+| `POST /v2/sync/share`                | the user's action: share projects, sessions or library items from one device to others (`target_devices`, none = all) |
+| `GET /v2/sync/inbox`                 | deliveries this device has not taken (`include_acked=1` for all) |
+| `POST /v2/sync/inbox/{id}/ack`       | mark one taken                                        |
+| `PUT /v2/library/items`              | upsert a skill, MCP server, prompt or knowledge item  |
+| `GET /v2/library/items`              | list (`kind=skill`, …)                                |
+| `GET /v2/library/items/{id}`         | one item with its payload                             |
+| `DELETE /v2/library/items/{id}`      | remove one                                            |
+
+Administrators only (`admin` on the account):
+
+| route                                     | does                                            |
+| ----------------------------------------- | ----------------------------------------------- |
+| `GET /v2/admin/accounts`                  | every account, with device counts               |
+| `POST /v2/admin/accounts`                 | create an account (`username`, `password`, `display_name`, `admin`) |
+| `POST /v2/admin/accounts/{id}/password`   | set an account's password                       |
+| `POST /v2/admin/accounts/{id}/admin`      | promote or demote (`admin: true|false`)         |
+| `POST /v2/admin/accounts/{id}/disabled`   | disable or enable (`disabled: true|false`)      |
+| `GET /v2/admin/accounts/{id}/projects`    | that account's projects (audited)               |
+| `GET /v2/admin/accounts/{id}/sessions`    | that account's sessions, by `device`, `agent`, `project`, `limit` (audited) |
+| `GET /v2/admin/accounts/{id}/audit`       | that account's audit trail, newest first (`limit`, default 100) |
+
+`GET /healthz` answers without a token.
+
+## What is not here yet
+
+Knowledge extraction (conversations → documents) and vector search are the
+next module; the `knowledge_chunks` table and pgvector are already in the
+schema. The open-source library sync (repositories → local library) is next
+too; the Library API and the client's Server page are in place.

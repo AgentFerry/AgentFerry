@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/agentferry/agentferry/security/advisories/new
+    about: Report path traversal, secret leaks or store mutation privately. Do not open a public issue.
+  - name: Adapter and format guide
+    url: https://github.com/agentferry/agentferry/blob/main/docs/ADAPTERS.md
+    about: Read this before requesting a new agent adapter.
