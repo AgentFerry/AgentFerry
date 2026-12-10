@@ -2,6 +2,8 @@
 // kernel adds them to i18n.js's (agentferry.strings).
 agentferry.strings({
   zh: {
+    "Folder": "目录",
+    "Not recorded: the agent keeps only a hash of it": "未记录：这个 agent 只保存了路径的哈希",
     "Prompts, replies and tool results may contain private code and files. Store them on this server {keep}? Recognized secrets are masked, but this is not a privacy guarantee.": "提示词、回复和工具结果可能包含私有代码与文件。是否在此服务器保存（{keep}）？已识别的密钥会被遮蔽，但不能保证所有敏感信息都被移除。",
     "On: what agents send through the gateway, and the replies, are kept on this computer only, {keep}, to read under each gateway session": "已开启：Agent 经网关发送的内容和回复只保存在这台电脑上，{keep}，可在每个网关会话下查看",
     "Off: gateway sessions show only what they used. Turned on, their text is kept on this computer only, {keep}": "已关闭：网关会话只显示用量。开启后，对话内容只保存在这台电脑上，{keep}",

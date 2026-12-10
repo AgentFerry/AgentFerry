@@ -18,8 +18,8 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
-	"github.com/tidwall/gjson"
 	"github.com/agentferry/agentferry/engine/internal/desktopdir"
+	"github.com/tidwall/gjson"
 )
 
 // Call is one model call as an agent's own session file records it.
@@ -356,7 +356,7 @@ func callFileLists(codex []file) [][]file {
 		// named local_<id> by some Desktop builds and <id> (the id's first
 		// characters, the metadata beside it local_<id>.json) by the ones
 		// that run here: the folder a .claude is in is the session's
-		homes, _ := SessionGlob(filepath.Join(d, "local-agent-mode-sessions", "*", "*", "*", ".claude"))
+		homes := coworkPaths(filepath.Join(d, "local-agent-mode-sessions"), ".claude", 1, 5)
 		for _, h := range homes {
 			lists = append(lists, ccFiles("claude-desktop", h))
 		}

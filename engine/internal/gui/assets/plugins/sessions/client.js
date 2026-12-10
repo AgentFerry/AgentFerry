@@ -1576,6 +1576,7 @@ agentferry.plugin("sessions", (ctx) => {
     line(t("Time"), stamp(s.start || s.last) + " – " + stamp(s.last));
     if (s.wsl) line("WSL", s.wsl);
     if (s.cwd) line(t("Folder"), s.cwd);
+    else if (s.cwd_from === "hashed-dir") line(t("Folder"), t("Not recorded: the agent keeps only a hash of it"));
     line(t("Session ID"), s.id, copyBtn(s.id, t("Session id")));
     if (s.resume) line(t("Resume"), el("code", "", s.resume), copyBtn(s.resume, t("Resume command")));
     for (const c of s.carry || []) {

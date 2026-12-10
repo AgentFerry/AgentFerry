@@ -85,7 +85,7 @@ func scanDesktopTitles() {
 	last := map[string]desktopTitle{}
 	for _, dir := range DesktopDataDirs() {
 		for _, kind := range []string{"claude-code-sessions", "local-agent-mode-sessions"} {
-			paths, _ := SessionGlob(filepath.Join(dir, kind, "*", "*", "local_*.json"))
+			paths := coworkPaths(filepath.Join(dir, kind), "local_*.json", 1, 5)
 			for _, path := range paths {
 				info, err := os.Stat(path)
 				if err != nil || !info.Mode().IsRegular() || info.Size() > 8<<20 {

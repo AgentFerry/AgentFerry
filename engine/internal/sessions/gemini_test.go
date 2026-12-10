@@ -90,8 +90,11 @@ func TestGeminiSessions(t *testing.T) {
 	if a := find(t, ss, "gemini", "efgh5678-0000-0000-0000-000000000002"); a.Title != "fix the fence" {
 		t.Errorf("append-only: title %q", a.Title)
 	}
-	if g := find(t, ss, "gemini", "zzzz9999-0000-0000-0000-000000000003"); g.Cwd != `C:\work\garden` {
-		t.Errorf("named project: cwd %q", g.Cwd)
+	if s.CwdFrom != "hashed-dir" {
+		t.Errorf("hashed folder: cwd_from %q, want hashed-dir", s.CwdFrom)
+	}
+	if g := find(t, ss, "gemini", "zzzz9999-0000-0000-0000-000000000003"); g.Cwd != `C:\work\garden` || g.CwdFrom != "project-list" {
+		t.Errorf("named project: cwd %q from %q", g.Cwd, g.CwdFrom)
 	}
 	// the tags of a context block are not part of the name
 	if g := find(t, ss, "gemini", "zzzz9999-0000-0000-0000-000000000003"); g.Title != "context weed the beds" {
