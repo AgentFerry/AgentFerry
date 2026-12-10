@@ -13,10 +13,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/agentferry/agentferry/engine/internal/serverlink"
+	"github.com/agentferry/agentferry/engine/internal/sessions"
 	"github.com/agentferry/agentferry/engine/internal/settings"
 )
 
@@ -645,6 +647,147 @@ func serverLinkRoutes(mux *http.ServeMux, w Windows) {
 		}
 		writeJSON(rw, map[string]string{"path": tilde(p), "dir": tilde(dir)})
 	})
+	// The knowledge base: what a search of it finds, plain text in, and one
+	// archived conversation turned into a document for it.
+	mux.HandleFunc("GET /api/server-link/knowledge/search", func(rw http.ResponseWriter, r *http.Request) {
+		q := strings.TrimSpace(r.URL.Query().Get("q"))
+		if q == "" {
+			writeJSON(rw, map[string]any{"query": "", "results": []any{}})
+			return
+		}
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		c, _, err := signedInClient()
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		out, err := c.SearchKnowledge(r.Context(), q, limit)
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, out)
+	})
+	mux.HandleFunc("POST /api/server-link/knowledge/ingest", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Docs []serverlink.KnowledgeDoc `json:"docs"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, 16<<20)).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		c, _, err := signedInClient()
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		out, err := c.IngestKnowledge(r.Context(), in.Docs)
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, out)
+	})
+	mux.HandleFunc("POST /api/server-link/knowledge/session", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Device string `json:"device"`
+			Agent  string `json:"agent"`
+			Key    string `json:"key"`
+			Name   string `json:"name"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, 1<<12)).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		if in.Agent == "" || in.Key == "" {
+			fail(rw, errors.New("a conversation needs its agent and key"))
+			return
+		}
+		c, _, err := signedInClient()
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		s, err := c.Session(r.Context(), in.Device, in.Agent, in.Key)
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		name := strings.TrimSpace(in.Name)
+		if name == "" {
+			name = s.Title
+		}
+		out, err := c.IngestKnowledge(r.Context(), []serverlink.KnowledgeDoc{{
+			Kind: "conversation", Name: name, SourceAgent: in.Agent, SourceKey: in.Key,
+			Text: knowledgeTextOf(s.Payload), Meta: knowledgeMetaOf(s),
+		}})
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, out)
+	})
+	// The server's model writes one document from a conversation; the page
+	// shows it for the user to edit and save, and nothing is stored here.
+	mux.HandleFunc("POST /api/server-link/knowledge/extract", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Device       string `json:"device"`
+			Agent        string `json:"agent"`
+			Key          string `json:"key"`
+			Name         string `json:"name"`
+			Kind         string `json:"kind"`
+			Instructions string `json:"instructions"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, 1<<13)).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		if in.Agent == "" || in.Key == "" {
+			fail(rw, errors.New("a conversation needs its agent and key"))
+			return
+		}
+		c, _, err := signedInClient()
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		s, err := c.Session(r.Context(), in.Device, in.Agent, in.Key)
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		out, err := c.ExtractKnowledge(r.Context(), serverlink.KnowledgeExtract{
+			Kind: in.Kind, Name: in.Name, Instructions: in.Instructions,
+			Sources: []serverlink.KnowledgeSource{{
+				Agent: in.Agent, Key: in.Key, Title: s.Title, Text: knowledgeTextOf(s.Payload),
+			}},
+		})
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, out)
+	})
+	mux.HandleFunc("POST /api/server-link/library/put", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Item serverlink.LibraryItem `json:"item"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, 8<<20)).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		c, _, err := signedInClient()
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		item, err := c.PutLibrary(r.Context(), in.Item)
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, item)
+	})
 	mux.HandleFunc("POST /api/server-link/reveal", func(rw http.ResponseWriter, r *http.Request) {
 		if err := os.MkdirAll(serverPullsDir(), 0o700); err != nil {
 			fail(rw, err)
@@ -656,6 +799,37 @@ func serverLinkRoutes(mux *http.ServeMux, w Windows) {
 		}
 		rw.WriteHeader(http.StatusNoContent)
 	})
+}
+
+// knowledgeTextOf is an archived conversation as text for the knowledge
+// base: what was asked and what was answered. Tool calls and their output
+// are the agent's working, not the knowledge the user would search for.
+func knowledgeTextOf(payload []byte) string {
+	var p struct {
+		Parts []sessions.Part `json:"parts"`
+	}
+	_ = json.Unmarshal(payload, &p)
+	var b strings.Builder
+	for _, part := range p.Parts {
+		if part.Kind != "text" || strings.TrimSpace(part.Text) == "" {
+			continue
+		}
+		b.WriteString(part.Role)
+		b.WriteString(": ")
+		b.WriteString(strings.TrimSpace(part.Text))
+		b.WriteString("\n\n")
+	}
+	return b.String()
+}
+
+// knowledgeMetaOf is what a chunk of this conversation keeps beside its text:
+// where it came from, so a search result can say so.
+func knowledgeMetaOf(s serverlink.Session) json.RawMessage {
+	meta, _ := json.Marshal(map[string]any{
+		"agent": s.Agent, "key": s.Key, "title": s.Title,
+		"cwd": s.Project, "last": s.Last,
+	})
+	return meta
 }
 
 // safeName is s usable as one path element on every platform: no

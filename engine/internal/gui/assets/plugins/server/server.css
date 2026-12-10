@@ -92,6 +92,19 @@
 .row.sv-lib { min-height: 46px; gap: 10px; }
 .row.sv-lib .who { min-width: 0; }
 
+/* the knowledge base's search, above the library's items */
+.sv-ksearch { display: flex; align-items: center; gap: 8px; padding: 4px 2px 8px; }
+.sv-ksearch .set-field { flex: 1; min-width: 0; }
+.sv-ksub { padding: 2px 2px 6px; font-size: 11px; color: var(--faint); }
+.sv-khit { display: flex; flex-direction: column; gap: 5px; padding: 10px; border: 1px solid var(--line-2); border-radius: 10px; }
+.sv-khit .name { font-size: 13px; font-weight: 600; }
+.sv-khit .sub { font-size: 11px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv-ktext { font-size: 12px; line-height: 1.5; color: var(--fg-2); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 7.5em; overflow: hidden; }
+
+/* the model's document, before it is saved */
+.sv-draft-sheet { width: min(760px, 94vw); }
+.sv-draft { min-height: 300px; max-height: 55vh; resize: vertical; font-family: var(--code); font-size: 12px; line-height: 1.5; box-sizing: border-box; }
+
 /* the sheets: sharing, signing a computer out, reading a conversation */
 .sv-sheet { display: flex; flex-direction: column; gap: 11px; padding: 18px 20px 16px; width: min(520px, 90vw); box-sizing: border-box; }
 .sv-sheet-title { font-size: 15px; font-weight: 650; color: var(--fg); }

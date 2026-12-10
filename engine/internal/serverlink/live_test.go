@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -247,5 +248,22 @@ func TestLiveServer(t *testing.T) {
 	}
 	if len(items) == 0 {
 		t.Fatal("the library lists nothing after a put")
+	}
+
+	// the knowledge base: a synthetic document in, found by its words
+	kn, err := c2.IngestKnowledge(ctx, []KnowledgeDoc{{
+		Kind: "conversation", Name: "live-knowledge-" + suffix,
+		SourceAgent: "claude", SourceKey: "synthetic-" + suffix,
+		Text: "The live-test orchard note says " + suffix + " and apple trees need two varieties.",
+	}})
+	if err != nil || kn.Added < 1 {
+		t.Fatalf("knowledge ingest = %+v, %v", kn, err)
+	}
+	found, err := c2.SearchKnowledge(ctx, "orchard "+suffix, 5)
+	if err != nil {
+		t.Fatalf("knowledge search: %v", err)
+	}
+	if len(found.Results) == 0 || !strings.Contains(found.Results[0].Text, suffix) {
+		t.Fatalf("knowledge search = %+v", found)
 	}
 }
