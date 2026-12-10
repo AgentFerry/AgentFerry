@@ -1,0 +1,29 @@
+{
+  "projects": [
+    {
+      "key": "/synthetic/current-client",
+      "name": "current-client",
+      "path": "/synthetic/current-client",
+      "sessions": 1,
+      "agents": ["claude", "codex"]
+    }
+  ],
+  "sessions": [
+    {
+      "agent": "claude",
+      "key": "golden-v2",
+      "project": "/synthetic/current-client",
+      "title": "a conversation from a protocol 2 client",
+      "cwd": "/synthetic/current-client",
+      "hash": "sha256:synthetic",
+      "redacted": true,
+      "source": "golden",
+      "payload": {
+        "parts": [
+          {"kind": "user", "text": "synthetic prompt"},
+          {"kind": "assistant", "text": "synthetic reply"}
+        ]
+      }
+    }
+  ]
+}

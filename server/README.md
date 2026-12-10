@@ -45,6 +45,49 @@ Put TLS in front before exposing it to the internet: terminate it in a reverse
 proxy and bind `AGENTFERRY_SERVER_BIND=127.0.0.1`, or give the server a
 certificate with `AGENTFERRY_TLS_CERT` / `AGENTFERRY_TLS_KEY`.
 
+### Profiles
+
+The compose file grows in steps; only the API's port is ever published.
+
+| command | brings up |
+| --- | --- |
+| `docker compose up -d --build` | core: Postgres and the server |
+| `docker compose --profile standard up -d` | core plus a backup sidecar writing `./backups` every `AGENTFERRY_BACKUP_SECONDS` and keeping `AGENTFERRY_BACKUP_KEEP_DAYS` of them |
+| `docker compose --profile full up -d` | standard plus Caddy, which gets a certificate for `AGENTFERRY_DOMAIN` and serves the server at `https://AGENTFERRY_DOMAIN` (80/443); keep `AGENTFERRY_SERVER_BIND=127.0.0.1` |
+
+Images are pinned to fixed tags (`pgvector/pgvector:1.0.0-pg17`,
+`caddy:2.11.9-alpine`), so an upgrade is always a deliberate
+`docker compose pull`, never a moving tag changing under a running
+deployment.
+
+### Upgrading
+
+```sh
+docker compose pull                    # fixed tags only: this is the upgrade
+docker compose run --rm migrate        # applies the schema; safe when current
+docker compose up -d
+```
+
+`migrate` is the same image with `-migrate-only`: it applies the embedded
+migrations (and makes the first administrator, if none exists) and exits. The
+server also migrates on start; running the one-shot first makes a failed
+upgrade visible before the old container is replaced.
+
+### Backups
+
+Everything that is state lives under `./data`, so a backup is the database
+plus `./data/files`. Either:
+
+- let the **backup profile** do it: `docker compose --profile standard up -d`
+  writes `backups/db-<stamp>.dump` (custom-format `pg_dump`) and
+  `backups/files-<stamp>.tgz` into `./backups`;
+- or run one now: `scripts/backup.sh`.
+
+Restore with `scripts/restore.sh backups/db-<stamp>.dump
+backups/files-<stamp>.tgz`; it stops the server, asks for confirmation,
+replaces the database and files, and starts the server again.
+
+
 ## Administrators
 
 The first administrator is made on the first start from

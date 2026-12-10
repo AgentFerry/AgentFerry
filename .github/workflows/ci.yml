@@ -41,6 +41,70 @@ jobs:
           go test ./internal/cli -run 'TestMemoryCLI' -count=1
           go test ./internal/provider -run 'Partner' -count=1
 
+  server:
+    name: server and client link
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:1.0.0-pg17
+        env:
+          POSTGRES_USER: agentferry
+          POSTGRES_PASSWORD: ci-test-password
+          POSTGRES_DB: agentferry
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U agentferry -d agentferry"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      AGENTFERRY_TEST_DATABASE_URL: postgres://agentferry:ci-test-password@127.0.0.1:5432/agentferry?sslmode=disable
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - name: Test the server against Postgres
+        working-directory: server
+        env:
+          GOTOOLCHAIN: auto
+        run: go test ./... -count=1
+      - name: Build the server
+        working-directory: server
+        env:
+          GOTOOLCHAIN: auto
+        run: go build -o /tmp/agentferry-server ./cmd/agentferry-server
+      - name: Start the server for the link test
+        working-directory: server
+        env:
+          AGENTFERRY_DATABASE_URL: postgres://agentferry:ci-test-password@127.0.0.1:5432/agentferry?sslmode=disable
+          AGENTFERRY_SERVER_ADDR: 127.0.0.1:17640
+          AGENTFERRY_DATA_DIR: /tmp/agentferry-ci-data
+          AGENTFERRY_ADMIN_USER: ci-admin
+          AGENTFERRY_ADMIN_PASSWORD: ci-admin-password
+        run: |
+          /tmp/agentferry-server &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:17640/healthz >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          echo "the server did not come up" >&2
+          exit 1
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: engine/go.mod
+          cache-dependency-path: engine/go.sum
+      - name: The client's whole link, against this server
+        working-directory: engine
+        env:
+          GOTOOLCHAIN: auto
+          AGENTFERRY_TEST_SERVER_URL: http://127.0.0.1:17640
+          AGENTFERRY_TEST_ADMIN_USER: ci-admin
+          AGENTFERRY_TEST_ADMIN_PASSWORD: ci-admin-password
+        run: go test ./internal/serverlink -run TestLiveServer -count=1 -v
+
   app:
     name: app (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
