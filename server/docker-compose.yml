@@ -3,11 +3,21 @@
 # files the database points at (open-source checkouts, knowledge documents)
 # in ./data/files. Only the API's port is published; Postgres stays on the
 # compose network.
+#
+# Profiles, from "running" to "the whole set" (see README):
+#   (none)  — core: postgres and the server; this is what `docker compose up`
+#             brings up.
+#   standard — core plus a backup sidecar that writes ./backups and prunes it.
+#   full     — standard plus Caddy, terminating TLS for AGENTFERRY_DOMAIN.
+# The migrate service is one-shot: `docker compose run --rm migrate` applies
+# the schema before a new server version starts.
 name: agentferry-server
 
 services:
   postgres:
-    image: pgvector/pgvector:pg17
+    # A fixed tag: an upgrade is a deliberate `docker compose pull`, never a
+    # moving `pg17` that changes under a running deployment.
+    image: pgvector/pgvector:1.0.0-pg17
     environment:
       POSTGRES_USER: agentferry
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agentferry}
@@ -23,7 +33,7 @@ services:
 
   server:
     build: .
-    image: agentferry-server:latest
+    image: agentferry-server:${AGENTFERRY_VERSION:-0.1.0}
     depends_on:
       postgres:
         condition: service_healthy
@@ -46,4 +56,61 @@ services:
       - "${AGENTFERRY_SERVER_BIND:-0.0.0.0}:${AGENTFERRY_SERVER_PORT:-17640}:17640"
     volumes:
       - ./data/files:/data
+    restart: unless-stopped
+
+  # One-shot schema upgrade: `docker compose run --rm migrate` before the new
+  # server starts. Safe to run on an up-to-date database.
+  migrate:
+    build: .
+    image: agentferry-server:${AGENTFERRY_VERSION:-0.1.0}
+    profiles: ["migrate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      AGENTFERRY_DATABASE_URL: postgres://agentferry:${POSTGRES_PASSWORD:-agentferry}@postgres:5432/agentferry?sslmode=disable
+      AGENTFERRY_ADMIN_USER: ${AGENTFERRY_ADMIN_USER:-}
+      AGENTFERRY_ADMIN_PASSWORD: ${AGENTFERRY_ADMIN_PASSWORD:-}
+    command: ["-migrate-only"]
+
+  # Writes a custom-format pg_dump plus a tar of ./data/files into ./backups,
+  # once at start and then every AGENTFERRY_BACKUP_SECONDS; keeps
+  # AGENTFERRY_BACKUP_KEEP_DAYS of them. Restore with scripts/restore.sh.
+  backup:
+    image: pgvector/pgvector:1.0.0-pg17
+    profiles: ["standard", "full"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGUSER: agentferry
+      PGPASSWORD: ${POSTGRES_PASSWORD:-agentferry}
+      PGDATABASE: agentferry
+      AGENTFERRY_BACKUP_SECONDS: ${AGENTFERRY_BACKUP_SECONDS:-86400}
+      AGENTFERRY_BACKUP_KEEP_DAYS: ${AGENTFERRY_BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ./data/files:/data:ro
+      - ./backups:/backups
+      - ./scripts/backup-loop.sh:/backup-loop.sh:ro
+    entrypoint: ["/bin/sh", "/backup-loop.sh"]
+    restart: unless-stopped
+
+  # TLS in front of the server for AGENTFERRY_DOMAIN (Caddy gets and renews
+  # the certificate itself). With this profile, keep the server bound to
+  # 127.0.0.1 in .env so 17640 is not reachable around TLS.
+  caddy:
+    image: caddy:2.11.9-alpine
+    profiles: ["full"]
+    depends_on:
+      - server
+    environment:
+      AGENTFERRY_DOMAIN: ${AGENTFERRY_DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./data/caddy:/data
+      - ./data/caddy-config:/config
     restart: unless-stopped

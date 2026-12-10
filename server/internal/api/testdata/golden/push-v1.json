@@ -1,0 +1,26 @@
+{
+  "projects": [
+    {
+      "key": "/synthetic/old-client",
+      "name": "old-client",
+      "path": "/synthetic/old-client",
+      "sessions": 1,
+      "agents": ["claude"]
+    }
+  ],
+  "sessions": [
+    {
+      "agent": "claude",
+      "key": "golden-v1",
+      "project": "/synthetic/old-client",
+      "title": "a conversation from a protocol 1 client",
+      "cwd": "/synthetic/old-client",
+      "payload": {
+        "parts": [
+          {"kind": "user", "text": "synthetic prompt"},
+          {"kind": "assistant", "text": "synthetic reply"}
+        ]
+      }
+    }
+  ]
+}
