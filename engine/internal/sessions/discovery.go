@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -117,6 +118,31 @@ func unreadDirectory(path string, err error) []os.DirEntry {
 	directoryCache.Lock()
 	defer directoryCache.Unlock()
 	return directoryCache.entries[path].entries
+}
+
+// coworkPaths finds name under root at any depth from min to max: Claude
+// Desktop (Cowork) has kept its sessions three folders down until now, and a
+// release that adds or drops a level should not make every session vanish.
+// Each path is returned once, in name order.
+func coworkPaths(root, name string, minDepth, maxDepth int) []string {
+	seen := map[string]bool{}
+	var out []string
+	for depth := minDepth; depth <= maxDepth; depth++ {
+		pattern := root
+		for i := 0; i < depth; i++ {
+			pattern += string(filepath.Separator) + "*"
+		}
+		pattern += string(filepath.Separator) + name
+		paths, _ := SessionGlob(pattern)
+		for _, p := range paths {
+			if !seen[p] {
+				seen[p] = true
+				out = append(out, p)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // SessionGlob is filepath.Glob for session discovery, with directory listings

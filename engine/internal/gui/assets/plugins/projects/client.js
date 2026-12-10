@@ -43,7 +43,7 @@ agentferry.plugin("projects", (ctx) => {
   };
 
   const matches = (p, words) => {
-    const hay = [p.cwd, baseName(p.cwd), p.latest.title, ...p.agents.map((a) => a.name), ...p.recent.map((s) => s.title)]
+    const hay = [p.cwd, p.remote, baseName(p.cwd), p.latest.title, ...p.agents.map((a) => a.name), ...p.recent.map((s) => s.title)]
       .join(" ").toLowerCase();
     return words.every((w) => hay.includes(w));
   };
@@ -288,7 +288,7 @@ agentferry.plugin("projects", (ctx) => {
     fold.setAttribute("aria-expanded", String(open.has(p.cwd)));
     const words = el("span", "sm-fwords");
     const line = el("span", "sm-fline");
-    line.append(el("span", "name", baseName(p.cwd)), el("span", "sub sm-path", whereOf(p.cwd)));
+    line.append(el("span", "name", baseName(p.cwd)), el("span", "sub sm-path", [whereOf(p.cwd), p.remote].filter(Boolean).join(" · ")));
     words.append(line, agentChips(p));
     fold.append(svg(CHEV_R, 10, 1.6), words);
     fold.onclick = () => {
@@ -300,7 +300,7 @@ agentferry.plugin("projects", (ctx) => {
     when.append(el("span", "note", t(count === 1 ? "{n} session" : "{n} sessions", { n: count })));
     r.append(fold, when);
     if (latest.carry?.length) r.append(carryPick(p, latest));
-    r.title = p.cwd;
+    r.title = p.remote ? p.cwd + " · " + p.remote : p.cwd;
     g.append(r);
     if (open.has(p.cwd)) {
       for (const s of recent) g.append(sessionRow(p, s));

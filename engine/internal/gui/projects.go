@@ -44,7 +44,11 @@ type projectSessionJSON struct {
 }
 
 type projectJSON struct {
-	Cwd      string               `json:"cwd"`
+	Cwd string `json:"cwd"`
+	// Remote is the git origin that made this one project with another
+	// folder elsewhere ("host/owner/repo"), when the folder is a repository
+	// with an origin; "" when it is not.
+	Remote   string               `json:"remote,omitempty"`
 	Sessions int                  `json:"sessions"` // conversations, a subagent's thread folded in
 	Agents   []projectAgentJSON   `json:"agents"`
 	Latest   projectSessionJSON   `json:"latest"`
@@ -64,12 +68,35 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 		defer sessions.OneListing()()
 		looks := agentLooks()
 		list := sessions.List(sessions.All)
-		by := map[string][]sessions.Session{}
+		// two clones of one repository are one project: the git origin is
+		// the key when there is one, the folder otherwise
+		type projectGroup struct {
+			cwd, remote string
+			ss          []sessions.Session
+		}
+		by := map[string]*projectGroup{}
+		remotes := map[string]string{}
 		for _, s := range list {
 			if s.Cwd == "" {
 				continue
 			}
-			by[s.Cwd] = append(by[s.Cwd], s)
+			remote, seen := remotes[s.Cwd]
+			if !seen {
+				remote = gitRemote(s.Cwd)
+				remotes[s.Cwd] = remote
+			}
+			key := s.Cwd
+			if remote != "" {
+				key = "git:" + remote
+			}
+			g := by[key]
+			if g == nil {
+				g = &projectGroup{cwd: s.Cwd, remote: remote}
+				by[key] = g
+			} else if s.Cwd < g.cwd {
+				g.cwd = s.Cwd
+			}
+			g.ss = append(g.ss, s)
 		}
 		home, _ := os.UserHomeDir()
 		out := struct {
@@ -85,7 +112,8 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 		for id, l := range looks {
 			out.Looks[id] = projectLook{Name: l.Shared, Icon: l.Icon}
 		}
-		for cwd, ss := range by {
+		for _, g := range by {
+			cwd, ss := g.cwd, g.ss
 			if scratchProject(cwd) {
 				continue
 			}
@@ -95,7 +123,7 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 			if len(convs) == 0 {
 				continue
 			}
-			p := projectJSON{Cwd: cwd, Sessions: len(convs), Agents: []projectAgentJSON{}, Recent: []projectSessionJSON{}}
+			p := projectJSON{Cwd: cwd, Remote: g.remote, Sessions: len(convs), Agents: []projectAgentJSON{}, Recent: []projectSessionJSON{}}
 			at := map[string]int{}
 			for i, s := range convs {
 				j := projectSessionJSON{Agent: s.Agent, ID: s.ID, Title: s.Title, Last: s.Last, Carry: s.Carry}

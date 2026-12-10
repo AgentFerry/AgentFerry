@@ -129,7 +129,7 @@ func externalSession(e ExternalSession, names map[string]string) Session {
 	if len(names) > 0 {
 		name = names[e.Agent+"|"+e.ID]
 	}
-	s := Session{ReadOnly: true, Gateway: true, Transcript: true, Agent: e.Agent, ID: e.ID, Title: cmp.Or(name, e.Title, e.ID), Start: e.Start, Last: e.Last, Models: []Model{}, Unpriced: e.Unpriced}
+	s := Session{ReadOnly: true, Gateway: true, CwdFrom: "gateway", Transcript: true, Agent: e.Agent, ID: e.ID, Title: cmp.Or(name, e.Title, e.ID), Start: e.Start, Last: e.Last, Models: []Model{}, Unpriced: e.Unpriced}
 	for _, m := range e.Models {
 		s.Models = append(s.Models, Model{Model: m.Model, Tokens: m.Tokens, Cost: m.Cost, Priced: m.Priced})
 		s.Tokens.add(m.Tokens)

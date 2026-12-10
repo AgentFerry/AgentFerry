@@ -279,6 +279,11 @@ func parseGemini(f file) *state {
 		s.saw(last, f.main)
 	}
 	s.Cwd = geminiCwd(projectDir)
+	if s.Cwd != "" {
+		s.CwdFrom = "project-list"
+	} else if geminiHashDir(projectDir) {
+		s.CwdFrom = "hashed-dir"
+	}
 	return s
 }
 

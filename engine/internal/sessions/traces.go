@@ -97,7 +97,7 @@ func traceLineFiles() []file {
 	}
 	for _, dir := range desktopReadDirs() {
 		// local_<id> in some Desktop builds, <id> in others (calls.go)
-		homes, _ := SessionGlob(filepath.Join(dir, "local-agent-mode-sessions", "*", "*", "*", ".claude"))
+		homes := coworkPaths(filepath.Join(dir, "local-agent-mode-sessions"), ".claude", 1, 5)
 		for _, home := range homes {
 			claude("claude-desktop", home)
 		}

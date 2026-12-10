@@ -121,10 +121,15 @@ type Session struct {
 	ReadOnly bool `json:"read_only,omitempty"`
 	// Gateway: seen only through agentferry's gateway, with no file of the
 	// agent's on this computer (external.go)
-	Gateway       bool          `json:"gateway,omitempty"`
-	Agent         string        `json:"agent"` // agentferry agent id: claude, codex, opencode, pi, omp, zcode, dsh, cline, qoder, qoder-cn, grok, workbuddy, workbuddy-ai, codebuddy, droid, cursor, hermes, alma, openmausbot, catpaw, liveagent, kimi, agy, dim, devin
-	ID            string        `json:"id"`
-	Cwd           string        `json:"cwd"`
+	Gateway bool   `json:"gateway,omitempty"`
+	Agent   string `json:"agent"` // agentferry agent id: claude, codex, opencode, pi, omp, zcode, dsh, cline, qoder, qoder-cn, grok, workbuddy, workbuddy-ai, codebuddy, droid, cursor, hermes, alma, openmausbot, catpaw, liveagent, kimi, agy, dim, devin
+	ID      string `json:"id"`
+	Cwd     string `json:"cwd"`
+	// CwdFrom says how Cwd was attributed to a project, where the agent's
+	// format makes that worth saying: "project-list" (Gemini's projects.json
+	// named the folder), "hashed-dir" (Gemini keeps no folder, only its hash),
+	// "gateway" (no file on this computer). "" is not recorded.
+	CwdFrom       string        `json:"cwd_from,omitempty"`
 	Title         string        `json:"title"` // the name it was given, else the agent's own title, else the first prompt
 	Nickname      string        `json:"nickname,omitempty"`
 	Start         time.Time     `json:"start"`
@@ -237,10 +242,12 @@ type state struct {
 	ID            string         `json:"id,omitempty"`
 	CodexIdentity *CodexIdentity `json:"codex_identity,omitempty"`
 	Cwd           string         `json:"cwd,omitempty"`
-	Title         string         `json:"title,omitempty"`
-	Start         time.Time      `json:"start"`
-	Last          time.Time      `json:"last"`
-	Models        named[Tokens]  `json:"models,omitempty"`
+	// CwdFrom is how Cwd was attributed (Session.CwdFrom)
+	CwdFrom string        `json:"cwd_from,omitempty"`
+	Title   string        `json:"title,omitempty"`
+	Start   time.Time     `json:"start"`
+	Last    time.Time     `json:"last"`
+	Models  named[Tokens] `json:"models,omitempty"`
 	// Days is Models again, split by the local date each message was
 	// written on: a session that runs past midnight counts on both days.
 	Days named[*day] `json:"days,omitempty"`
@@ -1657,7 +1664,7 @@ func readsVersion(v int) bool { return v == cacheVersion || v == cacheBeforePeak
 // dim 1: the id the gateway keys its requests by, from its first prompt
 // (Convs, DimConv).
 // antigravity 4: the calls named by a response id, for listing-wide de-duplication.
-var parseVersions = map[string]int{"codex": 3, "zcode": 1, "dsh": 3, "antigravity": 4, "agy": 2, "pi": 1, "raft": 1, "cindy": 1, "workbuddy": 1, "workbuddy-ai": 1, "codebuddy": 1, "claude": 1, "dim": 1, "gemini": 1, "minimax-code": 1}
+var parseVersions = map[string]int{"codex": 3, "zcode": 1, "dsh": 3, "antigravity": 4, "agy": 2, "pi": 1, "raft": 1, "cindy": 1, "workbuddy": 1, "workbuddy-ai": 1, "codebuddy": 1, "claude": 1, "dim": 1, "gemini": 2, "minimax-code": 1}
 
 type cacheFile struct {
 	Version int    `json:"version"`
@@ -2421,6 +2428,7 @@ func assembleListed(fs []file, price func(string) *catalog.Price, codexTitle fun
 		if f.main {
 			if s.Cwd == "" {
 				s.Cwd = st.Cwd
+				s.CwdFrom = st.CwdFrom
 			}
 			if s.Title == "" {
 				s.Title = st.Title
