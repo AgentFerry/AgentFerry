@@ -57,7 +57,7 @@ type Negotiation struct {
 const Protocol = 2
 
 // Features is everything this server's protocol offers.
-var Features = []string{"accounts", "devices", "sync", "share", "inbox", "library", "knowledge", "extract", "admin", "audit"}
+var Features = []string{"accounts", "devices", "sync", "share", "inbox", "library", "knowledge", "extract", "tombstones", "admin", "audit"}
 
 // Negotiate intersects what a client offers with the server's, and takes
 // the lower protocol of the two. Unknown features are left out; a feature
@@ -153,17 +153,38 @@ type Project struct {
 	Updated  time.Time `json:"updated,omitempty"`
 }
 
+// Removed is one item a client no longer has: a project by its key, or a
+// conversation by its "agent:key". The server deletes its copy and records a
+// tombstone so the account's other computers can drop the copy they took.
+type Removed struct {
+	Kind string `json:"kind"` // project | session
+	Key  string `json:"key"`
+}
+
 // Push is one client's batch of what changed on it: projects and sessions,
-// upserted by (device, project key) and (device, agent, session key).
+// upserted by (device, project key) and (device, agent, session key), and
+// what it removed.
 type Push struct {
 	Projects []Project `json:"projects"`
 	Sessions []Session `json:"sessions"`
+	Removed  []Removed `json:"removed,omitempty"`
 }
 
 // PushResult says what the server took.
 type PushResult struct {
 	Projects int `json:"projects"`
 	Sessions int `json:"sessions"`
+	Removed  int `json:"removed,omitempty"`
+}
+
+// Tombstone is one item that was removed from one computer of the account.
+// A client that took a copy asks for what changed since it last did and
+// drops the copies named here.
+type Tombstone struct {
+	Kind      string    `json:"kind"`
+	Key       string    `json:"key"`
+	Device    string    `json:"device,omitempty"`
+	DeletedAt time.Time `json:"deleted_at"`
 }
 
 // ShareItem names what the user shares: a project's key, a session's

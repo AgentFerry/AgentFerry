@@ -356,7 +356,9 @@ func sessionManageRoutes(mux *http.ServeMux, w Windows) {
 			fail(rw, err)
 			return
 		}
-		writeJSON(rw, deleteSessions(in.Agent, in.IDs))
+		out := deleteSessions(in.Agent, in.IDs)
+		removedPushedSessions(in.Agent, out.Deleted)
+		writeJSON(rw, out)
 	})
 	// codex-provider moves Codex sessions to another provider, each to its
 	// own (the one Codex uses now, or the one it had, to undo): Codex's

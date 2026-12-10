@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/agentferry/agentferry/server/internal/proto"
 )
@@ -71,6 +72,9 @@ type Store interface {
 
 	// What clients pushed.
 	Push(ctx context.Context, accountID, deviceID string, p proto.Push) (proto.PushResult, error)
+	// Tombstones is what was removed from the account's computers after since
+	// (all of it when since is zero), so a client can drop the copies it took.
+	Tombstones(ctx context.Context, accountID string, since time.Time) ([]proto.Tombstone, error)
 	// Projects is every project of the account, or one device's when device
 	// is not "".
 	Projects(ctx context.Context, accountID, deviceID string) ([]proto.Project, error)

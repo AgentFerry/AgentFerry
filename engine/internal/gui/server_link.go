@@ -106,6 +106,37 @@ func signedInClient() (*serverlink.Client, serverlink.Conf, error) {
 	return serverlink.New(conf), conf, nil
 }
 
+// removedPushedSessions tells the server that conversations just deleted here
+// are gone from this computer: it keeps a tombstone, which the account's other
+// computers read. Only those this computer had pushed are named (conf.Pushed
+// keeps them by "agent:key"), and only the ones the server took leave it. A
+// server that can't be reached changes nothing here: the delete stands, and a
+// later removal or push sets the server straight.
+func removedPushedSessions(agentID string, ids []string) {
+	conf, err := serverlink.Load()
+	if err != nil || conf.URL == "" || conf.Token == "" || len(conf.Pushed) == 0 {
+		return
+	}
+	keys := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if key := agentID + ":" + id; conf.Pushed[key] != "" {
+			keys = append(keys, key)
+		}
+	}
+	if len(keys) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := serverlink.New(conf).RemoveSessions(ctx, keys); err != nil {
+		return
+	}
+	for _, key := range keys {
+		delete(conf.Pushed, key)
+	}
+	_ = serverlink.Save(conf)
+}
+
 func serverLinkRoutes(mux *http.ServeMux, w Windows) {
 	mux.HandleFunc("GET /api/server-link", func(rw http.ResponseWriter, r *http.Request) {
 		writeJSON(rw, serverLinkState(r.Context()))

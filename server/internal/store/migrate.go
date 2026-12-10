@@ -13,9 +13,23 @@ import (
 // Migrate applies migrations/*.sql that this database has not had yet, in
 // file order, each in one transaction with its name recorded. The runner
 // keeps no state of its own: schema_migrations is the record, so a container
-// started again is a no-op.
+// started again is a no-op. A Postgres advisory lock serialises the runners:
+// two servers (or two test packages) starting at once cannot apply the same
+// CREATE TABLE twice between each other's checks.
 func (p *PG) Migrate(ctx context.Context) error {
-	if _, err := p.pool.Exec(ctx,
+	conn, err := p.pool.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Release()
+	// 0x61666572 is "afer": the migration lock of this application.
+	const lockKey = 0x61666572
+	if _, err := conn.Exec(ctx, `select pg_advisory_lock($1)`, int64(lockKey)); err != nil {
+		return fmt.Errorf("migration lock: %w", err)
+	}
+	defer conn.Exec(context.Background(), `select pg_advisory_unlock($1)`, int64(lockKey))
+
+	if _, err := conn.Exec(ctx,
 		`create table if not exists schema_migrations (
 		   version text primary key, applied_at timestamptz not null default now()
 		 )`); err != nil {
@@ -31,7 +45,7 @@ func (p *PG) Migrate(ctx context.Context) error {
 		// half-understanding a newer schema is how data is silently damaged.
 		// The operator upgrades the server instead.
 		var newest string
-		if err := p.pool.QueryRow(ctx,
+		if err := conn.QueryRow(ctx,
 			`select coalesce(max(version), '') from schema_migrations`).Scan(&newest); err != nil {
 			return fmt.Errorf("migrations table: %w", err)
 		}
@@ -42,7 +56,7 @@ func (p *PG) Migrate(ctx context.Context) error {
 	}
 	for _, name := range names {
 		var done bool
-		if err := p.pool.QueryRow(ctx,
+		if err := conn.QueryRow(ctx,
 			`select exists (select 1 from schema_migrations where version = $1)`, name).Scan(&done); err != nil {
 			return err
 		}
@@ -53,7 +67,7 @@ func (p *PG) Migrate(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		tx, err := p.pool.Begin(ctx)
+		tx, err := conn.Begin(ctx)
 		if err != nil {
 			return err
 		}

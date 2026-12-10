@@ -357,7 +357,63 @@ func (p *PG) Push(ctx context.Context, accountID, deviceID string, in proto.Push
 		}
 		out.Sessions++
 	}
+
+	for _, rm := range in.Removed {
+		switch rm.Kind {
+		case "project":
+			if _, err := tx.Exec(ctx,
+				`delete from projects where account_id = $1 and device_id = $2 and key = $3`,
+				accountID, deviceID, rm.Key); err != nil {
+				return out, err
+			}
+		case "session":
+			agent, key, ok := strings.Cut(rm.Key, ":")
+			if !ok || agent == "" || key == "" {
+				continue // not an "agent:key", nothing to remove
+			}
+			if _, err := tx.Exec(ctx,
+				`delete from sessions where account_id = $1 and device_id = $2 and agent = $3 and key = $4`,
+				accountID, deviceID, agent, key); err != nil {
+				return out, err
+			}
+		default:
+			continue
+		}
+		if _, err := tx.Exec(ctx,
+			`insert into tombstones (account_id, device_id, kind, key) values ($1, $2, $3, $4)`,
+			accountID, deviceID, rm.Kind, rm.Key); err != nil {
+			return out, err
+		}
+		out.Removed++
+	}
 	return out, tx.Commit(ctx)
+}
+
+// Tombstones is what was removed from this account's computers after since.
+func (p *PG) Tombstones(ctx context.Context, accountID string, since time.Time) ([]proto.Tombstone, error) {
+	q := `select t.kind, t.key, coalesce(d.name, ''), t.deleted_at
+	      from tombstones t left join devices d on d.id = t.device_id
+	      where t.account_id = $1`
+	args := []any{accountID}
+	if !since.IsZero() {
+		args = append(args, since)
+		q += ` and t.deleted_at > $2`
+	}
+	q += ` order by t.deleted_at, t.id limit 2000`
+	rows, err := p.pool.Query(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []proto.Tombstone{}
+	for rows.Next() {
+		var t proto.Tombstone
+		if err := rows.Scan(&t.Kind, &t.Key, &t.Device, &t.DeletedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
 }
 
 func (p *PG) Projects(ctx context.Context, accountID, deviceID string) ([]proto.Project, error) {
