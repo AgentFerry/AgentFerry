@@ -307,7 +307,7 @@ const Protocol = 2
 
 // Features is what this client knows how to use; the server answers with
 // the intersection of these and its own.
-var Features = []string{"accounts", "devices", "sync", "share", "inbox", "library", "knowledge", "extract", "admin", "audit"}
+var Features = []string{"accounts", "devices", "sync", "share", "inbox", "library", "knowledge", "extract", "tombstones", "admin", "audit"}
 
 // Has says whether the last answer said both sides know feature f. A server
 // that named none is assumed to know what this client does, as every server
@@ -932,6 +932,58 @@ func (c *Client) ExtractKnowledge(ctx context.Context, in KnowledgeExtract) (Kno
 	var out KnowledgeExtracted
 	err := c.do(ctx, http.MethodPost, "/v2/knowledge/extract", in, &out)
 	return out, err
+}
+
+// Removed is one item this computer no longer has: a project by its key, or
+// a conversation by "agent:key".
+type Removed struct {
+	Kind string `json:"kind"`
+	Key  string `json:"key"`
+}
+
+// Tombstone is one item removed from one of the account's computers.
+type Tombstone struct {
+	Kind      string    `json:"kind"`
+	Key       string    `json:"key"`
+	Device    string    `json:"device,omitempty"`
+	DeletedAt time.Time `json:"deleted_at"`
+}
+
+// Remove tells the server these items are gone from this computer. It keeps
+// a tombstone, which the account's other computers read to drop their copies.
+func (c *Client) Remove(ctx context.Context, items []Removed) (int, error) {
+	var out struct {
+		Removed int `json:"removed"`
+	}
+	if err := c.do(ctx, http.MethodPost, "/v2/sync/push", map[string]any{"removed": items}, &out); err != nil {
+		return 0, err
+	}
+	return out.Removed, nil
+}
+
+// RemoveSessions is Remove for conversations, by "agent:key".
+func (c *Client) RemoveSessions(ctx context.Context, keys []string) (int, error) {
+	items := make([]Removed, 0, len(keys))
+	for _, k := range keys {
+		items = append(items, Removed{Kind: "session", Key: k})
+	}
+	return c.Remove(ctx, items)
+}
+
+// Tombstones is what was removed from the account's computers since then
+// (all of it when zero).
+func (c *Client) Tombstones(ctx context.Context, since time.Time) ([]Tombstone, error) {
+	path := "/v2/sync/tombstones"
+	if !since.IsZero() {
+		path += "?since=" + url.QueryEscape(since.UTC().Format(time.RFC3339))
+	}
+	var out struct {
+		Tombstones []Tombstone `json:"tombstones"`
+	}
+	if err := c.do(ctx, http.MethodGet, path, nil, &out); err != nil {
+		return nil, err
+	}
+	return out.Tombstones, nil
 }
 
 // PushResult says what a push sent and what the server took.

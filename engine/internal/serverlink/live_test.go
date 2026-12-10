@@ -266,4 +266,33 @@ func TestLiveServer(t *testing.T) {
 	if len(found.Results) == 0 || !strings.Contains(found.Results[0].Text, suffix) {
 		t.Fatalf("knowledge search = %+v", found)
 	}
+
+	// the conversation removed: off the account, and the account's other
+	// computer reads the tombstone that says so
+	before := time.Now().Add(-time.Minute)
+	if n, err := c.RemoveSessions(ctx, []string{"claude:" + id}); err != nil || n != 1 {
+		t.Fatalf("remove = %d, %v", n, err)
+	}
+	if list, err := c.Sessions(ctx, Filter{Agent: "claude"}); err != nil {
+		t.Fatalf("sessions after remove: %v", err)
+	} else {
+		for _, s := range list {
+			if s.Key == id {
+				t.Fatalf("the removed conversation is still listed: %+v", s)
+			}
+		}
+	}
+	tombs, err := c2.Tombstones(ctx, before)
+	if err != nil {
+		t.Fatalf("tombstones: %v", err)
+	}
+	foundTomb := false
+	for _, tb := range tombs {
+		if tb.Kind == "session" && tb.Key == "claude:"+id {
+			foundTomb = true
+		}
+	}
+	if !foundTomb {
+		t.Fatalf("the removal is not in the tombstones: %+v", tombs)
+	}
 }

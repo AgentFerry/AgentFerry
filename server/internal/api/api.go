@@ -78,6 +78,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v2/sync/projects", auth(s.projects))
 	mux.HandleFunc("GET /v2/sync/sessions", auth(s.sessions))
 	mux.HandleFunc("GET /v2/sync/sessions/{agent}/{key}", auth(s.session))
+	mux.HandleFunc("GET /v2/sync/tombstones", auth(s.tombstones))
 	mux.HandleFunc("POST /v2/sync/share", auth(s.share))
 	mux.HandleFunc("POST /v2/sync/share/preview", auth(s.sharePreview))
 	mux.HandleFunc("GET /v2/sync/inbox", auth(s.inbox))

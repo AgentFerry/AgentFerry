@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/agentferry/agentferry/server/internal/proto"
 	"github.com/agentferry/agentferry/server/internal/store"
@@ -50,6 +51,27 @@ func (s *Server) projects(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(rw, http.StatusOK, map[string]any{"projects": projects})
+}
+
+// tombstones is what was removed from the account's computers since a time,
+// so a client drops the copies it took.
+func (s *Server) tombstones(rw http.ResponseWriter, r *http.Request) {
+	c := callOf(r)
+	var since time.Time
+	if q := r.URL.Query().Get("since"); q != "" {
+		t, err := time.Parse(time.RFC3339, q)
+		if err != nil {
+			writeErr(rw, http.StatusBadRequest, "since is an RFC 3339 time")
+			return
+		}
+		since = t
+	}
+	out, err := s.Store.Tombstones(r.Context(), c.Account.ID, since)
+	if err != nil {
+		writeErr(rw, http.StatusInternalServerError, "the removals could not be listed")
+		return
+	}
+	writeJSON(rw, http.StatusOK, map[string]any{"tombstones": out})
 }
 
 func (s *Server) sessions(rw http.ResponseWriter, r *http.Request) {
