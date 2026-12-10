@@ -1124,7 +1124,7 @@ func allFilesWith(kept *filesKept, zcode func() []file) []file {
 	lists := callFileLists(codexFiles())
 	lists = append(lists, openCodeFiles(), piFiles(), raftFiles(), cindyFiles(), stepcodeFiles(), agyFold(wslFiles("pi", "raft", "omp", "stepcode", "kimi", "antigravity", "agy")), zcode())
 	lists = append(lists, dshFiles(), clineFiles(), ccFiles("qoder", QoderDir("qoder")), ccFiles("qoder-cn", QoderDir("qoder-cn")),
-		grokFiles(), workbuddyFiles(), workbuddyAIFiles(), codebuddyFiles(), droidFiles(), ompFiles(), cursorFiles(), hermesFiles(), almaFiles(), openmausbotFiles(), catpawFiles(), dimFiles(), liveagentFiles(), kimiFiles(), agyFiles(), geminiFiles(),
+		grokFiles(), workbuddyFiles(), workbuddyAIFiles(), codebuddyFiles(), droidFiles(), ompFiles(), cursorFiles(), hermesFiles(), almaFiles(), openmausbotFiles(), catpawFiles(), dimFiles(), liveagentFiles(), kimiFiles(), agyFiles(), geminiFiles(), minimaxFiles(),
 		antigravityFiles(), // #2190
 		devinFiles())       // cryingLiu on X
 	// each lister asked Reads already; a file listed under another
@@ -1657,7 +1657,7 @@ func readsVersion(v int) bool { return v == cacheVersion || v == cacheBeforePeak
 // dim 1: the id the gateway keys its requests by, from its first prompt
 // (Convs, DimConv).
 // antigravity 4: the calls named by a response id, for listing-wide de-duplication.
-var parseVersions = map[string]int{"codex": 3, "zcode": 1, "dsh": 3, "antigravity": 4, "agy": 2, "pi": 1, "raft": 1, "cindy": 1, "workbuddy": 1, "workbuddy-ai": 1, "codebuddy": 1, "claude": 1, "dim": 1, "gemini": 1}
+var parseVersions = map[string]int{"codex": 3, "zcode": 1, "dsh": 3, "antigravity": 4, "agy": 2, "pi": 1, "raft": 1, "cindy": 1, "workbuddy": 1, "workbuddy-ai": 1, "codebuddy": 1, "claude": 1, "dim": 1, "gemini": 1, "minimax-code": 1}
 
 type cacheFile struct {
 	Version int    `json:"version"`
@@ -2560,6 +2560,8 @@ func parserFor(agent string) sessionParser {
 		return sessionParser{whole: parseAntigravity} // #2190
 	case "gemini":
 		return sessionParser{whole: parseGemini}
+	case "minimax-code":
+		return sessionParser{whole: parseMiniMax}
 	case "cursor":
 		return sessionParser{whole: parseCursor}
 	case "codex":

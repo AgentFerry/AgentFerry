@@ -160,6 +160,13 @@ func sessionManageRoutes(mux *http.ServeMux, w Windows) {
 		}
 		writeJSON(rw, sp)
 	})
+	// health re-reads every session file found and says, per agent, what was
+	// read and what could not be: a store that moved or changed shape is
+	// visible instead of a page that quietly lists less.
+	mux.HandleFunc("GET /api/sessions/health", func(rw http.ResponseWriter, r *http.Request) {
+		defer sessions.OneListing()()
+		writeJSON(rw, sessions.ScanHealth())
+	})
 	// manage is the agents with sessions, and every session of ?agent=
 	// (the one with the most when none is named), and the trash.
 	mux.HandleFunc("GET /api/sessions/manage", func(rw http.ResponseWriter, r *http.Request) {

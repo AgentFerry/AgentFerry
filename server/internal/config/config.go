@@ -20,8 +20,9 @@ type Config struct {
 	// knowledge documents); it is mounted from the compose file's folder.
 	DataDir string
 	// Registration says whether anyone may make a new account over the API.
-	// A server on the open internet usually wants "off" after the first
-	// account, its users added by the operator.
+	// It is off by default: a server on the open internet adds its people
+	// through an administrator (AGENTFERRY_ADMIN_USER on the first start, or
+	// /v2/admin afterwards). Set AGENTFERRY_REGISTRATION=on to open it.
 	Registration bool
 	// MaxPush is the largest push body taken, in bytes.
 	MaxPush int64
@@ -44,7 +45,7 @@ func Read() (Config, error) {
 		Addr:          env("AGENTFERRY_SERVER_ADDR", "127.0.0.1:17640"),
 		DatabaseURL:   env("AGENTFERRY_DATABASE_URL", "postgres://agentferry:agentferry@127.0.0.1:5432/agentferry?sslmode=disable"),
 		DataDir:       env("AGENTFERRY_DATA_DIR", "./data"),
-		Registration:  env("AGENTFERRY_REGISTRATION", "on") != "off",
+		Registration:  registrationOf(env("AGENTFERRY_REGISTRATION", "off")),
 		MaxPush:       64 << 20,
 		TLSCert:       env("AGENTFERRY_TLS_CERT", ""),
 		TLSKey:        env("AGENTFERRY_TLS_KEY", ""),
@@ -80,4 +81,14 @@ func env(k, def string) string {
 		return v
 	}
 	return def
+}
+
+// registrationOf reads AGENTFERRY_REGISTRATION: on, 1 or true open it;
+// anything else (off, unset) closes it.
+func registrationOf(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "on", "1", "true", "yes":
+		return true
+	}
+	return false
 }

@@ -37,7 +37,7 @@ services:
       AGENTFERRY_ADMIN_PASSWORD: ${AGENTFERRY_ADMIN_PASSWORD:-}
       # on: anyone may make an account; after the first, set it to off in
       # .env and restart, and add accounts from a client that is signed in.
-      AGENTFERRY_REGISTRATION: ${AGENTFERRY_REGISTRATION:-on}
+      AGENTFERRY_REGISTRATION: ${AGENTFERRY_REGISTRATION:-off}
       # What GET /v2/info says, and the oldest client that may write.
       AGENTFERRY_VERSION: ${AGENTFERRY_VERSION:-0.1.0}
       AGENTFERRY_MIN_CLIENT: ${AGENTFERRY_MIN_CLIENT:-0.1.0}

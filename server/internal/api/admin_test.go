@@ -217,4 +217,38 @@ func TestServerInfo(t *testing.T) {
 	if fmt.Sprint(info.Features) == "[]" {
 		t.Fatal("/v2/info names no features")
 	}
+	if info.Negotiated != nil {
+		t.Fatalf("a client that named nothing got a negotiation: %+v", info.Negotiated)
+	}
+
+	// a client names its protocol and features: the answer is the common
+	// ground, and the headers on every call say the same
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/v2/info?protocol=1&features=devices,sync,teleport", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("/v2/info negotiated: %d", w.Code)
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &info); err != nil {
+		t.Fatal(err)
+	}
+	if info.Negotiated == nil || info.Negotiated.Protocol != 1 ||
+		fmt.Sprint(info.Negotiated.Features) != "[devices sync]" {
+		t.Fatalf("negotiated = %+v", info.Negotiated)
+	}
+	if got := w.Header().Get("X-AgentFerry-Protocol"); got != "1" {
+		t.Fatalf("X-AgentFerry-Protocol = %q", got)
+	}
+	if got := w.Header().Get("X-AgentFerry-Features"); got != "devices,sync" {
+		t.Fatalf("X-AgentFerry-Features = %q", got)
+	}
+
+	// the same through headers, as every other call names them
+	w = httptest.NewRecorder()
+	r := httptest.NewRequest("GET", "/v2/info", nil)
+	r.Header.Set("X-AgentFerry-Protocol", "2")
+	r.Header.Set("X-AgentFerry-Features", "accounts,library")
+	h.ServeHTTP(w, r)
+	if got := w.Header().Get("X-AgentFerry-Features"); got != "accounts,library" {
+		t.Fatalf("header negotiation = %q", got)
+	}
 }

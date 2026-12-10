@@ -762,6 +762,15 @@ agentferry.plugin("sessions", (ctx) => {
       st.setAttribute("aria-label", st.title);
     }
     st.onclick = () => askStore();
+    // what the last scan of every session file found found, and what it
+    // could not read: a store that moved or changed shape shows here
+    const scan = el("button", "text sm-store-btn");
+    scan.type = "button";
+    scan.append(el("span", "", t("Health")));
+    scan.hidden = !a || trashOn || selecting;
+    scan.title = t("What was found and read, and what could not be");
+    scan.setAttribute("aria-label", scan.title);
+    scan.onclick = () => askHealth();
     // which agents' history is read is Settings › Privacy's (the scattered
     // settings audit after netube99 on X); gateway mode reads none there.
     // How long recorded conversations are kept is Privacy's Advanced
@@ -787,7 +796,7 @@ agentferry.plugin("sessions", (ctx) => {
       if (go.classList.contains("open")) return closeProtoMenu();
       openProtoMenu(go, to.map((v) => ({ v, name: at[v][2], note: where(at[v][0]) })), null, (v, ev) => reach(ev, v), "Settings", "sess-menu", "right");
     };
-    h.append(q, sel, tr, st, go);
+    h.append(q, sel, tr, st, scan, go);
     return h;
   }
 
@@ -2028,6 +2037,48 @@ agentferry.plugin("sessions", (ctx) => {
   // folder the user named, the agent's own variable, or the platform's
   // default, and whether each is there — and takes a folder of the user's
   // when the store moved (POST /api/session-stores, sessions/stores.go).
+  function askHealth() {
+    const ed = el("div", "editor sm-ask");
+    const h = el("div", "ehead");
+    h.append(el("b", "", t("Scan health")));
+    ed.append(h, el("p", "lib-confirm", t("Reading every session file found…")));
+    const box = el("div", "sm-store");
+    box.setAttribute("aria-live", "polite");
+    ed.append(box);
+    const bar = el("div", "bar");
+    const close = el("button", "text", t("Close"));
+    close.type = "button";
+    close.onclick = () => closeModal();
+    bar.append(el("span", "grow"), close);
+    ed.append(bar);
+    openModal(ed);
+    $("#modal").classList.add("lib");
+    close.focus({ preventScroll: true });
+    api("sessions/health").then((health) => {
+      box.replaceChildren();
+      box.append(el("p", "lib-confirm", t("{files} files · {readable} read · {failed} unreadable", {
+        files: health.files || 0, readable: health.readable || 0, failed: health.failed || 0,
+      })));
+      for (const a of health.agents || []) {
+        if (!a.files && !(a.roots || []).length) continue;
+        const row = el("div", "sm-store-src sm-health-row" + (a.failed ? " bad" : ""));
+        row.append(el("span", "sm-store-kind", a.agent));
+        const bits = [
+          t(a.files === 1 ? "{n} file" : "{n} files", { n: a.files || 0 }),
+          t("{n} read", { n: a.readable || 0 }),
+        ];
+        if (a.empty) bits.push(t("{n} empty", { n: a.empty }));
+        if (a.failed) bits.push(t("{n} unreadable", { n: a.failed }));
+        if (a.subfiles) bits.push(t("{n} subagent files", { n: a.subfiles }));
+        row.append(el("span", "sm-store-kind", bits.join(" · ")));
+        if ((a.roots || []).length) row.append(el("code", "sm-store-path", a.roots.join(" · ")));
+        box.append(row);
+      }
+    }).catch((e) => {
+      box.replaceChildren(el("p", "lib-confirm", t("Couldn't scan: {error}", { error: e?.message || String(e) })));
+    });
+  }
+
   function askStore() {
     const a = current();
     if (!a) return;

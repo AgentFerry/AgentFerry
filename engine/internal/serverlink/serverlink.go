@@ -13,6 +13,8 @@ package serverlink
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +25,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -51,6 +55,20 @@ type Account struct {
 	Username    string    `json:"username"`
 	DisplayName string    `json:"display_name,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
+	// Admin and Disabled are an administrator's view of the account.
+	Admin    bool      `json:"admin,omitempty"`
+	Disabled bool      `json:"disabled,omitempty"`
+	Updated  time.Time `json:"updated,omitempty"`
+}
+
+// AuditEvent is one administrative action the server wrote down.
+type AuditEvent struct {
+	ID        int64     `json:"id"`
+	Actor     string    `json:"actor"`
+	Action    string    `json:"action"`
+	Target    string    `json:"target,omitempty"`
+	Detail    string    `json:"detail,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 // Device is one computer signed in to the account.
@@ -270,11 +288,40 @@ type Client struct {
 	URL   string
 	Token string
 	HTTP  *http.Client
+	// Protocol and Features are what the last answer settled on: the lower
+	// protocol of the two and the features both know. Feature-known says
+	// whether an answer carried them at all (an older server doesn't).
+	Protocol     int
+	Features     []string
+	FeatureKnown bool
 }
 
 // New is a client of the server in c.
 func New(c Conf) *Client {
-	return &Client{URL: strings.TrimRight(c.URL, "/"), Token: c.Token, HTTP: &http.Client{}}
+	return &Client{URL: strings.TrimRight(c.URL, "/"), Token: c.Token, HTTP: &http.Client{}, Protocol: Protocol, Features: Features}
+}
+
+// Protocol is the API this client speaks. The server takes the lower of the
+// two, so a client that knows more never calls something the server lacks.
+const Protocol = 2
+
+// Features is what this client knows how to use; the server answers with
+// the intersection of these and its own.
+var Features = []string{"accounts", "devices", "sync", "share", "inbox", "library", "admin", "audit"}
+
+// Has says whether the last answer said both sides know feature f. A server
+// that named none is assumed to know what this client does, as every server
+// before the negotiation existed did.
+func (c *Client) Has(f string) bool {
+	if !c.FeatureKnown {
+		return true
+	}
+	for _, x := range c.Features {
+		if x == f {
+			return true
+		}
+	}
+	return false
 }
 
 // Answer is a call's failure, with the server's own words when it gave any.
@@ -290,61 +337,136 @@ func (a *Answer) Error() string {
 	return fmt.Sprintf("the server answered %d", a.Status)
 }
 
-// do makes a call and reads its answer into out, when out isn't nil.
+// do makes a call and reads its answer into out, when out isn't nil. Calls
+// that are safe to repeat (reads, a push, a library item's put) are tried
+// again when the connection breaks or the server says it is busy, so a
+// laptop that slept through a push finishes it on wake.
 func (c *Client) do(ctx context.Context, method, path string, in, out any) error {
 	ctx, cancel := context.WithTimeout(ctx, Wait)
 	defer cancel()
-	var rd io.Reader
+	var body []byte
 	if in != nil {
 		b, err := json.Marshal(in)
 		if err != nil {
 			return err
 		}
-		rd = bytes.NewReader(b)
+		body = b
 	}
-	req, err := http.NewRequestWithContext(ctx, method, c.URL+path, rd)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Accept", "application/json")
-	if Version != "" {
-		req.Header.Set("X-AgentFerry-Client", Version)
-	}
-	if in != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	if c.Token != "" {
-		req.Header.Set("Authorization", "Bearer "+c.Token)
-	}
-	h := c.HTTP
-	if h == nil {
-		h = &http.Client{}
-	}
-	res, err := h.Do(req)
-	if err != nil {
-		return fmt.Errorf("the server at %s: %w", c.URL, err)
-	}
-	defer res.Body.Close()
-	b, err := io.ReadAll(io.LimitReader(res.Body, maxRead+1))
-	if err != nil {
-		return err
-	}
-	if len(b) > maxRead {
-		return errors.New("the server's answer is larger than a session: it was not read")
-	}
-	if res.StatusCode < 200 || res.StatusCode > 299 {
-		var e struct {
-			Error string `json:"error"`
+	// the same id goes out with every try: a server that saw a request but
+	// lost the answer is not handed a second, different one
+	reqID := newRequestID()
+	retry := method == http.MethodGet || method == http.MethodPut ||
+		(method == http.MethodPost && path == "/v2/sync/push")
+	var lastErr error
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(time.Duration(attempt) * 700 * time.Millisecond):
+			}
 		}
-		_ = json.Unmarshal(b, &e)
-		return &Answer{Status: res.StatusCode, Body: e.Error}
+		var rd io.Reader
+		if body != nil {
+			rd = bytes.NewReader(body)
+		}
+		req, err := http.NewRequestWithContext(ctx, method, c.URL+path, rd)
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Accept", "application/json")
+		if Version != "" {
+			req.Header.Set("X-AgentFerry-Client", Version)
+		}
+		protocol := c.Protocol
+		if protocol <= 0 {
+			protocol = Protocol
+		}
+		req.Header.Set("X-AgentFerry-Protocol", strconv.Itoa(protocol))
+		feats := c.Features
+		if feats == nil {
+			feats = Features
+		}
+		req.Header.Set("X-AgentFerry-Features", strings.Join(feats, ","))
+		req.Header.Set("X-AgentFerry-Request-Id", reqID)
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		if c.Token != "" {
+			req.Header.Set("Authorization", "Bearer "+c.Token)
+		}
+		h := c.HTTP
+		if h == nil {
+			h = &http.Client{}
+		}
+		res, err := h.Do(req)
+		if err != nil {
+			lastErr = fmt.Errorf("the server at %s: %w", c.URL, err)
+			if retry && ctx.Err() == nil {
+				continue
+			}
+			return lastErr
+		}
+		b, err := io.ReadAll(io.LimitReader(res.Body, maxRead+1))
+		res.Body.Close()
+		if err != nil {
+			lastErr = err
+			if retry && ctx.Err() == nil {
+				continue
+			}
+			return err
+		}
+		c.noteNegotiation(res.Header)
+		if len(b) > maxRead {
+			return errors.New("the server's answer is larger than a session: it was not read")
+		}
+		if res.StatusCode < 200 || res.StatusCode > 299 {
+			if retry && (res.StatusCode == http.StatusBadGateway || res.StatusCode == http.StatusServiceUnavailable || res.StatusCode == http.StatusGatewayTimeout) && ctx.Err() == nil {
+				lastErr = fmt.Errorf("the server answered %d", res.StatusCode)
+				continue
+			}
+			var e struct {
+				Error string `json:"error"`
+			}
+			_ = json.Unmarshal(b, &e)
+			return &Answer{Status: res.StatusCode, Body: e.Error}
+		}
+		if out != nil {
+			if err := json.Unmarshal(b, out); err != nil {
+				return fmt.Errorf("the server answered with something that isn't its API's: %w", err)
+			}
+		}
+		return nil
 	}
-	if out != nil {
-		if err := json.Unmarshal(b, out); err != nil {
-			return fmt.Errorf("the server answered with something that isn't its API's: %w", err)
+	return lastErr
+}
+
+// noteNegotiation keeps what an answer's headers say the two sides have in
+// common.
+func (c *Client) noteNegotiation(h http.Header) {
+	if v := h.Get("X-AgentFerry-Protocol"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			c.Protocol = n
 		}
 	}
-	return nil
+	if vs := h.Values("X-AgentFerry-Features"); vs != nil {
+		c.FeatureKnown = true
+		c.Features = nil
+		for _, f := range strings.Split(strings.Join(vs, ","), ",") {
+			if f = strings.TrimSpace(f); f != "" {
+				c.Features = append(c.Features, f)
+			}
+		}
+	}
+}
+
+// newRequestID names one call, the same on each retry of it.
+func newRequestID() string {
+	var b [12]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return fmt.Sprint(time.Now().UnixNano())
+	}
+	return hex.EncodeToString(b[:])
 }
 
 // SignIn registers a new account on the server, or signs in to one, and
@@ -359,7 +481,7 @@ func SignIn(ctx context.Context, addr, username, password, deviceName string, re
 			deviceName = host
 		}
 	}
-	c := &Client{URL: addr, HTTP: &http.Client{}}
+	c := &Client{URL: addr, HTTP: &http.Client{}, Protocol: Protocol, Features: Features}
 	body := map[string]any{
 		"username": username,
 		"password": password,
@@ -382,12 +504,20 @@ func SignIn(ctx context.Context, addr, username, password, deviceName string, re
 // Info is what a server says about itself: its release, the API protocol
 // it answers, what it can do, and the oldest client it takes.
 type Info struct {
-	Service      string   `json:"service"`
-	Version      string   `json:"version"`
-	Protocol     int      `json:"protocol"`
-	Features     []string `json:"features,omitempty"`
-	MinClient    string   `json:"min_client_version,omitempty"`
-	Registration bool     `json:"registration"`
+	Service      string       `json:"service"`
+	Version      string       `json:"version"`
+	Protocol     int          `json:"protocol"`
+	Features     []string     `json:"features,omitempty"`
+	MinClient    string       `json:"min_client_version,omitempty"`
+	Registration bool         `json:"registration"`
+	Negotiated   *Negotiation `json:"negotiated,omitempty"`
+}
+
+// Negotiation is what a client and a server settled on: the protocol and
+// the features both of them have.
+type Negotiation struct {
+	Protocol int      `json:"protocol"`
+	Features []string `json:"features"`
 }
 
 // Info asks a server at addr what it is: works before signing in, so a
@@ -397,10 +527,15 @@ func InfoOf(ctx context.Context, addr string) (Info, error) {
 	if err != nil {
 		return Info{}, err
 	}
-	c := &Client{URL: addr, HTTP: &http.Client{}}
+	c := &Client{URL: addr, HTTP: &http.Client{}, Protocol: Protocol, Features: Features}
 	var out Info
 	if err := c.do(ctx, http.MethodGet, "/v2/info", nil, &out); err != nil {
 		return Info{}, err
+	}
+	if out.Negotiated == nil {
+		// an older server names one protocol and one feature list, with
+		// nothing to intersect: what it offers is what the two have
+		out.Negotiated = &Negotiation{Protocol: out.Protocol, Features: out.Features}
 	}
 	return out, nil
 }
@@ -528,6 +663,146 @@ func (c *Client) Ack(ctx context.Context, id string) error {
 	return c.do(ctx, http.MethodPost, "/v2/sync/inbox/"+url.PathEscape(id)+"/ack", nil, nil)
 }
 
+// Preview is what handing these items to these computers would mean: asked
+// before the user commits to it, so nothing is delivered yet.
+type Preview struct {
+	Kind    string      `json:"kind"`
+	Items   []ShareItem `json:"items"`
+	Targets []string    `json:"target_devices,omitempty"`
+}
+
+// PreviewDevice is one computer's part of a preview: what it would receive,
+// and what the item meets there already.
+type PreviewDevice struct {
+	DeviceID string        `json:"device_id"`
+	Name     string        `json:"name,omitempty"`
+	Items    []PreviewItem `json:"items"`
+	Sessions int           `json:"sessions"`
+	Bytes    int64         `json:"bytes"`
+	Conflict int           `json:"conflicts"`
+}
+
+// PreviewItem is one item as a computer would take it.
+type PreviewItem struct {
+	Kind      string            `json:"kind"`
+	Key       string            `json:"key"`
+	Title     string            `json:"title,omitempty"`
+	Sessions  int               `json:"sessions,omitempty"`
+	Bytes     int64             `json:"bytes,omitempty"`
+	Replace   int               `json:"replace,omitempty"`
+	Conflicts []PreviewConflict `json:"conflicts,omitempty"`
+}
+
+// PreviewConflict is something already on the computer that the item meets.
+type PreviewConflict struct {
+	What   string `json:"what"`
+	Key    string `json:"key"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// PreviewShare asks the server what a share would hand each computer, and
+// what it would replace or collide with there, without delivering it.
+func (c *Client) PreviewShare(ctx context.Context, p Preview) ([]PreviewDevice, error) {
+	var out struct {
+		Devices []PreviewDevice `json:"devices"`
+	}
+	if err := c.do(ctx, http.MethodPost, "/v2/sync/share/preview", p, &out); err != nil {
+		return nil, err
+	}
+	return out.Devices, nil
+}
+
+// PreviewDelivery asks what one delivery waiting in this computer's inbox
+// would take, and what it meets here.
+func (c *Client) PreviewDelivery(ctx context.Context, id string) (PreviewDevice, error) {
+	var out struct {
+		Preview PreviewDevice `json:"preview"`
+	}
+	err := c.do(ctx, http.MethodGet, "/v2/sync/inbox/"+url.PathEscape(id)+"/preview", nil, &out)
+	return out.Preview, err
+}
+
+// Accounts is every account on the server: an administrator's list.
+func (c *Client) Accounts(ctx context.Context) ([]Account, error) {
+	var out struct {
+		Accounts []Account `json:"accounts"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/v2/admin/accounts", nil, &out); err != nil {
+		return nil, err
+	}
+	return out.Accounts, nil
+}
+
+// CreateAccount makes an account, as an administrator: registration can be
+// closed and people added here instead.
+func (c *Client) CreateAccount(ctx context.Context, username, display, password string, admin bool) (Account, error) {
+	var out struct {
+		Account Account `json:"account"`
+	}
+	err := c.do(ctx, http.MethodPost, "/v2/admin/accounts", map[string]any{
+		"username": username, "display_name": display, "password": password, "admin": admin,
+	}, &out)
+	return out.Account, err
+}
+
+// SetAccountPassword gives an account a new password; its computers keep
+// their sign-ins.
+func (c *Client) SetAccountPassword(ctx context.Context, id, password string) error {
+	return c.do(ctx, http.MethodPost, "/v2/admin/accounts/"+url.PathEscape(id)+"/password",
+		map[string]string{"password": password}, nil)
+}
+
+// SetAccountAdmin makes an account an administrator, or takes that away.
+func (c *Client) SetAccountAdmin(ctx context.Context, id string, admin bool) error {
+	return c.do(ctx, http.MethodPost, "/v2/admin/accounts/"+url.PathEscape(id)+"/admin",
+		map[string]bool{"admin": admin}, nil)
+}
+
+// SetAccountDisabled stops an account signing in, or lets it again.
+func (c *Client) SetAccountDisabled(ctx context.Context, id string, disabled bool) error {
+	return c.do(ctx, http.MethodPost, "/v2/admin/accounts/"+url.PathEscape(id)+"/disabled",
+		map[string]bool{"disabled": disabled}, nil)
+}
+
+// AuditEvents is what was done to one account, newest first.
+func (c *Client) AuditEvents(ctx context.Context, id string, limit int) ([]AuditEvent, error) {
+	path := "/v2/admin/accounts/" + url.PathEscape(id) + "/audit"
+	if limit > 0 {
+		path += "?limit=" + strconv.Itoa(limit)
+	}
+	var out struct {
+		Events []AuditEvent `json:"events"`
+	}
+	if err := c.do(ctx, http.MethodGet, path, nil, &out); err != nil {
+		return nil, err
+	}
+	return out.Events, nil
+}
+
+// AdminProjects is another account's projects, as an administrator; the
+// server writes the read down.
+func (c *Client) AdminProjects(ctx context.Context, id string) ([]Project, error) {
+	var out struct {
+		Projects []Project `json:"projects"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/v2/admin/accounts/"+url.PathEscape(id)+"/projects", nil, &out); err != nil {
+		return nil, err
+	}
+	return out.Projects, nil
+}
+
+// AdminSessions is another account's conversations' metadata, as an
+// administrator.
+func (c *Client) AdminSessions(ctx context.Context, id string, f Filter) ([]Session, error) {
+	var out struct {
+		Sessions []Session `json:"sessions"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/v2/admin/accounts/"+url.PathEscape(id)+"/sessions"+f.query(), nil, &out); err != nil {
+		return nil, err
+	}
+	return out.Sessions, nil
+}
+
 // Library is the resources the server keeps.
 func (c *Client) Library(ctx context.Context) ([]LibraryItem, error) {
 	var out struct {
@@ -572,6 +847,162 @@ type PushResult struct {
 	Bytes     int64 `json:"bytes"`
 }
 
+// Selection narrows what a push (or its preview) takes: some projects, some
+// agents, or both. Empty lists mean everything, as before.
+type Selection struct {
+	Projects []string `json:"projects,omitempty"` // folder keys, as sessions report them
+	Agents   []string `json:"agents,omitempty"`
+}
+
+func (sel *Selection) picks(s sessions.Session) bool {
+	if sel == nil {
+		return true
+	}
+	if len(sel.Agents) > 0 && !contains(sel.Agents, s.Agent) {
+		return false
+	}
+	if len(sel.Projects) > 0 && !contains(sel.Projects, s.Cwd) {
+		return false
+	}
+	return true
+}
+
+// PlanProject is one folder as a push would send it.
+type PlanProject struct {
+	Key      string    `json:"key"`
+	Name     string    `json:"name"`
+	Agents   []string  `json:"agents,omitempty"`
+	Sessions int       `json:"sessions"`
+	Changed  int       `json:"changed"`
+	Bytes    int64     `json:"bytes"`
+	Last     time.Time `json:"last,omitempty"`
+}
+
+// PushPlan is what a push would send, worked out without sending anything:
+// the folders and conversations it would take, how many changed since the
+// last push, and how large they are.
+type PushPlan struct {
+	Projects  []PlanProject `json:"projects"`
+	Sessions  int           `json:"sessions"`
+	Changed   int           `json:"changed"`
+	Unchanged int           `json:"unchanged"`
+	Skipped   int           `json:"skipped"`
+	Bytes     int64         `json:"bytes"`
+}
+
+// PlanPush walks this computer's conversations as Push would, and reports
+// what it would send and to which folders; nothing leaves the computer.
+func PlanPush(conf *Conf, all bool, sel *Selection) (PushPlan, error) {
+	var out PushPlan
+	if conf == nil {
+		conf = &Conf{}
+	}
+	folders := map[string]*PlanProject{}
+	_, err := eachSession(conf, all, sel, func(f found) error {
+		if !all && conf.Pushed[f.key] == f.hash {
+			out.Unchanged++
+			return nil
+		}
+		out.Sessions++
+		out.Changed++
+		out.Bytes += int64(len(f.payload))
+		if f.cwd == "" {
+			return nil
+		}
+		p := folders[f.cwd]
+		if p == nil {
+			p = &PlanProject{Key: f.cwd, Name: filepath.Base(f.cwd), Agents: []string{}}
+			folders[f.cwd] = p
+		}
+		p.Sessions++
+		p.Changed++
+		p.Bytes += int64(len(f.payload))
+		p.Last = later(p.Last, f.s.Last)
+		if !contains(p.Agents, f.s.Agent) {
+			p.Agents = append(p.Agents, f.s.Agent)
+		}
+		return nil
+	})
+	for _, p := range folders {
+		out.Projects = append(out.Projects, *p)
+	}
+	if out.Projects == nil {
+		out.Projects = []PlanProject{}
+	}
+	sort.Slice(out.Projects, func(i, j int) bool {
+		if out.Projects[i].Last.Equal(out.Projects[j].Last) {
+			return out.Projects[i].Key < out.Projects[j].Key
+		}
+		return out.Projects[i].Last.After(out.Projects[j].Last)
+	})
+	return out, err
+}
+
+// found is one conversation ready to send: its archive, the key it is
+// pushed under, and its hash.
+type found struct {
+	s       sessions.Session
+	cwd     string
+	a       arch.Session
+	payload []byte
+	hash    string
+	key     string
+	turns   int
+}
+
+// eachSession walks the conversations this computer may push, in the order
+// sessions.List gives them, and hands each prepared one to fn. Those that
+// cannot be read (no transcript, a read that found nothing) are counted by
+// the walk's second answer.
+func eachSession(conf *Conf, all bool, sel *Selection, fn func(found) error) (int, error) {
+	var (
+		skipped = 0
+		host, _ = os.Hostname()
+	)
+	for _, s := range sessions.List(sessions.All) {
+		if !sessions.Reads(s.Agent) || !sessions.HasTranscript(s.Agent) || s.Path == "" || !sel.picks(s) {
+			skipped++
+			continue
+		}
+		tr, err := sessions.TranscriptOf(s)
+		if err != nil || len(tr.Parts) == 0 {
+			skipped++
+			continue
+		}
+		turns := turnsIn(tr.Parts)
+		if tr.Cut || tr.From > 0 {
+			// this read kept only part of the file: it says how many turns
+			// the whole conversation has, as a long session's sheet does
+			if allTurns, _, err := sessions.TurnsOf(s, tr.From); err == nil {
+				turns = allTurns
+			}
+		}
+		cwd := noNUL(redact.Scrub(s.Cwd))
+		a := arch.Session{
+			Version: arch.Version, Agent: s.Agent, ID: s.ID, Title: s.Title, Cwd: cwd,
+			Start: s.Start, Last: s.Last, Turns: turns, Cut: tr.Cut, Parts: tr.Parts,
+			Source: host, Redacted: true,
+		}
+		a.Title = noNUL(redact.Scrub(a.Title))
+		a.ID = noNUL(a.ID)
+		a.Source = noNUL(a.Source)
+		for i := range a.Parts {
+			a.Parts[i].Text = noNUL(redact.Scrub(a.Parts[i].Text))
+			a.Parts[i].Name = noNUL(a.Parts[i].Name)
+			a.Parts[i].Model = noNUL(a.Parts[i].Model)
+			a.Parts[i].By = noNUL(a.Parts[i].By)
+		}
+		payload, err := json.Marshal(a)
+		if err != nil {
+			return skipped, err
+		}
+		if err := fn(found{s: s, cwd: cwd, a: a, payload: payload, hash: arch.Sum(a), key: s.Agent + ":" + s.ID, turns: turns}); err != nil {
+			return skipped, err
+		}
+	}
+	return skipped, nil
+}
+
 // PushCourse is one folder as this computer pushed it.
 type course struct {
 	key      string
@@ -586,10 +1017,14 @@ type course struct {
 // changed since the last push are sent unless all is set; conf.Pushed keeps
 // their hashes, and is not updated unless the push was taken.
 func Push(ctx context.Context, c *Client, conf *Conf, all bool) (PushResult, error) {
+	return PushSelected(ctx, c, conf, all, nil)
+}
+
+// PushSelected is Push for some projects or agents only.
+func PushSelected(ctx context.Context, c *Client, conf *Conf, all bool, sel *Selection) (PushResult, error) {
 	var (
 		out     PushResult
 		folders = map[string]*course{}
-		host, _ = os.Hostname()
 		batch   []Session
 		hashes  []string // batch's "agent:key" → hash, in step with batch
 	)
@@ -619,78 +1054,49 @@ func Push(ctx context.Context, c *Client, conf *Conf, all bool) (PushResult, err
 		batch, hashes = batch[:0], hashes[:0]
 		return nil
 	}
-	for _, s := range sessions.List(sessions.All) {
-		if !sessions.Reads(s.Agent) || !sessions.HasTranscript(s.Agent) || s.Path == "" {
-			out.Skipped++
-			continue
-		}
-		tr, err := sessions.TranscriptOf(s)
-		if err != nil || len(tr.Parts) == 0 {
-			out.Skipped++
-			continue
-		}
-		turns := turnsIn(tr.Parts)
-		if tr.Cut || tr.From > 0 {
-			// this read kept only part of the file: it says how many turns
-			// the whole conversation has, as a long session's sheet does
-			if all, _, err := sessions.TurnsOf(s, tr.From); err == nil {
-				turns = all
-			}
-		}
-		cwd := noNUL(redact.Scrub(s.Cwd))
-		a := arch.Session{
-			Version: arch.Version, Agent: s.Agent, ID: s.ID, Title: s.Title, Cwd: cwd,
-			Start: s.Start, Last: s.Last, Turns: turns, Cut: tr.Cut, Parts: tr.Parts,
-			Source: host, Redacted: true,
-		}
-		a.Title = noNUL(redact.Scrub(a.Title))
-		a.ID = noNUL(a.ID)
-		a.Source = noNUL(a.Source)
-		for i := range a.Parts {
-			a.Parts[i].Text = noNUL(redact.Scrub(a.Parts[i].Text))
-			a.Parts[i].Name = noNUL(a.Parts[i].Name)
-			a.Parts[i].Model = noNUL(a.Parts[i].Model)
-			a.Parts[i].By = noNUL(a.Parts[i].By)
-		}
-		payload, err := json.Marshal(a)
-		if err != nil {
-			return out, err
-		}
-		key := s.Agent + ":" + s.ID
-		hash := arch.Sum(a)
-		if cwd != "" {
-			p := folders[cwd]
+	skipped, err := eachSession(conf, all, sel, func(f found) error {
+		if f.cwd != "" {
+			p := folders[f.cwd]
 			if p == nil {
-				p = &course{key: cwd, name: filepath.Base(cwd), agents: []string{}}
-				folders[cwd] = p
+				p = &course{key: f.cwd, name: filepath.Base(f.cwd), agents: []string{}}
+				folders[f.cwd] = p
 			}
 			p.sessions++
-			p.last = later(p.last, s.Last)
-			if !contains(p.agents, s.Agent) {
-				p.agents = append(p.agents, s.Agent)
+			p.last = later(p.last, f.s.Last)
+			if !contains(p.agents, f.s.Agent) {
+				p.agents = append(p.agents, f.s.Agent)
 			}
 		}
-		if !all && conf.Pushed[key] == hash {
+		if !all && conf.Pushed[f.key] == f.hash {
 			out.Unchanged++
-			continue
+			return nil
 		}
 		batch = append(batch, Session{
-			Agent: s.Agent, Key: s.ID, Project: cwd, Title: a.Title, Cwd: cwd,
-			Start: s.Start, Last: s.Last, Turns: turns, Hash: hash, Redacted: true,
-			Source: host, Payload: payload,
+			Agent: f.s.Agent, Key: f.s.ID, Project: f.cwd, Title: f.a.Title, Cwd: f.cwd,
+			Start: f.s.Start, Last: f.s.Last, Turns: f.turns, Hash: f.hash, Redacted: true,
+			Source: hostName(), Payload: f.payload,
 		})
-		hashes = append(hashes, key)
+		hashes = append(hashes, f.key)
 		out.Sessions++
 		if len(batch) >= 500 {
-			if err := flush(); err != nil {
-				return out, err
-			}
+			return flush()
 		}
+		return nil
+	})
+	out.Skipped = skipped
+	if err != nil {
+		return out, err
 	}
 	if err := flush(); err != nil {
 		return out, err
 	}
 	return out, nil
+}
+
+// hostName is this computer's name, as pushed conversations record it.
+func hostName() string {
+	h, _ := os.Hostname()
+	return h
 }
 
 // noNUL drops NUL characters a transcript can carry: the server's jsonb

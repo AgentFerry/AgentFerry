@@ -18,6 +18,10 @@ agentferry.plugin("server", (ctx) => {
   let sessionsOf = new Map(); // "device\nproject" → the project's sessions
   let busy = false;
   let formErr = "";
+  let serverInfo = null; // what the setup card learned about the address typed
+  let infoErr = "";
+  let admin = null; // the administrator's accounts, once asked for
+  let adminErr = "";
   // what the setup card holds while it is drawn again
   const form = { url: "", username: "", password: "", device: "", register: false };
 
@@ -40,7 +44,7 @@ agentferry.plugin("server", (ctx) => {
       draw();
       return;
     }
-    if (data && !data.connected) { projects = inbox = library = null; draw(); return; }
+    if (data && !data.connected) { projects = inbox = library = admin = null; draw(); return; }
     await refresh();
   }
 
@@ -60,6 +64,21 @@ agentferry.plugin("server", (ctx) => {
       const e = { projects: p, inbox: i, library: l }[tab];
       tabErr = e.status === "rejected" ? e.reason?.message || String(e.reason) : "";
     }
+    draw();
+    if (tab === "admin" && data?.admin && !admin && !adminErr) loadAdmin();
+  }
+
+  // checkServer asks the address typed what it is, before a password is
+  // typed: its release, and whether it takes new accounts at all.
+  async function checkServer() {
+    infoErr = "";
+    try {
+      serverInfo = await api("server-link/info?url=" + encodeURIComponent(form.url));
+    } catch (e) {
+      serverInfo = null;
+      infoErr = e?.message || String(e);
+    }
+    if (serverInfo && !serverInfo.registration) form.register = false;
     draw();
   }
 
@@ -85,16 +104,96 @@ agentferry.plugin("server", (ctx) => {
     }
   }
 
-  async function push(all) {
+  // askPush shows what a push would take before anything leaves the
+  // computer: the folders and how many conversations changed in each, all
+  // ticked, and the user takes folders out of it.
+  async function askPush(all) {
+    if (busy) return;
+    busy = true;
+    status(t("Working out what to send…"));
+    draw();
+    let plan;
+    try {
+      plan = await api("server-link/plan?all=" + (all ? 1 : 0));
+    } catch (e) {
+      busy = false;
+      status(t("Couldn't work out what to send: {error}", { error: e?.message || String(e) }), "err");
+      draw();
+      return;
+    }
+    busy = false;
+    draw();
+    if (!plan.sessions) {
+      status(t(all ? "There is nothing to send" : "Nothing new to send"), "ok");
+      return;
+    }
+    const chosen = new Set((plan.projects || []).map((p) => p.key));
+    const ed = el("div", "list sv-sheet sv-plan");
+    ed.append(el("b", "sv-sheet-title", t(all ? "Push everything" : "Push what changed")));
+    ed.append(el("p", "sv-sheet-sub", t("Choose the projects to send. Conversations are redacted before they leave this computer.")));
+    const total = el("p", "sv-plan-total");
+    const count = () => {
+      let n = 0, bytes = 0;
+      for (const p of plan.projects || []) {
+        if (chosen.has(p.key)) { n += p.sessions; bytes += p.bytes; }
+      }
+      total.textContent = t("{n} conversations · {size}", { n, size: fmtBytes(bytes) });
+      send.disabled = !n;
+    };
+    const boxes = [];
+    for (const p of plan.projects || []) {
+      const lab = el("label", "sv-dev-pick sv-plan-row");
+      const c = el("input", "sm-check");
+      c.type = "checkbox";
+      c.checked = true;
+      c.onchange = () => { c.checked ? chosen.add(p.key) : chosen.delete(p.key); count(); };
+      boxes.push(c);
+      const who = el("span", "who");
+      who.append(
+        el("span", "name", p.name || baseName(p.key) || p.key),
+        el("span", "note", [t(p.sessions === 1 ? "{n} conversation" : "{n} conversations", { n: p.sessions }), fmtBytes(p.bytes), p.key].filter(Boolean).join(" · ")),
+      );
+      lab.append(c, who);
+      ed.append(lab);
+    }
+    ed.append(total);
+    const bar = el("div", "bar");
+    const allBtn = el("button", "text", t("All"));
+    allBtn.type = "button";
+    allBtn.onclick = () => { (plan.projects || []).forEach((p) => chosen.add(p.key)); boxes.forEach((c) => (c.checked = true)); count(); };
+    const none = el("button", "text", t("None"));
+    none.type = "button";
+    none.onclick = () => { chosen.clear(); boxes.forEach((c) => (c.checked = false)); count(); };
+    const cancel = el("button", "text", t("Cancel"));
+    cancel.type = "button";
+    cancel.onclick = () => closeModal();
+    const send = el("button", "text primary", t("Send"));
+    send.type = "button";
+    send.onclick = async (e) => {
+      e.stopPropagation();
+      send.disabled = true;
+      send.classList.add("busy");
+      closeModal();
+      await push(all, [...chosen]);
+    };
+    bar.append(allBtn, none, el("span", "grow"), cancel, send);
+    ed.append(bar);
+    openModal(ed);
+    $("#modal").classList.add("lib");
+    count();
+    cancel.focus({ preventScroll: true });
+  }
+
+  async function push(all, projects) {
     if (busy) return;
     busy = true;
     status(t("Pushing this computer's conversations…"));
     draw();
     try {
-      const out = await api("server-link/push", { all: !!all });
+      const out = await api("server-link/push", { all: !!all, projects: projects || [] });
       const parts = [
         out.sessions ? t(out.sessions === 1 ? "Sent {n} conversation" : "Sent {n} conversations", { n: out.sessions }) : t("Nothing new to send"),
-        out.unchanged ? t(out.unchanged === 1 ? "{n} already there" : "{n} already there", { n: out.unchanged }) : "",
+        out.unchanged ? t("{n} already there", { n: out.unchanged }) : "",
         out.skipped ? t("{n} skipped", { n: out.skipped }) : "",
       ].filter(Boolean);
       status(parts.join(" · "), "ok");
@@ -115,6 +214,8 @@ agentferry.plugin("server", (ctx) => {
     try {
       data = await api("server-link/disconnect");
       projects = inbox = library = null;
+      admin = null;
+      adminErr = "";
       open.clear();
       sessionsOf.clear();
       status(t("Disconnected from the server"), "ok");
@@ -153,6 +254,21 @@ agentferry.plugin("server", (ctx) => {
 
   async function saveDelivery(d) {
     try {
+      // what this computer already has is shown before anything is written
+      const pv = await api("server-link/inbox/preview?id=" + encodeURIComponent(d.id));
+      const p = pv.preview || {};
+      if (p.conflicts) {
+        askSaveConflicts(d, p);
+        return;
+      }
+      await doSaveDelivery(d);
+    } catch (e) {
+      status(t("Couldn't save it: {error}", { error: e?.message || String(e) }), "err");
+    }
+  }
+
+  async function doSaveDelivery(d) {
+    try {
       const list = d.sessions || [];
       if (!list.length) return;
       let saved = 0;
@@ -163,6 +279,43 @@ agentferry.plugin("server", (ctx) => {
       status(t(saved === 1 ? "Saved {n} conversation" : "Saved {n} conversations", { n: saved }), "ok");
     } catch (e) {
       status(t("Couldn't save it: {error}", { error: e?.message || String(e) }), "err");
+    }
+  }
+
+  // askSaveConflicts says what taking a delivery would replace here, and
+  // lets the user go on anyway; nothing is written until they do.
+  function askSaveConflicts(d, p) {
+    const ed = el("div", "list sv-sheet sv-conflicts");
+    ed.append(el("b", "sv-sheet-title", t("Some of this is already here")));
+    ed.append(el("p", "sv-sheet-sub", t("Taking it writes over what this computer has under the same name.")));
+    conflictsInto(ed, [p]);
+    const bar = el("div", "bar");
+    const cancel = el("button", "text", t("Cancel"));
+    cancel.type = "button";
+    cancel.onclick = () => closeModal();
+    const go = el("button", "text primary", t("Take it anyway"));
+    go.type = "button";
+    go.onclick = async (e) => {
+      e.stopPropagation();
+      closeModal();
+      await doSaveDelivery(d);
+    };
+    bar.append(el("span", "grow"), cancel, go);
+    ed.append(bar);
+    openModal(ed);
+    $("#modal").classList.add("lib");
+    cancel.focus({ preventScroll: true });
+  }
+
+  // conflictsInto writes a preview's conflicts as lines: what it is, where,
+  // and what is there already.
+  function conflictsInto(ed, items) {
+    for (const it of items) {
+      for (const c of it.conflicts || []) {
+        const what = c.what === "project" ? t("Project") : c.what === "session" ? t("Conversation") : t("Library item");
+        ed.append(el("div", "sv-conflict", [what, c.key, c.detail].filter(Boolean).join(" · ")));
+      }
+      if (it.replace) ed.append(el("div", "sv-conflict", t("{n} conversations would be written over", { n: it.replace })));
     }
   }
 
@@ -275,15 +428,31 @@ agentferry.plugin("server", (ctx) => {
     const go = el("button", "text", t("Send"));
     go.type = "button";
     go.disabled = !chosen.size;
-    go.onclick = async (e) => {
-      e.stopPropagation();
-      go.disabled = true;
-      go.classList.add("busy");
+    // what each computer would take, asked first: a project that meets one
+    // of the same name there is shown before it is sent
+    const send = async () => {
       try {
         const out = await api("server-link/share", { kind, items, targets: [...chosen], note: note.value.trim() });
         closeModal();
         status(t(out.deliveries === 1 ? "Sent to {n} computer" : "Sent to {n} computers", { n: out.deliveries }), "ok");
         if (inbox) refresh();
+      } catch (err) {
+        status(t("Couldn't send it: {error}", { error: err?.message || String(err) }), "err");
+      }
+    };
+    go.onclick = async (e) => {
+      e.stopPropagation();
+      go.disabled = true;
+      go.classList.add("busy");
+      try {
+        const pv = await api("server-link/share/preview", { kind, items, targets: [...chosen] });
+        const conflicts = (pv.devices || []).reduce((n, d) => n + (d.conflicts || 0), 0);
+        if (!conflicts) {
+          await send();
+          return;
+        }
+        closeModal();
+        askConflicts(pv, send);
       } catch (err) {
         go.disabled = false;
         go.classList.remove("busy");
@@ -292,6 +461,38 @@ agentferry.plugin("server", (ctx) => {
     };
     // a device is not itself: ticking it would only hand it back
     for (const [c, id] of boxes) c.onchange = () => { c.checked ? chosen.add(id) : chosen.delete(id); go.disabled = !chosen.size; };
+    bar.append(el("span", "grow"), cancel, go);
+    ed.append(bar);
+    openModal(ed);
+    $("#modal").classList.add("lib");
+    cancel.focus({ preventScroll: true });
+  }
+
+  // askConflicts is the share preview: what would land where, and what is
+  // there already, with sending anyway still the user's call.
+  function askConflicts(pv, send) {
+    const ed = el("div", "list sv-sheet sv-conflicts");
+    ed.append(el("b", "sv-sheet-title", t("Some of this is already on those computers")));
+    ed.append(el("p", "sv-sheet-sub", t("Sending it anyway replaces or adds to what is there.")));
+    for (const d of pv.devices || []) {
+      if (!d.conflicts) continue;
+      ed.append(el("div", "sv-conflict-dev", d.name || d.device_id));
+      conflictsInto(ed, d.items || []);
+      const bits = [t(d.sessions === 1 ? "{n} conversation" : "{n} conversations", { n: d.sessions || 0 }), fmtBytes(d.bytes || 0)];
+      ed.append(el("div", "sv-conflict-sum", bits.join(" · ")));
+    }
+    const bar = el("div", "bar");
+    const cancel = el("button", "text", t("Cancel"));
+    cancel.type = "button";
+    cancel.onclick = () => closeModal();
+    const go = el("button", "text primary", t("Send anyway"));
+    go.type = "button";
+    go.onclick = async (e) => {
+      e.stopPropagation();
+      go.disabled = true;
+      go.classList.add("busy");
+      await send();
+    };
     bar.append(el("span", "grow"), cancel, go);
     ed.append(bar);
     openModal(ed);
@@ -346,7 +547,8 @@ agentferry.plugin("server", (ctx) => {
     url.type = "text";
     url.placeholder = "https://agentferry.example.com";
     url.value = form.url;
-    url.oninput = () => { form.url = url.value.trim(); };
+    url.oninput = () => { form.url = url.value.trim(); serverInfo = null; infoErr = ""; };
+    url.onblur = () => { if (form.url && !serverInfo) checkServer(); };
     const user = el("input", "set-field");
     user.type = "text";
     user.autocomplete = "username";
@@ -368,25 +570,53 @@ agentferry.plugin("server", (ctx) => {
       field(t("This computer's name"), name),
     );
     if (formErr) inner.append(el("div", "sv-err", formErr));
+    if (infoErr) inner.append(el("div", "sv-err", infoErr));
+    if (serverInfo) {
+      const bits = [
+        serverInfo.version ? t("server {v}", { v: serverInfo.version }) : "",
+        serverInfo.registration ? t("takes new accounts") : t("accounts are made by its administrator"),
+      ].filter(Boolean);
+      inner.append(el("div", "sv-info", bits.join(" · ")));
+    }
     const bar = el("div", "sv-setup-bar");
     const go = el("button", "text primary sv-primary", form.register ? t("Create the account and connect") : t("Connect"));
     go.type = "button";
     go.disabled = busy || !form.url || !form.username || !form.password;
     go.onclick = () => connect(form.register);
-    const reg = el("button", "text", form.register ? t("Sign in to an account instead") : t("Create a new account on this server"));
-    reg.type = "button";
-    reg.onclick = () => { form.register = !form.register; formErr = ""; draw(); };
-    bar.append(go, reg);
+    bar.append(go);
+    // a server with registration closed says so before a password is typed
+    if (!serverInfo || serverInfo.registration) {
+      const reg = el("button", "text", form.register ? t("Sign in to an account instead") : t("Create a new account on this server"));
+      reg.type = "button";
+      reg.onclick = () => { form.register = !form.register; formErr = ""; draw(); };
+      bar.append(reg);
+    }
     inner.append(bar);
     inner.append(el("p", "sv-setup-foot", t("The address is where the server was put, such as http://127.0.0.1:17640 on your own computer or https://agentferry.example.com online.")));
     card.append(inner);
     return card;
   }
 
+  // statusCapsule is the page's one glance at the link: connected, offline
+  // (the link is kept until the server answers again), or not signed in.
+  function statusCapsule() {
+    const st = data?.state || (data?.connected ? "connected" : "signed-out");
+    const label = st === "offline" ? t("Offline") : st === "connected" ? t("Connected") : t("Not connected");
+    const cap = el("span", "sv-cap " + (st === "offline" ? "warn" : st === "connected" ? "ok" : ""));
+    cap.setAttribute("role", "status");
+    cap.append(el("i", "sv-cap-dot"), el("span", "", label));
+    const bits = [
+      data?.server_version ? t("server {v}", { v: data.server_version }) : "",
+      data?.protocol ? t("protocol {n}", { n: data.protocol }) : "",
+    ].filter(Boolean);
+    if (bits.length) cap.title = bits.join(" · ");
+    return cap;
+  }
+
   function head() {
     const h = el("div", "usage-head sm-head sv-head");
     const who = el("div", "sv-head-who");
-    who.append(el("span", "sv-title", t("Server")), el("span", "sv-addr", hostOf(data.url)));
+    who.append(el("span", "sv-title", t("Server")), el("span", "sv-addr", hostOf(data.url)), statusCapsule());
     const account = el("span", "sv-account", data.account ? "@" + data.account.username : data.username || "");
     h.append(who, account);
     const folder = el("button", "text", t("Open folder"));
@@ -402,7 +632,7 @@ agentferry.plugin("server", (ctx) => {
       openProtoMenu(pushBtn, [
         { v: "new", name: t("Push what changed"), note: t("Only conversations that changed since the last push") },
         { v: "all", name: t("Push everything"), note: t("Every conversation again") },
-      ], "new", (v) => push(v === "all"), t("Push"), "sv-menu", "right");
+      ], "new", (v) => askPush(v === "all"), t("Push"), "sv-menu", "right");
     };
     const off = el("button", "text", t("Disconnect"));
     off.type = "button";
@@ -463,6 +693,7 @@ agentferry.plugin("server", (ctx) => {
       ["inbox", t("Inbox"), inbox?.length],
       ["library", t("Library"), library?.length],
     ];
+    if (data?.admin) defs.push(["admin", t("Administration"), admin?.accounts?.length]);
     for (const [id, name, n] of defs) {
       const b = el("button", "sv-tab" + (tab === id ? " on" : ""));
       b.type = "button";
@@ -470,7 +701,12 @@ agentferry.plugin("server", (ctx) => {
       b.setAttribute("aria-selected", String(tab === id));
       b.append(el("span", "", name));
       if (n) b.append(el("em", "", String(n)));
-      b.onclick = () => { tab = id; tabErr = ""; draw(); };
+      b.onclick = () => {
+        tab = id;
+        tabErr = "";
+        if (id === "admin" && !admin && !adminErr) loadAdmin();
+        draw();
+      };
       box.append(b);
     }
     return box;
@@ -635,6 +871,198 @@ agentferry.plugin("server", (ctx) => {
     return box;
   }
 
+  // ---------- administration ----------
+  // The server's accounts: only an administrator sees this tab, and the
+  // server checks again on every call, so hiding it is a courtesy.
+  async function loadAdmin() {
+    adminErr = "";
+    try {
+      admin = await api("server-link/admin/accounts");
+    } catch (e) {
+      adminErr = e?.message || String(e);
+      admin = null;
+    }
+    draw();
+  }
+
+  async function adminDo(path, body, okText) {
+    try {
+      const out = await api(path, body);
+      status(okText, "ok");
+      await loadAdmin();
+      return { ok: true, out };
+    } catch (e) {
+      status(t("That didn't work: {error}", { error: e?.message || String(e) }), "err");
+      return { ok: false };
+    }
+  }
+
+  function askCreateAccount() {
+    const ed = el("div", "list sv-sheet");
+    ed.append(el("b", "sv-sheet-title", t("Make an account")));
+    ed.append(el("p", "sv-sheet-sub", t("Its computers sign in with this name and password.")));
+    const username = el("input", "set-field");
+    username.type = "text";
+    username.placeholder = t("Account name");
+    const display = el("input", "set-field");
+    display.type = "text";
+    display.placeholder = t("Display name (optional)");
+    const pass = el("input", "set-field");
+    pass.type = "password";
+    pass.autocomplete = "new-password";
+    pass.placeholder = t("Password, at least 8 characters");
+    const adminBox = el("label", "sv-dev-pick");
+    const isAdmin = el("input", "sm-check");
+    isAdmin.type = "checkbox";
+    adminBox.append(isAdmin, el("span", "name", t("Administrator")));
+    ed.append(username, display, pass, adminBox);
+    const bar = el("div", "bar");
+    const cancel = el("button", "text", t("Cancel"));
+    cancel.type = "button";
+    cancel.onclick = () => closeModal();
+    const go = el("button", "text primary", t("Make it"));
+    go.type = "button";
+    go.onclick = async (e) => {
+      e.stopPropagation();
+      go.disabled = true;
+      go.classList.add("busy");
+      const out = await adminDo("server-link/admin/create", {
+        username: username.value.trim(), display_name: display.value.trim(),
+        password: pass.value, admin: isAdmin.checked,
+      }, t("Account {name} made", { name: username.value.trim() }));
+      if (out.ok) closeModal();
+      else { go.disabled = false; go.classList.remove("busy"); }
+    };
+    bar.append(el("span", "grow"), cancel, go);
+    ed.append(bar);
+    openModal(ed);
+    $("#modal").classList.add("lib");
+    username.focus({ preventScroll: true });
+  }
+
+  function askResetPassword(a) {
+    const ed = el("div", "list sv-sheet");
+    ed.append(el("b", "sv-sheet-title", t("New password for {name}", { name: a.username })));
+    ed.append(el("p", "sv-sheet-sub", t("Its computers keep their sign-ins.")));
+    const pass = el("input", "set-field");
+    pass.type = "password";
+    pass.autocomplete = "new-password";
+    pass.placeholder = t("Password, at least 8 characters");
+    ed.append(pass);
+    const bar = el("div", "bar");
+    const cancel = el("button", "text", t("Cancel"));
+    cancel.type = "button";
+    cancel.onclick = () => closeModal();
+    const go = el("button", "text primary", t("Set it"));
+    go.type = "button";
+    go.onclick = async (e) => {
+      e.stopPropagation();
+      go.disabled = true;
+      const out = await adminDo("server-link/admin/password", { id: a.id, password: pass.value }, t("Password set"));
+      if (out.ok) closeModal();
+      else go.disabled = false;
+    };
+    bar.append(el("span", "grow"), cancel, go);
+    ed.append(bar);
+    openModal(ed);
+    $("#modal").classList.add("lib");
+    pass.focus({ preventScroll: true });
+  }
+
+  function showAudit(a) {
+    api("server-link/admin/audit?id=" + encodeURIComponent(a.id)).then((out) => {
+      const ed = el("div", "list sv-sheet sv-audit");
+      ed.append(el("b", "sv-sheet-title", t("What was done about {name}", { name: a.username })));
+      const list = out.events || [];
+      if (!list.length) ed.append(el("div", "empty-state", t("Nothing has been done about this account.")));
+      for (const ev of list) {
+        ed.append(el("div", "sv-audit-row", [
+          ev.created_at ? new Date(ev.created_at).toLocaleString() : "",
+          ev.action, ev.actor, ev.target, ev.detail,
+        ].filter(Boolean).join(" · ")));
+      }
+      const bar = el("div", "bar");
+      const close = el("button", "text", t("Close"));
+      close.type = "button";
+      close.onclick = () => closeModal();
+      bar.append(el("span", "grow"), close);
+      ed.append(bar);
+      openModal(ed);
+      $("#modal").classList.add("lib");
+      close.focus({ preventScroll: true });
+    }).catch((e) => status(t("Couldn't read the audit log: {error}", { error: e?.message || String(e) }), "err"));
+  }
+
+  function showAdminProjects(a) {
+    api("server-link/admin/projects?id=" + encodeURIComponent(a.id)).then((out) => {
+      const ed = el("div", "list sv-sheet");
+      ed.append(el("b", "sv-sheet-title", t("{name}'s projects", { name: a.username })));
+      const list = out.projects || [];
+      if (!list.length) ed.append(el("div", "empty-state", t("No projects.")));
+      for (const p of list) {
+        ed.append(el("div", "sv-audit-row", [p.name || baseName(p.key) || p.key, t(p.sessions === 1 ? "{n} conversation" : "{n} conversations", { n: p.sessions || 0 }), p.device].filter(Boolean).join(" · ")));
+      }
+      const bar = el("div", "bar");
+      const close = el("button", "text", t("Close"));
+      close.type = "button";
+      close.onclick = () => closeModal();
+      bar.append(el("span", "grow"), close);
+      ed.append(bar);
+      openModal(ed);
+      $("#modal").classList.add("lib");
+      close.focus({ preventScroll: true });
+    }).catch((e) => status(t("Couldn't read them: {error}", { error: e?.message || String(e) }), "err"));
+  }
+
+  function adminRows() {
+    if (adminErr) return empty(t("The accounts couldn't be read."), adminErr);
+    if (!admin) return skeleton();
+    const me = data?.account?.username;
+    const box = el("div", "list sv-admin");
+    const top = el("div", "sv-admin-top");
+    const add = el("button", "text primary", t("Make an account"));
+    add.type = "button";
+    add.onclick = () => askCreateAccount();
+    top.append(el("span", "sv-admin-note", t("Every account of this server.")), el("span", "grow"), add);
+    box.append(top);
+    for (const a of admin.accounts || []) {
+      const row = el("div", "row sv-acct" + (a.disabled ? " off" : ""));
+      const who = el("div", "who");
+      const flags = [a.admin ? t("Administrator") : "", a.disabled ? t("Disabled") : "", a.username === me ? t("You") : ""].filter(Boolean);
+      who.append(
+        el("div", "name", a.display_name || a.username),
+        el("div", "sub", [a.username, ...flags].join(" · ")),
+      );
+      row.append(who);
+      const audit = el("button", "text sv-sess-act", t("Log"));
+      audit.type = "button";
+      audit.onclick = (e) => { e.stopPropagation(); showAudit(a); };
+      const projectsBtn = el("button", "text sv-sess-act", t("Projects"));
+      projectsBtn.type = "button";
+      projectsBtn.onclick = (e) => { e.stopPropagation(); showAdminProjects(a); };
+      const pass = el("button", "text sv-sess-act", t("Password"));
+      pass.type = "button";
+      pass.onclick = (e) => { e.stopPropagation(); askResetPassword(a); };
+      const dis = el("button", "text sv-sess-act", a.disabled ? t("Enable") : t("Disable"));
+      dis.type = "button";
+      dis.onclick = (e) => {
+        e.stopPropagation();
+        adminDo("server-link/admin/disabled", { id: a.id, disabled: !a.disabled },
+          a.disabled ? t("Enabled {name}", { name: a.username }) : t("Disabled {name}", { name: a.username }));
+      };
+      const adm = el("button", "text sv-sess-act", a.admin ? t("Remove admin") : t("Make admin"));
+      adm.type = "button";
+      adm.onclick = (e) => {
+        e.stopPropagation();
+        adminDo("server-link/admin/admin", { id: a.id, admin: !a.admin },
+          a.admin ? t("{name} is no longer an administrator", { name: a.username }) : t("{name} is an administrator", { name: a.username }));
+      };
+      row.append(audit, projectsBtn, pass, dis, adm);
+      box.append(row);
+    }
+    return box;
+  }
+
   function body() {
     if (!data?.connected) return setupCard();
     const wrap = el("div", "sm-body sv-body");
@@ -644,6 +1072,7 @@ agentferry.plugin("server", (ctx) => {
     if (tabErr && tab === "projects") wrap.append(empty(t("The projects couldn't be read."), tabErr));
     else if (tab === "projects") wrap.append(projectRows());
     else if (tab === "inbox") wrap.append(inboxRows());
+    else if (tab === "admin") wrap.append(adminRows());
     else wrap.append(libraryRows());
     return wrap;
   }
