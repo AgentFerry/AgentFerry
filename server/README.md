@@ -173,10 +173,11 @@ Everything below needs `Authorization: Bearer <device token>`.
 
 | route                                | does                                                  |
 | ------------------------------------ | ----------------------------------------------------- |
-| `POST /v2/sync/push`                 | upsert this device's projects and sessions (metadata + the conversation as the client read it) |
+| `POST /v2/sync/push`                 | upsert this device's projects and sessions (metadata + the conversation as the client read it); `removed: [{kind, key}]` deletes and leaves a tombstone |
 | `GET /v2/sync/projects`              | the account's projects, across devices                |
 | `GET /v2/sync/sessions`              | sessions, by `device`, `agent`, `project`, `limit`    |
 | `GET /v2/sync/sessions/{agent}/{key}` | one session with its payload                         |
+| `GET /v2/sync/tombstones`            | what was removed from the account's devices (`since`, RFC 3339) |
 | `POST /v2/sync/share`                | the user's action: share projects, sessions or library items from one device to others (`target_devices`, none = all) |
 | `GET /v2/sync/inbox`                 | deliveries this device has not taken (`include_acked=1` for all) |
 | `POST /v2/sync/inbox/{id}/ack`       | mark one taken                                        |
@@ -200,9 +201,27 @@ Administrators only (`admin` on the account):
 
 `GET /healthz` answers without a token.
 
+### Incremental pushes
+
+A push sends only conversations whose hash changed since this device last
+pushed them. A conversation that only grew can be sent as a **continuation**:
+`base_hash` names the version the server is expected to hold and
+`parts_from` says how many of its parts the payload's parts follow. The server
+appends them; if it holds a different version it answers the session's
+`agent:key` in `stale`, and the client sends it whole on the next attempt.
+Clients that negotiated the `delta` feature are the only ones expected to send
+`base_hash`/`parts_from`.
+
+A body may be sent with `Content-Encoding: zstd` when the client negotiated the
+`zstd` feature. The decompressed size is held to the same limit as a plain
+one. Deletions go in the same push as `removed` (`kind` `project` or `session`,
+a session key as `agent:key`); the server drops its copy and records a
+tombstone, which `GET /v2/sync/tombstones` hands to the account's other
+computers.
+
 ## What is not here yet
 
-Knowledge extraction (conversations → documents) and vector search are the
-next module; the `knowledge_chunks` table and pgvector are already in the
-schema. The open-source library sync (repositories → local library) is next
-too; the Library API and the client's Server page are in place.
+The open-source library sync (repositories → local library) is next; the
+Library API and the client's Server page are in place. External identity
+(OIDC/Casdoor) is not wired: accounts are the server's own, with Argon2id
+passwords and one token per device.

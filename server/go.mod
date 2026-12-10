@@ -4,6 +4,7 @@ go 1.26.8
 
 require (
 	github.com/jackc/pgx/v5 v5.9.2
+	github.com/klauspost/compress v1.18.3
 	golang.org/x/crypto v0.53.0
 )
 

@@ -178,6 +178,40 @@ func TestLiveServer(t *testing.T) {
 	if len(payload.Parts) == 0 {
 		t.Fatalf("the archived conversation has no parts: %s", whole.Payload)
 	}
+	partsBefore := len(payload.Parts)
+
+	// the conversation grows by a turn: the push sends it as a continuation,
+	// and the server's copy gains the part while keeping the rest
+	fixture, err := os.OpenFile(filepath.Join(project, id+".jsonl"), os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, werr := fixture.WriteString(`{"parentUuid":"u2","type":"user","message":{"role":"user","content":"one more from the live test"},"uuid":"u3","timestamp":"2026-12-11T09:00:20.000Z","cwd":"/work/app","sessionId":"` + id + `"}
+`)
+	fixture.Close()
+	if werr != nil {
+		t.Fatal(werr)
+	}
+	sessions.Reset()
+	if res, err := Push(ctx, c, &conf, false); err != nil || res.Sessions < 1 {
+		t.Fatalf("the continuation push = %+v, %v", res, err)
+	}
+	if conf.Parts["claude:"+id].Count != partsBefore+1 {
+		t.Fatalf("the continuation's mark = %+v, want %d parts", conf.Parts["claude:"+id], partsBefore+1)
+	}
+	grown, err := c.Session(ctx, first.Device.ID, "claude", id)
+	if err != nil {
+		t.Fatalf("grown session: %v", err)
+	}
+	var grownDoc struct {
+		Parts []json.RawMessage `json:"parts"`
+	}
+	if err := json.Unmarshal(grown.Payload, &grownDoc); err != nil {
+		t.Fatalf("the grown payload doesn't parse: %v", err)
+	}
+	if len(grownDoc.Parts) != partsBefore+1 {
+		t.Fatalf("the server holds %d parts after the continuation, want %d: %s", len(grownDoc.Parts), partsBefore+1, grown.Payload)
+	}
 
 	// a second computer of the same account
 	second, err := SignIn(ctx, url, user, password, "live-box-b-"+suffix, false)

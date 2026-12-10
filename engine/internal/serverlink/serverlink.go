@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -29,6 +30,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/klauspost/compress/zstd"
 
 	arch "github.com/agentferry/agentferry/engine/internal/archive"
 	"github.com/agentferry/agentferry/engine/internal/edit"
@@ -107,9 +110,13 @@ type Session struct {
 	Redacted bool            `json:"redacted,omitempty"`
 	Source   string          `json:"source,omitempty"`
 	Payload  json.RawMessage `json:"payload,omitempty"`
-	Device   string          `json:"device,omitempty"`
-	Bytes    int64           `json:"bytes,omitempty"`
-	Pushed   time.Time       `json:"pushed,omitempty"`
+	// BaseHash and PartsFrom make the payload a continuation of the version
+	// the server holds (by its hash): its parts follow the first PartsFrom.
+	BaseHash  string    `json:"base_hash,omitempty"`
+	PartsFrom int       `json:"parts_from,omitempty"`
+	Device    string    `json:"device,omitempty"`
+	Bytes     int64     `json:"bytes,omitempty"`
+	Pushed    time.Time `json:"pushed,omitempty"`
 }
 
 // Project is one folder the sessions ran in, as a computer pushed it.
@@ -183,6 +190,17 @@ type Conf struct {
 	// Pushed is "agent:key" → the hash the server last took: a push sends
 	// only what changed (or all, when asked).
 	Pushed map[string]string `json:"pushed,omitempty"`
+	// Parts is "agent:key" → how much of it the server last took: a
+	// conversation that only grew sends its new parts alone (a continuation
+	// of the version Pushed names).
+	Parts map[string]PartMark `json:"parts,omitempty"`
+}
+
+// PartMark is the end of the version of a conversation the server holds: how
+// many parts it has, and the digest of those parts.
+type PartMark struct {
+	Count int    `json:"count"`
+	Hash  string `json:"hash"`
 }
 
 // ConfPath is where server-link.json lives.
@@ -307,7 +325,7 @@ const Protocol = 2
 
 // Features is what this client knows how to use; the server answers with
 // the intersection of these and its own.
-var Features = []string{"accounts", "devices", "sync", "share", "inbox", "library", "knowledge", "extract", "tombstones", "admin", "audit"}
+var Features = []string{"accounts", "devices", "sync", "share", "inbox", "library", "knowledge", "extract", "tombstones", "delta", "zstd", "admin", "audit"}
 
 // Has says whether the last answer said both sides know feature f. A server
 // that named none is assumed to know what this client does, as every server
@@ -322,6 +340,35 @@ func (c *Client) Has(f string) bool {
 		}
 	}
 	return false
+}
+
+// Knows says whether the last answer named feature f. Unlike Has, a server
+// that named none is not assumed to know it: this is for what an older
+// server would misread rather than ignore, like a compressed request body.
+func (c *Client) Knows(f string) bool {
+	if !c.FeatureKnown {
+		return false
+	}
+	for _, x := range c.Features {
+		if x == f {
+			return true
+		}
+	}
+	return false
+}
+
+// learn asks the server what it offers when no answer has said yet, so
+// whether to compress a request or send a conversation as a continuation is
+// decided by what the server itself named. A server that can't be reached
+// leaves both off; the call that follows says why.
+func (c *Client) learn(ctx context.Context) {
+	if c.FeatureKnown {
+		return
+	}
+	lctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	var info Info
+	_ = c.do(lctx, http.MethodGet, "/v2/info", nil, &info)
 }
 
 // Answer is a call's failure, with the server's own words when it gave any.
@@ -345,12 +392,21 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 	ctx, cancel := context.WithTimeout(ctx, Wait)
 	defer cancel()
 	var body []byte
+	compressed := false
 	if in != nil {
 		b, err := json.Marshal(in)
 		if err != nil {
 			return err
 		}
 		body = b
+		// a conversation's payload compresses severalfold; only a server
+		// that named zstd is sent one, since an older one would take the
+		// compressed bytes for its JSON
+		if len(body) > 1024 && c.Knows("zstd") {
+			if enc := zstdEnc.EncodeAll(body, nil); len(enc) < len(body) {
+				body, compressed = enc, true
+			}
+		}
 	}
 	// the same id goes out with every try: a server that saw a request but
 	// lost the answer is not handed a second, different one
@@ -391,6 +447,9 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 		req.Header.Set("X-AgentFerry-Request-Id", reqID)
 		if body != nil {
 			req.Header.Set("Content-Type", "application/json")
+			if compressed {
+				req.Header.Set("Content-Encoding", "zstd")
+			}
 		}
 		if c.Token != "" {
 			req.Header.Set("Authorization", "Bearer "+c.Token)
@@ -1173,33 +1232,87 @@ func PushSelected(ctx context.Context, c *Client, conf *Conf, all bool, sel *Sel
 	var (
 		out     PushResult
 		folders = map[string]*course{}
-		batch   []Session
-		hashes  []string // batch's "agent:key" → hash, in step with batch
+		items   []sentItem
 	)
 	if conf.Pushed == nil {
 		conf.Pushed = map[string]string{}
 	}
+	if conf.Parts == nil {
+		conf.Parts = map[string]PartMark{}
+	}
+	// whether a conversation may be sent as a continuation, and whether the
+	// body may be compressed, are the server's to say
+	c.learn(ctx)
 	flush := func() error {
-		if len(batch) == 0 {
+		if len(items) == 0 {
 			return nil
 		}
 		projects := make([]Project, 0, len(folders))
 		for _, p := range folders {
 			projects = append(projects, Project{Key: p.key, Name: p.name, Path: p.key, Sessions: p.sessions, Agents: p.agents, Last: p.last})
 		}
-		var res struct {
-			Projects int `json:"projects"`
-			Sessions int `json:"sessions"`
+		send := func(list []sentItem) (int, []string, error) {
+			sessions := make([]Session, len(list))
+			for i := range list {
+				sessions[i] = list[i].s
+			}
+			var res struct {
+				Projects int      `json:"projects"`
+				Sessions int      `json:"sessions"`
+				Stale    []string `json:"stale"`
+			}
+			if err := c.do(ctx, http.MethodPost, "/v2/sync/push", map[string]any{"projects": projects, "sessions": sessions}, &res); err != nil {
+				return 0, nil, err
+			}
+			return res.Projects, res.Stale, nil
 		}
-		if err := c.do(ctx, http.MethodPost, "/v2/sync/push", map[string]any{"projects": projects, "sessions": batch}, &res); err != nil {
+		nProjects, stale, err := send(items)
+		if err != nil {
 			return err
 		}
-		out.Projects += res.Projects
-		for i, s := range batch {
-			out.Bytes += int64(len(s.Payload))
-			conf.Pushed[hashes[i]] = s.Hash
+		out.Projects += nProjects
+		// a continuation the server can't place is sent again whole
+		refused := map[string]bool{}
+		for _, k := range stale {
+			refused[k] = true
 		}
-		batch, hashes = batch[:0], hashes[:0]
+		var retry []sentItem
+		for _, it := range items {
+			if refused[it.f.key] {
+				delete(conf.Pushed, it.f.key)
+				delete(conf.Parts, it.f.key)
+				it.s.Payload, it.s.BaseHash, it.s.PartsFrom = it.f.payload, "", 0
+				retry = append(retry, it)
+			}
+		}
+		keep := func(list []sentItem) {
+			for _, it := range list {
+				conf.Pushed[it.f.key] = it.f.hash
+				conf.Parts[it.f.key] = it.mark
+				out.Bytes += int64(len(it.s.Payload))
+			}
+		}
+		for _, it := range items {
+			if !refused[it.f.key] {
+				keep([]sentItem{it})
+			}
+		}
+		if len(retry) > 0 {
+			_, still, err := send(retry)
+			if err != nil {
+				return err
+			}
+			again := map[string]bool{}
+			for _, k := range still {
+				again[k] = true
+			}
+			for _, it := range retry {
+				if !again[it.f.key] {
+					keep([]sentItem{it})
+				}
+			}
+		}
+		items = items[:0]
 		return nil
 	}
 	skipped, err := eachSession(conf, all, sel, func(f found) error {
@@ -1219,14 +1332,30 @@ func PushSelected(ctx context.Context, c *Client, conf *Conf, all bool, sel *Sel
 			out.Unchanged++
 			return nil
 		}
-		batch = append(batch, Session{
-			Agent: f.s.Agent, Key: f.s.ID, Project: f.cwd, Title: f.a.Title, Cwd: f.cwd,
-			Start: f.s.Start, Last: f.s.Last, Turns: f.turns, Hash: f.hash, Redacted: true,
-			Source: hostName(), Payload: f.payload,
+		payload, base, from := f.payload, "", 0
+		if !all && c.Knows("delta") {
+			if baseHash := conf.Pushed[f.key]; baseHash != "" {
+				if m, ok := conf.Parts[f.key]; ok && m.Count > 0 && m.Count < len(f.a.Parts) &&
+					partsDigest(f.a.Parts, m.Count) == m.Hash {
+					tail := f.a
+					tail.Parts = f.a.Parts[m.Count:]
+					if b, err := json.Marshal(tail); err == nil {
+						payload, base, from = b, baseHash, m.Count
+					}
+				}
+			}
+		}
+		items = append(items, sentItem{
+			f:    f,
+			mark: PartMark{Count: len(f.a.Parts), Hash: partsDigest(f.a.Parts, len(f.a.Parts))},
+			s: Session{
+				Agent: f.s.Agent, Key: f.s.ID, Project: f.cwd, Title: f.a.Title, Cwd: f.cwd,
+				Start: f.s.Start, Last: f.s.Last, Turns: f.turns, Hash: f.hash, Redacted: true,
+				Source: hostName(), Payload: payload, BaseHash: base, PartsFrom: from,
+			},
 		})
-		hashes = append(hashes, f.key)
 		out.Sessions++
-		if len(batch) >= 500 {
+		if len(items) >= 500 {
 			return flush()
 		}
 		return nil
@@ -1241,10 +1370,37 @@ func PushSelected(ctx context.Context, c *Client, conf *Conf, all bool, sel *Sel
 	return out, nil
 }
 
+// sentItem is one conversation in a push's batch: what was read, how much of
+// it the server holds once taken, and the wire session itself.
+type sentItem struct {
+	f    found
+	mark PartMark
+	s    Session
+}
+
 // hostName is this computer's name, as pushed conversations record it.
 func hostName() string {
 	h, _ := os.Hostname()
 	return h
+}
+
+// zstdEnc compresses a request body. EncodeAll is safe for concurrent use.
+var zstdEnc, _ = zstd.NewWriter(nil)
+
+// partsDigest is the digest of a conversation's first upto parts, in order:
+// a later push compares it to the mark of what the server took, and knows
+// whether the version there still starts with the same parts.
+func partsDigest(parts []sessions.Part, upto int) string {
+	h := sha256.New()
+	for i := 0; i < upto && i < len(parts); i++ {
+		b, err := json.Marshal(parts[i])
+		if err != nil {
+			return ""
+		}
+		fmt.Fprintf(h, "%d\n", len(b))
+		h.Write(b)
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // noNUL drops NUL characters a transcript can carry: the server's jsonb
