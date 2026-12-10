@@ -256,6 +256,48 @@ agentferry.plugin("server", (ctx) => {
     }
   }
 
+  // askCarry writes a conversation the server holds into an agent installed
+  // here, as a new session of its own store, so it opens where the agent
+  // lists its sessions.
+  async function askCarry(s, deviceID) {
+    let agents = [];
+    try {
+      agents = (await api("server-link/carry/targets")).agents || [];
+    } catch (e) {
+      status(t("Couldn't see which agents are installed: {error}", { error: e?.message || String(e) }), "err");
+      return;
+    }
+    const ed = el("div", "list sv-sheet");
+    ed.append(el("b", "sv-sheet-title", t("Carry “{name}” into an agent", { name: s.title || s.key })));
+    ed.append(el("p", "sv-sheet-sub", t("It is written into that agent's own store here as a new session, in the conversation's folder.")));
+    if (!agents.length) {
+      ed.append(el("div", "empty-state", t("No agent here can take it yet.")));
+    }
+    for (const a of agents) {
+      const b = el("button", "text", a);
+      b.type = "button";
+      b.onclick = async () => {
+        b.disabled = true;
+        try {
+          const out = await api("server-link/save", { device: deviceID, agent: s.agent, key: s.key, to: a });
+          status(t("Carried into {agent}: {path}", { agent: a, path: out.path }), "ok");
+          closeModal();
+        } catch (e) {
+          status(t("Couldn't carry it: {error}", { error: e?.message || String(e) }), "err");
+          b.disabled = false;
+        }
+      };
+      ed.append(b);
+    }
+    const close = el("button", "text", t("Close"));
+    close.type = "button";
+    close.onclick = () => closeModal();
+    const bar = el("div", "bar");
+    bar.append(el("span", "grow"), close);
+    ed.append(bar);
+    openModal(ed);
+  }
+
   async function saveDelivery(d) {
     try {
       // what this computer already has is shown before anything is written
@@ -515,6 +557,10 @@ agentferry.plugin("server", (ctx) => {
     }
     ed.append(body);
     const bar = el("div", "bar");
+    const carry = el("button", "text", t("Carry into an agent"));
+    carry.type = "button";
+    carry.title = t("Write this conversation into an agent's own store on this computer");
+    carry.onclick = () => askCarry(s, deviceID);
     const save = el("button", "text", t("Save"));
     save.type = "button";
     save.onclick = () => saveSession(deviceID, s.agent, s.key);
@@ -528,7 +574,7 @@ agentferry.plugin("server", (ctx) => {
     const close = el("button", "text", t("Close"));
     close.type = "button";
     close.onclick = () => closeModal();
-    bar.append(el("span", "grow"), save, share, kb, close);
+    bar.append(el("span", "grow"), carry, save, share, kb, close);
     ed.append(bar);
     openModal(ed);
     $("#modal").classList.add("lib");
