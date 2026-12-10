@@ -22,6 +22,10 @@ agentferry.plugin("server", (ctx) => {
   let infoErr = "";
   let admin = null; // the administrator's accounts, once asked for
   let adminErr = "";
+  let knowledge = null; // the last knowledge search's answer
+  let knowledgeQ = ""; // the text being searched for
+  let knowledgeErr = "";
+  let knowledgeBusy = false;
   // what the setup card holds while it is drawn again
   const form = { url: "", username: "", password: "", device: "", register: false };
 
@@ -339,6 +343,140 @@ agentferry.plugin("server", (ctx) => {
     }
   }
 
+  // ---------- knowledge ----------
+  // The server's knowledge base: chunks of the conversations and documents it
+  // was given, searched by words, or by vector when the server has an
+  // embeddings provider.
+  async function searchKnowledge() {
+    const q = knowledgeQ.trim();
+    if (!q) {
+      knowledge = null;
+      knowledgeErr = "";
+      draw();
+      return;
+    }
+    knowledgeBusy = true;
+    knowledgeErr = "";
+    draw();
+    try {
+      knowledge = await api("server-link/knowledge/search?q=" + encodeURIComponent(q) + "&limit=20");
+    } catch (e) {
+      knowledgeErr = e?.message || String(e);
+      knowledge = null;
+    }
+    knowledgeBusy = false;
+    draw();
+  }
+
+  async function addKnowledge(s, deviceID) {
+    const name = s.title || s.key;
+    try {
+      const out = await api("server-link/knowledge/session", {
+        device: deviceID, agent: s.agent, key: s.key, name: s.title || "",
+      });
+      status(t("Added {n} knowledge chunk from “{name}”", { n: out.added, name }), "ok");
+    } catch (e) {
+      status(t("Couldn't add it to the knowledge base: {error}", { error: e?.message || String(e) }), "err");
+    }
+  }
+
+  // askKnowledge offers the two ways a conversation becomes knowledge: kept
+  // as it is, or written up by the server's own model, which the user then
+  // edits and saves to the library.
+  function askKnowledge(s, deviceID) {
+    const ed = el("div", "list sv-sheet");
+    ed.append(el("b", "sv-sheet-title", t("Knowledge from this conversation")));
+    ed.append(el("p", "sv-sheet-sub", t("Keep it as it is, or have the server's model write one document from it. Nothing is stored until you save.")));
+    const instr = el("input", "set-field");
+    instr.type = "text";
+    instr.placeholder = t("Instructions for the model (optional)");
+    ed.append(instr);
+    const bar = el("div", "bar");
+    const cancel = el("button", "text", t("Cancel"));
+    cancel.type = "button";
+    cancel.onclick = () => closeModal();
+    const add = el("button", "text", t("Add as it is"));
+    add.type = "button";
+    add.onclick = () => { addKnowledge(s, deviceID); closeModal(); };
+    const write = el("button", "text primary", t("Write a document"));
+    write.type = "button";
+    write.onclick = () => {
+      write.disabled = true;
+      write.classList.add("busy");
+      generateKnowledge(s, deviceID, instr.value.trim());
+    };
+    bar.append(el("span", "grow"), cancel, add, write);
+    ed.append(bar);
+    openModal(ed);
+    $("#modal").classList.add("lib");
+    instr.focus({ preventScroll: true });
+  }
+
+  async function generateKnowledge(s, deviceID, instructions) {
+    status(t("The server's model is writing a document…"));
+    try {
+      const out = await api("server-link/knowledge/extract", {
+        device: deviceID, agent: s.agent, key: s.key, kind: "knowledge",
+        name: s.title || "", instructions,
+      });
+      showDraft(out);
+    } catch (e) {
+      status(t("The document couldn't be written: {error}", { error: e?.message || String(e) }), "err");
+    }
+  }
+
+  function showDraft(out) {
+    const ed = el("div", "list sv-sheet sv-draft-sheet");
+    ed.append(el("b", "sv-sheet-title", t("Review the document")));
+    const name = el("input", "set-field");
+    name.type = "text";
+    name.value = out.name || "";
+    name.placeholder = t("Name");
+    const desc = el("input", "set-field");
+    desc.type = "text";
+    desc.value = out.description || "";
+    desc.placeholder = t("Description");
+    const text = el("textarea", "set-field sv-draft");
+    text.value = out.text || "";
+    ed.append(name, desc, text);
+    const bar = el("div", "bar");
+    const cancel = el("button", "text", t("Cancel"));
+    cancel.type = "button";
+    cancel.onclick = () => closeModal();
+    const save = el("button", "text primary", t("Save to library"));
+    save.type = "button";
+    save.onclick = async () => {
+      save.disabled = true;
+      save.classList.add("busy");
+      const docName = name.value.trim() || t("Knowledge");
+      const source = out.sources?.[0] ? `${out.sources[0].agent}:${out.sources[0].key}` : "";
+      try {
+        await api("server-link/library/put", {
+          item: {
+            kind: "knowledge", name: docName, description: desc.value.trim(),
+            source: source ? t("Model, from {source}", { source }) : t("Model"),
+            payload: { text: text.value, sources: out.sources || [] },
+          },
+        });
+        await api("server-link/knowledge/ingest", {
+          docs: [{ kind: "knowledge", name: docName, text: text.value }],
+        });
+        status(t("Saved “{name}” to the library and the knowledge base", { name: docName }), "ok");
+        closeModal();
+        if (tab === "library") refresh();
+      } catch (e) {
+        status(t("Couldn't save the document: {error}", { error: e?.message || String(e) }), "err");
+        save.disabled = false;
+        save.classList.remove("busy");
+      }
+    };
+    bar.append(el("span", "grow"), cancel, save);
+    ed.append(bar);
+    openModal(ed);
+    $("#modal").classList.add("lib");
+    text.focus({ preventScroll: true });
+  }
+
   async function reveal() {
     try { await api("server-link/reveal", {}); } catch (e) { status(t("Couldn't open the folder: {error}", { error: e?.message || String(e) }), "err"); }
   }
@@ -383,10 +521,14 @@ agentferry.plugin("server", (ctx) => {
     const share = el("button", "text", t("Share"));
     share.type = "button";
     share.onclick = () => askShare("session", [{ device: deviceID, key: s.agent + ":" + s.key }], s.title || s.key, deviceID);
+    const kb = el("button", "text", t("Knowledge"));
+    kb.type = "button";
+    kb.title = t("Keep this conversation in the server's knowledge base");
+    kb.onclick = () => askKnowledge(s, deviceID);
     const close = el("button", "text", t("Close"));
     close.type = "button";
     close.onclick = () => closeModal();
-    bar.append(el("span", "grow"), save, share, close);
+    bar.append(el("span", "grow"), save, share, kb, close);
     ed.append(bar);
     openModal(ed);
     $("#modal").classList.add("lib");
@@ -788,7 +930,11 @@ agentferry.plugin("server", (ctx) => {
     const share = el("button", "text sv-sess-act", t("Share"));
     share.type = "button";
     share.onclick = (e) => { e.stopPropagation(); askShare("session", [{ device: deviceID, key: s.agent + ":" + s.key }], s.title || s.key, deviceID); };
-    row.append(go, save, share);
+    const kb = el("button", "text sv-sess-act", t("Knowledge"));
+    kb.type = "button";
+    kb.title = t("Keep this conversation in the server's knowledge base");
+    kb.onclick = (e) => { e.stopPropagation(); askKnowledge(s, deviceID); };
+    row.append(go, save, share, kb);
     return row;
   }
 
@@ -847,10 +993,58 @@ agentferry.plugin("server", (ctx) => {
   }
 
   function libraryRows() {
-    if (tabErr) return empty(t("The library couldn't be read."), tabErr);
-    const list = library || [];
-    if (!list.length) return empty(t("The server's library is empty."), t("Skills, MCP servers and prompts kept on the server appear here for every computer."));
     const box = el("div", "list sv-library");
+    // the knowledge base's search sits above the items: it searches the
+    // server's chunks, not the library's names
+    const search = el("div", "sv-ksearch");
+    const input = el("input", "set-field");
+    input.type = "search";
+    input.placeholder = t("Search the knowledge base");
+    input.value = knowledgeQ;
+    input.oninput = () => { knowledgeQ = input.value; };
+    input.onkeydown = (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        searchKnowledge();
+      }
+    };
+    const go = el("button", "text primary", t("Search"));
+    go.type = "button";
+    go.onclick = () => { knowledgeQ = input.value; searchKnowledge(); };
+    search.append(input, go);
+    box.append(search);
+    if (knowledgeBusy) {
+      box.append(el("div", "empty-state", t("Searching…")));
+    } else if (knowledgeErr) {
+      box.append(el("div", "empty-state", t("The knowledge base couldn't be searched: {error}", { error: knowledgeErr })));
+    } else if (knowledge) {
+      const hits = knowledge.results || [];
+      if (!hits.length) {
+        box.append(el("div", "empty-state", t("Nothing in the knowledge base matches “{q}”.", { q: knowledge.query })));
+      } else {
+        const what = el("div", "sv-ksub", t(knowledge.vector ? "{n} matches, compared as vectors" : "{n} matches, compared by words", { n: hits.length }));
+        box.append(what);
+        for (const h of hits) {
+          const card = el("div", "sv-khit");
+          const who = el("div", "who");
+          who.append(
+            el("div", "name", h.name || h.source_key || t("Knowledge")),
+            el("div", "sub", [h.source_agent, h.source_key, h.score ? Math.round(h.score * 100) + "%" : ""].filter(Boolean).join(" · ")),
+          );
+          card.append(who, el("div", "sv-ktext", h.text || ""));
+          box.append(card);
+        }
+      }
+    }
+    if (tabErr) {
+      box.append(empty(t("The library couldn't be read."), tabErr));
+      return box;
+    }
+    const list = library || [];
+    if (!list.length) {
+      box.append(empty(t("The server's library is empty."), t("Skills, MCP servers and prompts kept on the server appear here for every computer.")));
+      return box;
+    }
     for (const item of list) {
       const row = el("div", "row sv-lib");
       const who = el("div", "who");

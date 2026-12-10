@@ -307,7 +307,7 @@ const Protocol = 2
 
 // Features is what this client knows how to use; the server answers with
 // the intersection of these and its own.
-var Features = []string{"accounts", "devices", "sync", "share", "inbox", "library", "admin", "audit"}
+var Features = []string{"accounts", "devices", "sync", "share", "inbox", "library", "knowledge", "extract", "admin", "audit"}
 
 // Has says whether the last answer said both sides know feature f. A server
 // that named none is assumed to know what this client does, as every server
@@ -836,6 +836,102 @@ func (c *Client) PutLibrary(ctx context.Context, item LibraryItem) (LibraryItem,
 // DeleteLibrary removes one resource.
 func (c *Client) DeleteLibrary(ctx context.Context, id string) error {
 	return c.do(ctx, http.MethodDelete, "/v2/library/items/"+url.PathEscape(id), nil, nil)
+}
+
+// KnowledgeDoc is one conversation or document handed to the server's
+// knowledge base. Meta is kept with every chunk the document makes.
+type KnowledgeDoc struct {
+	Kind        string          `json:"kind,omitempty"`
+	Name        string          `json:"name,omitempty"`
+	SourceAgent string          `json:"source_agent,omitempty"`
+	SourceKey   string          `json:"source_key,omitempty"`
+	Text        string          `json:"text"`
+	Meta        json.RawMessage `json:"meta,omitempty"`
+}
+
+// KnowledgeIngestResult is what the server did with a batch.
+type KnowledgeIngestResult struct {
+	Docs           int    `json:"docs"`
+	Chunks         int    `json:"chunks"`
+	Added          int    `json:"added"`
+	Skipped        int    `json:"skipped"`
+	Embedded       int    `json:"embedded"`
+	EmbeddingError string `json:"embedding_error,omitempty"`
+}
+
+// KnowledgeHit is one chunk a search found.
+type KnowledgeHit struct {
+	ID          string    `json:"id"`
+	Kind        string    `json:"kind,omitempty"`
+	Name        string    `json:"name,omitempty"`
+	SourceAgent string    `json:"source_agent,omitempty"`
+	SourceKey   string    `json:"source_key,omitempty"`
+	Text        string    `json:"text"`
+	Meta        string    `json:"meta,omitempty"`
+	Score       float64   `json:"score"`
+	CreatedAt   time.Time `json:"created_at,omitempty"`
+}
+
+// KnowledgeSearch is the answer to one query; Vector says whether the server
+// compared embeddings or words.
+type KnowledgeSearch struct {
+	Query   string         `json:"query"`
+	Vector  bool           `json:"vector"`
+	Results []KnowledgeHit `json:"results"`
+}
+
+// IngestKnowledge adds conversations or documents to the server's knowledge
+// base, chunked there. Sending the same text again is a skip.
+func (c *Client) IngestKnowledge(ctx context.Context, docs []KnowledgeDoc) (KnowledgeIngestResult, error) {
+	var out KnowledgeIngestResult
+	err := c.do(ctx, http.MethodPost, "/v2/knowledge/ingest", map[string]any{"docs": docs}, &out)
+	return out, err
+}
+
+// SearchKnowledge finds chunks in the server's knowledge base.
+func (c *Client) SearchKnowledge(ctx context.Context, q string, limit int) (KnowledgeSearch, error) {
+	var out KnowledgeSearch
+	path := "/v2/knowledge/search?q=" + url.QueryEscape(q)
+	if limit > 0 {
+		path += "&limit=" + strconv.Itoa(limit)
+	}
+	err := c.do(ctx, http.MethodGet, path, nil, &out)
+	return out, err
+}
+
+// KnowledgeSource is one conversation handed to extraction.
+type KnowledgeSource struct {
+	Agent string `json:"agent,omitempty"`
+	Key   string `json:"key,omitempty"`
+	Title string `json:"title,omitempty"`
+	Text  string `json:"text"`
+}
+
+// KnowledgeExtract asks the server's configured model for one document from
+// these conversations. The server stores nothing; the user edits and saves.
+type KnowledgeExtract struct {
+	Kind         string            `json:"kind,omitempty"`
+	Name         string            `json:"name,omitempty"`
+	Instructions string            `json:"instructions,omitempty"`
+	Sources      []KnowledgeSource `json:"sources"`
+}
+
+// KnowledgeExtracted is the model's document.
+type KnowledgeExtracted struct {
+	Kind        string            `json:"kind"`
+	Name        string            `json:"name"`
+	Description string            `json:"description,omitempty"`
+	Text        string            `json:"text"`
+	Sources     []KnowledgeSource `json:"sources"`
+}
+
+// ExtractKnowledge has the server's model write a document from these
+// conversations. A server with no model configured answers with an error
+// that says so.
+func (c *Client) ExtractKnowledge(ctx context.Context, in KnowledgeExtract) (KnowledgeExtracted, error) {
+	var out KnowledgeExtracted
+	err := c.do(ctx, http.MethodPost, "/v2/knowledge/extract", in, &out)
+	return out, err
 }
 
 // PushResult says what a push sent and what the server took.

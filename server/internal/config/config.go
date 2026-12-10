@@ -37,6 +37,21 @@ type Config struct {
 	// the server holds writes to; main sets them from the build.
 	Version   string
 	MinClient string
+	// Embedding is the OpenAI-compatible endpoint that embeds knowledge
+	// chunks and queries. Empty URL means none: the knowledge base still
+	// stores and searches by words.
+	Embedding Embedding
+	// LLM is the OpenAI-compatible chat endpoint that writes a knowledge or
+	// skill document from chosen conversations, only when the user asks.
+	// Empty URL or model means none; extraction then answers 503.
+	LLM Embedding
+}
+
+// Embedding is one OpenAI-compatible endpoint's settings. For embeddings the
+// model must return 1536 dimensions (text-embedding-3-small and several local
+// models do).
+type Embedding struct {
+	URL, Model, Key string
 }
 
 // Read is the environment as a Config.
@@ -53,6 +68,16 @@ func Read() (Config, error) {
 		AdminPassword: env("AGENTFERRY_ADMIN_PASSWORD", ""),
 		Version:       env("AGENTFERRY_VERSION", "dev"),
 		MinClient:     env("AGENTFERRY_MIN_CLIENT", "0.1.0"),
+		Embedding: Embedding{
+			URL:   env("AGENTFERRY_EMBEDDING_URL", ""),
+			Model: env("AGENTFERRY_EMBEDDING_MODEL", "text-embedding-3-small"),
+			Key:   env("AGENTFERRY_EMBEDDING_KEY", ""),
+		},
+		LLM: Embedding{
+			URL:   env("AGENTFERRY_LLM_URL", ""),
+			Model: env("AGENTFERRY_LLM_MODEL", ""),
+			Key:   env("AGENTFERRY_LLM_KEY", ""),
+		},
 	}
 	if s := env("AGENTFERRY_MAX_PUSH", ""); s != "" {
 		n, err := strconv.ParseInt(s, 10, 64)

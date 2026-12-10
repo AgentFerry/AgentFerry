@@ -18,6 +18,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/agentferry/agentferry/server/internal/embed"
+	"github.com/agentferry/agentferry/server/internal/llm"
 	"github.com/agentferry/agentferry/server/internal/proto"
 	"github.com/agentferry/agentferry/server/internal/store"
 )
@@ -33,6 +35,14 @@ type Server struct {
 	// clients may still read and sign in, so a computer left behind loses no
 	// data while it updates.
 	MinClient string
+	// Embedder embeds knowledge chunks and queries. It is nil, or not
+	// Enabled, when this deployment has no provider: the knowledge base then
+	// stores and searches by words.
+	Embedder *embed.Client
+	// Model writes knowledge documents from chosen conversations when the
+	// user asks. nil, or not Enabled, when this deployment has none:
+	// extraction then answers 503 and nothing else changes.
+	Model *llm.Client
 
 	limitMu sync.Mutex
 	limit   *loginLimit
@@ -78,6 +88,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v2/library/items", auth(s.library))
 	mux.HandleFunc("GET /v2/library/items/{id}", auth(s.libraryItem))
 	mux.HandleFunc("DELETE /v2/library/items/{id}", auth(s.deleteLibrary))
+
+	mux.HandleFunc("POST /v2/knowledge/ingest", auth(s.ingestKnowledge))
+	mux.HandleFunc("GET /v2/knowledge/search", auth(s.searchKnowledge))
+	mux.HandleFunc("POST /v2/knowledge/extract", auth(s.extractKnowledge))
 
 	admin := s.withAdmin
 	mux.HandleFunc("GET /v2/admin/accounts", admin(s.adminAccounts))

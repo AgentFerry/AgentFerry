@@ -57,7 +57,7 @@ type Negotiation struct {
 const Protocol = 2
 
 // Features is everything this server's protocol offers.
-var Features = []string{"accounts", "devices", "sync", "share", "inbox", "library", "admin", "audit"}
+var Features = []string{"accounts", "devices", "sync", "share", "inbox", "library", "knowledge", "extract", "admin", "audit"}
 
 // Negotiate intersects what a client offers with the server's, and takes
 // the lower protocol of the two. Unknown features are left out; a feature
@@ -214,6 +214,87 @@ type LibraryItem struct {
 	Description string          `json:"description,omitempty"`
 	Payload     json.RawMessage `json:"payload,omitempty"`
 	Updated     time.Time       `json:"updated,omitempty"`
+}
+
+// KnowledgeDoc is one conversation or document a client hands to the
+// knowledge base to be chunked, embedded and searched. Meta is passed through
+// (its project, its last time, what it was); the server stores it with each
+// chunk.
+type KnowledgeDoc struct {
+	Kind        string          `json:"kind,omitempty"` // conversation | document
+	Name        string          `json:"name,omitempty"`
+	SourceAgent string          `json:"source_agent,omitempty"`
+	SourceKey   string          `json:"source_key,omitempty"`
+	Text        string          `json:"text"`
+	Meta        json.RawMessage `json:"meta,omitempty"`
+}
+
+// KnowledgeIngest is one client's batch for the knowledge base.
+type KnowledgeIngest struct {
+	Docs []KnowledgeDoc `json:"docs"`
+}
+
+// KnowledgeIngestResult says what happened to a batch: how many chunks the
+// documents made, how many were new, and whether vectors were made. An
+// embedding provider that failed does not fail the ingest: the chunks are
+// kept for lexical search and EmbeddingError says why there are no vectors.
+type KnowledgeIngestResult struct {
+	Docs           int    `json:"docs"`
+	Chunks         int    `json:"chunks"`
+	Added          int    `json:"added"`
+	Skipped        int    `json:"skipped"`
+	Embedded       int    `json:"embedded"`
+	EmbeddingError string `json:"embedding_error,omitempty"`
+}
+
+// KnowledgeHit is one chunk a search found, with how well it matched. Vector
+// is true when the search compared embeddings rather than words.
+type KnowledgeHit struct {
+	ID          string    `json:"id"`
+	Kind        string    `json:"kind,omitempty"`
+	Name        string    `json:"name,omitempty"`
+	SourceAgent string    `json:"source_agent,omitempty"`
+	SourceKey   string    `json:"source_key,omitempty"`
+	Text        string    `json:"text"`
+	Meta        string    `json:"meta,omitempty"`
+	Score       float64   `json:"score"`
+	CreatedAt   time.Time `json:"created_at,omitempty"`
+}
+
+// KnowledgeSearch is an answer for one query.
+type KnowledgeSearch struct {
+	Query   string         `json:"query"`
+	Vector  bool           `json:"vector"`
+	Results []KnowledgeHit `json:"results"`
+}
+
+// KnowledgeSource is one conversation handed to extraction: its agent and
+// key (so the result can name where the knowledge came from) and its text.
+type KnowledgeSource struct {
+	Agent string `json:"agent,omitempty"`
+	Key   string `json:"key,omitempty"`
+	Title string `json:"title,omitempty"`
+	Text  string `json:"text"`
+}
+
+// KnowledgeExtract is the user asking the server's configured model to turn
+// chosen conversations into one document. Instructions are the user's own
+// additions; Kind is knowledge, skill or prompt.
+type KnowledgeExtract struct {
+	Kind         string            `json:"kind,omitempty"`
+	Name         string            `json:"name,omitempty"`
+	Instructions string            `json:"instructions,omitempty"`
+	Sources      []KnowledgeSource `json:"sources"`
+}
+
+// KnowledgeExtracted is the document the model wrote, with the sources it
+// was given, ready for the user to edit and then save to the library.
+type KnowledgeExtracted struct {
+	Kind        string            `json:"kind"`
+	Name        string            `json:"name"`
+	Description string            `json:"description,omitempty"`
+	Text        string            `json:"text"`
+	Sources     []KnowledgeSource `json:"sources"`
 }
 
 // SessionFilter narrows a listing.

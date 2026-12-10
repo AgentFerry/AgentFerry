@@ -88,6 +88,28 @@ backups/files-<stamp>.tgz`; it stops the server, asks for confirmation,
 replaces the database and files, and starts the server again.
 
 
+## Knowledge base
+
+Conversations and documents a client hands over are split into overlapping
+chunks and kept per account (`POST /v2/knowledge/ingest`,
+`GET /v2/knowledge/search?q=…`). Sending the same text again stores nothing:
+a chunk is identified by the hash of its text. The client's Server page
+searches the knowledge base from its **Library** tab, and every conversation
+has a **Knowledge** action: keep it as it is, or let the server's model write
+one document from it that the user reviews and saves to the library.
+
+Both model calls are optional and off by default:
+
+| variable | what it is |
+| --- | --- |
+| `AGENTFERRY_EMBEDDING_URL`, `_MODEL`, `_KEY` | an OpenAI-compatible `/embeddings` endpoint; with it, search compares vectors (the model must return 1536 dimensions) |
+| `AGENTFERRY_LLM_URL`, `_MODEL`, `_KEY` | an OpenAI-compatible `/chat/completions` endpoint; with it, **Write a document** works |
+
+With no endpoint configured, the knowledge base still stores and searches by
+words, and extraction says no model is configured. Nothing leaves the server
+except the text the signed-in user explicitly sends to the endpoint they
+configured; there is no telemetry.
+
 ## Administrators
 
 The first administrator is made on the first start from

@@ -6,6 +6,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"github.com/agentferry/agentferry/server/internal/proto"
@@ -16,6 +17,22 @@ var ErrNotFound = errors.New("not found")
 
 // ErrTaken is a username or device that is already used.
 var ErrTaken = errors.New("already taken")
+
+// KnowledgeChunk is one piece of a document ready for the knowledge base:
+// its text, the hash that makes it unique in the account, and a vector when
+// an embedding provider made one.
+type KnowledgeChunk struct {
+	Kind        string
+	Name        string
+	SourceAgent string
+	SourceKey   string
+	Text        string
+	Hash        string
+	Meta        json.RawMessage
+	Embedding   []float32
+	// EmbeddingModel is the model that made Embedding; "" when there is none.
+	EmbeddingModel string
+}
 
 // Store is one account's data, reached by the API.
 type Store interface {
@@ -78,4 +95,12 @@ type Store interface {
 	Library(ctx context.Context, accountID, kind string) ([]proto.LibraryItem, error)
 	LibraryItem(ctx context.Context, accountID, id string) (proto.LibraryItem, error)
 	DeleteLibrary(ctx context.Context, accountID, id string) error
+
+	// Knowledge. IngestKnowledge stores chunks, skipping a chunk whose text
+	// hash the account already has; it reports what was added and skipped.
+	IngestKnowledge(ctx context.Context, accountID string, chunks []KnowledgeChunk) (added, skipped int, err error)
+	// SearchKnowledge finds chunks: by vector distance when vector is not nil
+	// and there are embeds to compare, lexically otherwise. limit is already
+	// clamped by the caller.
+	SearchKnowledge(ctx context.Context, accountID, query string, vector []float32, limit int) ([]proto.KnowledgeHit, error)
 }

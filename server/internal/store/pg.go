@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -1033,4 +1034,133 @@ func stringsOrEmpty(s []string) []string {
 		return []string{}
 	}
 	return s
+}
+
+func (p *PG) IngestKnowledge(ctx context.Context, accountID string, chunks []KnowledgeChunk) (int, int, error) {
+	if len(chunks) == 0 {
+		return 0, 0, nil
+	}
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer tx.Rollback(ctx)
+	added, skipped := 0, 0
+	for _, c := range chunks {
+		meta := c.Meta
+		if len(meta) == 0 {
+			meta = json.RawMessage(`{}`)
+		}
+		var embedding any
+		if len(c.Embedding) > 0 {
+			embedding = vectorText(c.Embedding)
+		}
+		tag, err := tx.Exec(ctx,
+			`insert into knowledge_chunks
+			   (account_id, kind, name, source_agent, source_key, text, meta, embedding, hash, embedding_model)
+			 values ($1, $2, $3, $4, $5, $6, $7, $8::vector, $9, $10)
+			 on conflict do nothing`,
+			accountID, c.Kind, c.Name, c.SourceAgent, c.SourceKey, c.Text,
+			[]byte(jsonbSafe(meta)), embedding, c.Hash, c.EmbeddingModel)
+		if err != nil {
+			return added, skipped, err
+		}
+		if tag.RowsAffected() > 0 {
+			added++
+		} else {
+			skipped++
+			// A chunk stored before a provider was configured gets its
+			// vector now; one that has one keeps it.
+			if len(c.Embedding) > 0 {
+				if _, err := tx.Exec(ctx,
+					`update knowledge_chunks
+					 set embedding = $3::vector, embedding_model = $4
+					 where account_id = $1 and hash = $2 and embedding is null`,
+					accountID, c.Hash, embedding, c.EmbeddingModel); err != nil {
+					return added, skipped, err
+				}
+			}
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, 0, err
+	}
+	return added, skipped, nil
+}
+
+func (p *PG) SearchKnowledge(ctx context.Context, accountID, query string, vector []float32, limit int) ([]proto.KnowledgeHit, error) {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return []proto.KnowledgeHit{}, nil
+	}
+	out := []proto.KnowledgeHit{}
+	if len(vector) > 0 {
+		rows, err := p.pool.Query(ctx,
+			`select id::text, kind, name, source_agent, source_key, text, meta::text, created_at,
+			        (1 - (embedding <=> $2::vector))::float8
+			 from knowledge_chunks
+			 where account_id = $1 and embedding is not null
+			 order by embedding <=> $2::vector
+			 limit $3`,
+			accountID, vectorText(vector), limit)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var h proto.KnowledgeHit
+			if err := rows.Scan(&h.ID, &h.Kind, &h.Name, &h.SourceAgent, &h.SourceKey, &h.Text, &h.Meta, &h.CreatedAt, &h.Score); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out = append(out, h)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+		if len(out) > 0 {
+			return out, nil
+		}
+		// No vector was ever stored (the provider was added later): fall
+		// through to the lexical search rather than answer nothing.
+	}
+	rows, err := p.pool.Query(ctx,
+		`with q as (select plainto_tsquery('simple', $2) as ts)
+		 select id::text, kind, name, source_agent, source_key, text, meta::text, created_at,
+		        ((case when position(lower($2) in lower(text)) > 0 then 1 else 0 end)::float8
+		          + ts_rank(to_tsvector('simple', text), q.ts)::float8)
+		 from knowledge_chunks, q
+		 where account_id = $1
+		   and (to_tsvector('simple', text) @@ q.ts
+		        or position(lower($2) in lower(text)) > 0)
+		 order by 9 desc, created_at desc
+		 limit $3`,
+		accountID, query, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var h proto.KnowledgeHit
+		if err := rows.Scan(&h.ID, &h.Kind, &h.Name, &h.SourceAgent, &h.SourceKey, &h.Text, &h.Meta, &h.CreatedAt, &h.Score); err != nil {
+			return nil, err
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+// vectorText is a vector as pgvector's text input, "[1,2,3]", so a float
+// slice goes in without a driver extension for the type.
+func vectorText(v []float32) string {
+	var b strings.Builder
+	b.WriteByte('[')
+	for i, x := range v {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(strconv.FormatFloat(float64(x), 'g', -1, 32))
+	}
+	b.WriteByte(']')
+	return b.String()
 }
