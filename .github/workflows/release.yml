@@ -136,7 +136,10 @@ jobs:
       # may warn until a maintainer signs an installer with their certificate.
       - uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.name }}
+          # The publish job downloads only build-* artifacts. Without the
+          # prefix it also picks up the docker build records, which used to
+          # land in the release as a stray .dockerbuild file.
+          name: build-${{ matrix.name }}
           path: ${{ matrix.artifacts }}
           if-no-files-found: error
           retention-days: 14
@@ -229,6 +232,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: artifacts
+          pattern: build-*
           merge-multiple: true
       - name: Generate checksums
         run: |
