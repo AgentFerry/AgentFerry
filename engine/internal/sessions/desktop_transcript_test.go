@@ -1,11 +1,15 @@
 package sessions
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/agentferry/agentferry/engine/internal/desktopdir"
 )
 
 // Claude Desktop sessions are Claude Code jsonl under either store folder
@@ -40,6 +44,90 @@ func TestDesktopProjectTranscript(t *testing.T) {
 		if !strings.Contains(got, "hello desktop") || !strings.Contains(got, "desktop reply") {
 			t.Fatalf("%s transcript %q", id, got)
 		}
+	}
+}
+
+// Each system keeps Claude Desktop in its own place. The transcript reader
+// is the same once the folder is found: %APPDATA%\Claude and the MSIX
+// package on Windows, ~/Library/Application Support/Claude on macOS, and
+// ~/.config/Claude on Linux. The test places one session in each and does
+// not stub the folder list.
+func TestDesktopTranscriptOnEachPlatform(t *testing.T) {
+	setup(t)
+	home := os.Getenv("HOME")
+	if home == "" || !filepath.IsAbs(home) {
+		t.Fatalf("HOME %q", home)
+	}
+	oldOS := desktopdir.OS
+	oldDirs, held := callDesktopDirs, desktopTitlesHeld
+	callDesktopDirs = desktopDataDirs
+	desktopTitlesHeld = 0
+	t.Cleanup(func() {
+		desktopdir.OS = oldOS
+		callDesktopDirs, desktopTitlesHeld = oldDirs, held
+		Reset()
+	})
+	roaming := filepath.Join(home, "AppData", "Roaming")
+	local := filepath.Join(home, "AppData", "Local")
+	pkg := filepath.Join(local, "Packages", "Claude_pzs8sxrjxfjjc", "LocalCache", "Roaming", "Claude")
+	win := map[string]string{"APPDATA": roaming, "LOCALAPPDATA": local}
+	places := []struct {
+		name, goos, data string
+		env              map[string]string
+	}{
+		{"linux", "linux", filepath.Join(home, ".config", "Claude"), map[string]string{"XDG_CONFIG_HOME": ""}},
+		{"darwin", "darwin", filepath.Join(home, "Library", "Application Support", "Claude"), nil},
+		{"windows", "windows", filepath.Join(roaming, "Claude"), win},
+		{"windows-msix", "windows", pkg, win},
+	}
+	for i, p := range places {
+		t.Run(p.name, func(t *testing.T) {
+			desktopdir.OS = p.goos
+			for k, v := range p.env {
+				t.Setenv(k, v)
+			}
+			if p.name == "windows-msix" {
+				writeDesktopTitle(t, filepath.Join(p.data, "Local State"), `{}`)
+			}
+			id := fmt.Sprintf("cccccccc-0000-4000-8000-%012d", i+1)
+			writeDesktopTalk(t, filepath.Join(p.data, "claude-code-sessions", "acct", "org", "local_"+id), id, filepath.Join(home, "work"))
+			Reset()
+			if dirs := desktopDataDirs(); !slices.Contains(dirs, p.data) {
+				t.Fatalf("folder not used: %s\n dirs %v", p.data, dirs)
+			}
+			s, ok := Get("claude-desktop:" + id)
+			if !ok || s.Agent != "claude-desktop" || !s.Transcript {
+				t.Fatalf("session %+v found %v", s, ok)
+			}
+			if s.Start.IsZero() || s.Last.IsZero() {
+				t.Fatalf("session time missing: start %s last %s", s.Start, s.Last)
+			}
+			tr, err := TranscriptOf(s)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var text, parents []string
+			var at string
+			for _, part := range tr.Parts {
+				text = append(text, part.Text)
+				if part.At != "" {
+					at = part.At
+				}
+				if part.Parent != "" {
+					parents = append(parents, part.Parent)
+				}
+			}
+			got := strings.Join(text, "\n")
+			if !strings.Contains(got, "hello desktop") || !strings.Contains(got, "desktop reply") {
+				t.Fatalf("transcript %q", got)
+			}
+			if !strings.Contains(at, "2026-09-20") {
+				t.Fatalf("message time %q", at)
+			}
+			if !slices.Contains(parents, "u") {
+				t.Fatalf("parent ids %v", parents)
+			}
+		})
 	}
 }
 
