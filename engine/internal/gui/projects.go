@@ -167,17 +167,11 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 				remote = gitRemote(raw)
 				remotes[cwd] = remote
 			}
-			key := sessions.ProjectPathKey(raw)
-			if remote != "" {
-				key = "git:" + remote
-			}
+			key := projectIdentity(raw)
 			g := by[key]
-			if g == nil && remote == "" {
+			if g == nil {
 				for k, other := range by {
-					if strings.HasPrefix(k, "git:") {
-						continue
-					}
-					if sessions.SameFile(other.cwd, raw) {
+					if sameProjectStore(other.cwd, raw) {
 						g = other
 						key = k
 						break
@@ -666,6 +660,22 @@ const projectRecent = 6
 // Projects, about the folders the reader works in, leaves them out.
 var scratchProjectPath = lazyre.New(`(?i)^([a-z]:)?/(Users|home)/[^/]+/\.[^/]|^/root/\.`)
 var scratchProjectTemp = lazyre.New(`^/(private/)?(tmp|var/tmp|var/folders)(/|$)`)
+
+func sameProjectStore(a, b string) bool {
+	if sessions.SameFile(a, b) {
+		return true
+	}
+	return sessions.SameStorageRoot(a, b, wslDistro(a)) || sessions.SameStorageRoot(a, b, wslDistro(b))
+}
+
+func wslDistro(p string) string {
+	rest, ok := strings.CutPrefix(sessions.CanonicalStorePath(p), "wsl://")
+	if !ok {
+		return ""
+	}
+	d, _, _ := strings.Cut(rest, "/")
+	return d
+}
 
 func scratchProject(cwd string) bool {
 	p := strings.TrimRight(strings.ReplaceAll(cwd, `\`, "/"), "/")

@@ -210,8 +210,10 @@ type PartMark struct {
 	// The sync summary: message count, the last part's identity, and the
 	// content hash. A push skips the body when all three still match.
 	MessageCount int    `json:"message_count,omitempty"`
+	LastSeq      int    `json:"last_seq,omitempty"`
 	LastUUID     string `json:"last_uuid,omitempty"`
 	ContentHash  string `json:"content_hash,omitempty"`
+	MetaVersion  int    `json:"meta_version,omitempty"`
 	Idempotency  string `json:"idempotency,omitempty"`
 }
 
@@ -1477,18 +1479,19 @@ func unchanged(conf *Conf, all bool, f found) bool {
 }
 
 func syncBrief(f found) sessions.Fingerprint {
-	return sessions.Fingerprint{MessageCount: len(f.a.Parts), LastUUID: lastPartID(f.a.Parts), ContentHash: f.hash}
+	n := len(f.a.Parts)
+	return sessions.Fingerprint{MessageCount: n, LastSeq: n, LastUUID: lastPartID(f.a.Parts), ContentHash: f.hash, MetaVersion: 1}
 }
 
 func markBrief(m PartMark) sessions.Fingerprint {
-	return sessions.Fingerprint{MessageCount: m.MessageCount, LastUUID: m.LastUUID, ContentHash: m.ContentHash}
+	return sessions.Fingerprint{MessageCount: m.MessageCount, LastSeq: m.LastSeq, LastUUID: m.LastUUID, ContentHash: m.ContentHash, MetaVersion: m.MetaVersion}
 }
 
 func partMark(f found) PartMark {
 	sum := sha256.Sum256([]byte(f.s.Agent + "\n" + f.s.ID + "\n" + f.hash))
 	return PartMark{
 		Count: len(f.a.Parts), Hash: partsDigest(f.a.Parts, len(f.a.Parts)),
-		MessageCount: len(f.a.Parts), LastUUID: lastPartID(f.a.Parts), ContentHash: f.hash,
+		MessageCount: len(f.a.Parts), LastSeq: len(f.a.Parts), LastUUID: lastPartID(f.a.Parts), ContentHash: f.hash, MetaVersion: 1,
 		Idempotency: hex.EncodeToString(sum[:]),
 	}
 }

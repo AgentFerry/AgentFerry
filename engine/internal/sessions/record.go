@@ -739,7 +739,7 @@ func SyncFingerprint(c Conversation) Fingerprint { return FingerprintOf(c) }
 // count, the last part's identity and the content hash all match. A full
 // compare is only needed when this is false.
 func SyncSame(a, b Fingerprint) bool {
-	return a.ContentHash != "" && a.MessageCount == b.MessageCount && a.LastUUID == b.LastUUID && a.ContentHash == b.ContentHash
+	return a.ContentHash != "" && a.MessageCount == b.MessageCount && a.LastSeq == b.LastSeq && a.LastUUID == b.LastUUID && a.ContentHash == b.ContentHash && a.MetaVersion == b.MetaVersion
 }
 
 // ExportHealth is h without paths or session text.

@@ -351,6 +351,16 @@ func TestSyncSameSkipsAFullCompare(t *testing.T) {
 	if SyncSame(a, b) {
 		t.Fatal("a longer conversation compared equal")
 	}
+	b = a
+	b.LastSeq = 9
+	if SyncSame(a, b) {
+		t.Fatal("a different last seq compared equal")
+	}
+	b = a
+	b.MetaVersion = 2
+	if SyncSame(a, b) {
+		t.Fatal("a different meta version compared equal")
+	}
 	empty := Fingerprint{}
 	if SyncSame(empty, empty) {
 		t.Fatal("an empty hash compared equal")

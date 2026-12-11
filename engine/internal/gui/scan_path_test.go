@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/agentferry/agentferry/engine/internal/sessions"
@@ -131,5 +132,60 @@ func TestProjectListFoldsOneFolder(t *testing.T) {
 	}
 	if inode == nil {
 		t.Fatalf("a directory and its link stayed apart: %+v", body.Projects)
+	}
+}
+
+func TestProjectListSplitsARepoSubdirectoryAndFoldsWSL(t *testing.T) {
+	h := sandboxHome(t)
+	claude := filepath.Join(h, ".claude")
+	t.Setenv("CLAUDE_CONFIG_DIR", claude)
+	root := filepath.Join("/workspace", "af-id-root")
+	if err := os.MkdirAll(filepath.Join(root, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(root) })
+	cfg := "[remote \"origin\"]\n\turl = https://github.com/acme/app.git\n"
+	if err := os.WriteFile(filepath.Join(root, ".git", "config"), []byte(cfg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sub := filepath.Join(root, "pkg")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeClaudeSession(t, claude, "root-one", root)
+	writeClaudeSession(t, claude, "sub-one", sub)
+	writeClaudeSession(t, claude, "wsl-win", `\\wsl$\Ubuntu\home\me\app`)
+	writeClaudeSession(t, claude, "wsl-linux", "/home/me/app")
+	sessionsReset(t)
+	mux := http.NewServeMux()
+	projectRoutes(mux, folderOnly{})
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/projects", nil))
+	if w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body.Bytes())
+	}
+	var body struct {
+		Projects []projectJSON `json:"projects"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	var rootN, subN, wslN int
+	for _, p := range body.Projects {
+		switch filepath.Clean(p.Cwd) {
+		case filepath.Clean(root):
+			rootN = p.Sessions
+		case filepath.Clean(sub):
+			subN = p.Sessions
+		}
+		if p.Sessions == 2 && (strings.Contains(p.Cwd, "home/me/app") || strings.Contains(p.Cwd, "wsl://")) {
+			wslN = p.Sessions
+		}
+	}
+	if rootN != 1 || subN != 1 {
+		t.Fatalf("repo root and subdirectory: %+v", body.Projects)
+	}
+	if wslN != 2 {
+		t.Fatalf("wsl paths stayed apart: %+v", body.Projects)
 	}
 }
