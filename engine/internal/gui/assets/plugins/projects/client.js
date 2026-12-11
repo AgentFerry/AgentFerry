@@ -88,7 +88,7 @@ agentferry.plugin("projects", (ctx) => {
     const poll = async () => {
       if (!scanning) return;
       try { prog = await api("sessions/progress"); } catch { /* the message stays */ }
-      if (scanning && view === "projects") draw();
+      if (scanning && view === "projects") paintScan();
       if (scanning) progTimer = setTimeout(poll, 500);
     };
     poll();
@@ -808,8 +808,12 @@ agentferry.plugin("projects", (ctx) => {
       return box;
     }
     if (!data) {
-      const l = el("div", "list sm-group");
-      for (let i = 0; i < 5; i++) { const r = el("div", "row"); r.append(el("span", "skeleton sk-line")); l.append(r); }
+      const l = el("div", "list sm-group pj-skel-list");
+      for (let i = 0; i < 5; i++) {
+        const r = el("div", "row pj-skel");
+        r.append(el("span", "skeleton sk-title"), el("span", "skeleton sk-sub"));
+        l.append(r);
+      }
       box.append(l);
       return box;
     }
@@ -850,15 +854,36 @@ agentferry.plugin("projects", (ctx) => {
   // scanLine is the scan status on the Projects page: how many store
   // folders were looked at, how many session files were read, how many
   // were not recognized, and when the scan ran.
+  function scanText() {
+    const files = Number(prog && prog.files) || 0;
+    const done = Number(prog && prog.done) || 0;
+    return files > 0
+      ? t("Scanning sessions on this computer · {done} of {files} files", { done, files })
+      : t("Scanning sessions on this computer…");
+  }
+
   function scanProgress() {
     if (!scanning) return null;
     const p = el("p", "hint pj-scanning");
-    const files = Number(prog && prog.files) || 0;
-    const done = Number(prog && prog.done) || 0;
-    p.textContent = files > 0
-      ? t("Scanning sessions on this computer · {done} of {files} files", { done, files })
-      : t("Scanning sessions on this computer…");
+    p.setAttribute("role", "status");
+    const spin = el("span", "pj-spin");
+    spin.setAttribute("aria-hidden", "true");
+    const text = el("span", "pj-scan-text", scanText());
+    p.append(spin, text);
     return p;
+  }
+
+  // paintScan keeps the spinner turning while the file count changes.
+  // Rebuilding the row on every poll would restart the motion.
+  function paintScan() {
+    if (!page) return;
+    const row = page.querySelector(".pj-scanning");
+    if (!scanning || !row) {
+      draw();
+      return;
+    }
+    const text = row.querySelector(".pj-scan-text");
+    if (text) text.textContent = scanText();
   }
 
   function scanLine() {
