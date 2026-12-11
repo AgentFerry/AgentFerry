@@ -12,9 +12,10 @@ and the packaging script it runs is [`scripts/release.mjs`](../scripts/release.m
 | A tag such as `v0.2.0` | Builds every artifact and publishes the versioned release for that tag. |
 | **Run workflow** (Actions → release) | Builds and publishes the versioned release, using the `tag` input when given, otherwise the `package.json` version. |
 
-Every run also builds and pushes the Docker image to
-`ghcr.io/<owner>/<repo>` with `sha-<commit>`, `v<version>` and, from `main` or a
-tag, `latest` tags.
+Every run also builds and pushes two Docker images: the headless app to
+`ghcr.io/<owner>/<repo>` and the shared server to
+`ghcr.io/<owner>/<repo>-server`, each with `sha-<commit>`, `v<version>` and,
+from `main` or a tag, `latest` tags.
 
 ## What the workflow builds
 
@@ -139,15 +140,25 @@ SignPath.io's free-for-OSS program or Azure Trusted Signing; Apple's Developer
 ID requires the paid Apple Developer Program. Never commit certificates or
 passwords, and treat a signing secret like a production credential.
 
-## Docker image
+## Docker images
 
-The image is built from the repository root [`Dockerfile`](../Dockerfile), which
-compiles the engine's headless build (`nogui,grpcnotrace`) and runs as
+There are two images, built and pushed by the release workflow.
+
+The app image is built from the repository root [`Dockerfile`](../Dockerfile),
+which compiles the engine's headless build (`nogui,grpcnotrace`) and runs as
 non-root UID 65532 on Debian 13:
 
 - `/config` volume holds settings, sign-ins, library, memory and caches;
 - the gateway listens on `17625` and the web UI on `17630`;
 - healthcheck runs `agentferry healthcheck`.
+
+The shared server image is built from [`server/Dockerfile`](../server/Dockerfile)
+and runs as non-root UID 10001 on Alpine:
+
+- `/data` volume holds the files the database points at;
+- the API listens on `17640`;
+- the binary's version is injected with `-X main.version`, and
+  `AGENTFERRY_VERSION` can override it at runtime.
 
 `docker/build-push-action` builds `linux/amd64,linux/arm64` with the GitHub
 Actions cache. No extra secrets are needed; it uses `GITHUB_TOKEN` with
