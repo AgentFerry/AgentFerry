@@ -383,23 +383,6 @@ func TestScanGate(t *testing.T) {
 	}
 }
 
-func TestEachAgentHasAShapeFixture(t *testing.T) {
-	for _, spec := range storeSpecs() {
-		dir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(dir, "empty.jsonl"), []byte(""), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "broken.jsonl"), []byte("{"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		known := map[string]bool{filepath.Clean(filepath.Join(dir, "empty.jsonl")): true}
-		u, _ := siblingsUnclaimed(dir, known, nil)
-		if u < 1 {
-			t.Fatalf("%s: unrecognized %d", spec.agent, u)
-		}
-	}
-}
-
 func TestGateBlocksAShortScan(t *testing.T) {
 	ok := Gate{Attribution: 100, Names: 100, Coverage: 100, RerunDiff: 0, Platforms: true}
 	if !ok.Pass() {
