@@ -18,22 +18,37 @@ import (
 // (Claude.app 2.7032's LocalSessionManager): its live handles are
 // cliSessionId and unarchivedCliSessionId, its lineage preClearCliSessionId
 // and priorCliSessionIds, and a record with no cliSessionId runs under its
-// sessionId without "local_".
+// sessionId without "local_". A Cowork session also names the folders the
+// user gave it (userSelectedFolders) and the name Desktop shows each by in
+// the session (folderMountNames): its transcript's cwd is the session's own
+// sandbox, not a folder the user works in.
 type desktopTitle struct {
-	Session    string   `json:"sessionId"`
-	CLI        string   `json:"cliSessionId"`
-	Unarchived string   `json:"unarchivedCliSessionId"`
-	PreClear   string   `json:"preClearCliSessionId"`
-	Prior      []string `json:"priorCliSessionIds"`
-	Title      string   `json:"title"`
+	Session    string            `json:"sessionId"`
+	CLI        string            `json:"cliSessionId"`
+	Unarchived string            `json:"unarchivedCliSessionId"`
+	PreClear   string            `json:"preClearCliSessionId"`
+	Prior      []string          `json:"priorCliSessionIds"`
+	Title      string            `json:"title"`
+	Folders    []string          `json:"userSelectedFolders"`
+	Mounts     map[string]string `json:"folderMountNames"`
+}
+
+// DesktopProject is the folder a Desktop session was given, as the app shows
+// it: the first folder the user picked for it, and the name Desktop gives
+// that folder in the session (its mount name; the folder's own name when it
+// has none).
+type DesktopProject struct {
+	Cwd  string
+	Name string
 }
 
 var desktopTitles struct {
 	sync.Mutex
-	at    time.Time
-	names map[string]string       // CLI id → name; "" when its owners disagree
-	last  map[string]desktopTitle // metadata file → its last parse that read
-	scans int                     // how many times the files were looked at, for tests
+	at      time.Time
+	names   map[string]string         // CLI id → name; "" when its owners disagree
+	folders map[string]DesktopProject // CLI id → its folder; absent when its owners disagree or it had none
+	last    map[string]desktopTitle   // metadata file → its last parse that read
+	scans   int                       // how many times the files were looked at, for tests
 }
 
 // desktopTitlesHeld is how long the names read stand before the files are
@@ -63,6 +78,36 @@ func DesktopTitles(ids []string) map[string]string {
 	return out
 }
 
+// DesktopProjects reads, for the given CLI ids, the folder each Desktop
+// session was given, as the app shows it. A session the user gave no folder
+// is absent, as are its prior runs' ids that no record named a folder for.
+func DesktopProjects(ids []string) map[string]DesktopProject {
+	out := map[string]DesktopProject{}
+	if len(ids) == 0 {
+		return out
+	}
+	desktopTitles.Lock()
+	defer desktopTitles.Unlock()
+	if desktopTitles.names == nil || time.Since(desktopTitles.at) >= desktopTitlesHeld {
+		scanDesktopTitles()
+	}
+	for _, id := range ids {
+		if p, ok := desktopTitles.folders[id]; ok && p.Cwd != "" {
+			out[id] = p
+		}
+	}
+	return out
+}
+
+// coworkSandbox is a path inside the per-session sandbox Desktop gives a
+// Cowork conversation: its transcript records that as the cwd, with the
+// folder the user picked mounted beside it.
+func coworkSandbox(p string) bool {
+	p = strings.ReplaceAll(p, `\`, "/")
+	return strings.Contains(p, "/local-agent-mode-sessions/") &&
+		(strings.HasSuffix(p, "/host-cwd") || strings.Contains(p, "/host-cwd/"))
+}
+
 // scanDesktopTitles rebuilds the names; the caller holds desktopTitles.
 // A file that is there but can't be read or parsed (Desktop midway through
 // writing it) is unknown, not unnamed: its last parse stands. A file gone
@@ -80,6 +125,25 @@ func scanDesktopTitles() {
 			ranks[id], names[id] = rank, name
 		} else if names[id] != name {
 			names[id] = ""
+		}
+	}
+	folders, folderRanks := map[string]DesktopProject{}, map[string]int{}
+	// The same precedence for the folder: two records of one rank that name
+	// different folders leave it unknown, not one profile's folder. A record
+	// that names none at a rank above the rest clears it.
+	addFolder := func(id string, p DesktopProject, rank int) {
+		if id == "" || rank < folderRanks[id] {
+			return
+		}
+		if rank > folderRanks[id] {
+			folderRanks[id] = rank
+			if p.Cwd == "" {
+				delete(folders, id)
+			} else {
+				folders[id] = p
+			}
+		} else if folders[id] != p {
+			delete(folders, id)
 		}
 	}
 	last := map[string]desktopTitle{}
@@ -105,20 +169,34 @@ func scanDesktopTitles() {
 					d = old
 				}
 				last[path] = d
+				var folder DesktopProject
+				if len(d.Folders) > 0 {
+					folder.Cwd = d.Folders[0]
+					folder.Name = d.Mounts[folder.Cwd]
+					if folder.Name == "" {
+						folder.Name = filepath.Base(folder.Cwd)
+					}
+				}
 				stem := strings.TrimPrefix(d.Session, "local_")
 				if d.CLI == "" && stem != d.Session {
 					add(stem, d.Title, 2)
+					addFolder(stem, folder, 2)
 				} else if stem != d.Session {
 					add(stem, d.Title, 1)
+					addFolder(stem, folder, 1)
 				}
 				add(d.CLI, d.Title, 2)
+				addFolder(d.CLI, folder, 2)
 				add(d.Unarchived, d.Title, 2)
+				addFolder(d.Unarchived, folder, 2)
 				add(d.PreClear, d.Title, 1)
+				addFolder(d.PreClear, folder, 1)
 				for _, id := range d.Prior {
 					add(id, d.Title, 1)
+					addFolder(id, folder, 1)
 				}
 			}
 		}
 	}
-	desktopTitles.names, desktopTitles.last, desktopTitles.at = names, last, time.Now()
+	desktopTitles.names, desktopTitles.folders, desktopTitles.last, desktopTitles.at = names, folders, last, time.Now()
 }

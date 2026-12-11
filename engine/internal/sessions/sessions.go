@@ -128,8 +128,13 @@ type Session struct {
 	// CwdFrom says how Cwd was attributed to a project, where the agent's
 	// format makes that worth saying: "project-list" (Gemini's projects.json
 	// named the folder), "hashed-dir" (Gemini keeps no folder, only its hash),
+	// "desktop-folders" (Desktop's Cowork session record named the folders the
+	// user gave it, where its transcript's cwd is the session's sandbox),
 	// "gateway" (no file on this computer). "" is not recorded.
-	CwdFrom       string        `json:"cwd_from,omitempty"`
+	CwdFrom string `json:"cwd_from,omitempty"`
+	// ProjectName is the name the agent itself gives Cwd, where it is not
+	// the folder's own name: Desktop's folderMountNames for a Cowork folder.
+	ProjectName   string        `json:"project_name,omitempty"`
 	Title         string        `json:"title"` // the name it was given, else the agent's own title, else the first prompt
 	Nickname      string        `json:"nickname,omitempty"`
 	Start         time.Time     `json:"start"`
@@ -2486,6 +2491,16 @@ func assembleListed(fs []file, price func(string) *catalog.Price, codexTitle fun
 	}
 	if s.Agent == "claude-desktop" && s.WSL == "" {
 		custom = cmp.Or(DesktopTitles([]string{s.ID})[s.ID], custom)
+		// A Cowork transcript's cwd is the session's own sandbox; the folder
+		// the user gave it is in Desktop's record, as the app shows it. A
+		// session given no folder has no project, not one in the sandbox.
+		if s.Cwd == "" || coworkSandbox(s.Cwd) {
+			if p, ok := DesktopProjects([]string{s.ID})[s.ID]; ok {
+				s.Cwd, s.CwdFrom, s.ProjectName = p.Cwd, "desktop-folders", p.Name
+			} else {
+				s.Cwd, s.CwdFrom, s.ProjectName = "", "", ""
+			}
+		}
 	}
 	if s.WSL == "" && (s.Agent == "claude" || s.Agent == "codex") {
 		custom = orcaTitle(s.Agent, s.ID).over(custom)
