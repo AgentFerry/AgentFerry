@@ -260,6 +260,51 @@ func TestPlanNamesWhatItCantCarry(t *testing.T) {
 	}
 }
 
+func TestIgnoreRulesCopyToTheTargetsFile(t *testing.T) {
+	dir := t.TempDir()
+	mustWrite(t, filepath.Join(dir, ".cursorignore"), "build/\n")
+	p, err := Plan(Request{Dir: dir, From: "cursor", To: "cline"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasItem(p.Items, Ignore, Add, ".clineignore") {
+		t.Fatalf("items %+v", p.Items)
+	}
+	if _, err := Apply(Request{Dir: dir, From: "cursor", To: "cline"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, ".clineignore"))
+	if err != nil || !strings.Contains(string(b), "build/") || !strings.Contains(string(b), LoopMark) {
+		t.Fatalf("copied %q %v", b, err)
+	}
+	src, err := os.ReadFile(filepath.Join(dir, ".cursorignore"))
+	if err != nil || string(src) != "build/\n" {
+		t.Fatalf("source %q %v", src, err)
+	}
+	again, err := Plan(Request{Dir: dir, From: "cursor", To: "cline"})
+	if err != nil || !hasItem(again.Items, Ignore, Skip, ".clineignore") {
+		t.Fatalf("second %+v %v", again.Items, err)
+	}
+}
+
+func TestHandoffKeepsLabeledSections(t *testing.T) {
+	got := collectHandoff("plain sentence stays out\n## Goal\nship the parser\n## Decisions\nkeep the folder name\n- Decision: use the override\n坑：不要覆盖\n## Next steps\nread it back\n1. Goal: also the numbered line\n")
+	want := map[string][]string{
+		"Goal":       {"ship the parser", "also the numbered line"},
+		"Decisions":  {"keep the folder name", "use the override"},
+		"Pitfalls":   {"不要覆盖"},
+		"Next steps": {"read it back"},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("%+v", got)
+	}
+	for _, part := range got {
+		if strings.Join(part.lines, "|") != strings.Join(want[part.name], "|") {
+			t.Fatalf("%s %+v", part.name, part.lines)
+		}
+	}
+}
+
 func mustWrite(t *testing.T, p, text string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {

@@ -200,7 +200,7 @@ func Plan(r Request) (Result, error) {
 	out.Items = append(out.Items, subagentsPlan(r.Dir, r.From, r.To)...)
 	out.Items = append(out.Items, mcpPlan(r.Dir, r.From, r.To)...)
 	out.Items = append(out.Items, settingsPlan(r.Dir, r.From)...)
-	out.Items = append(out.Items, ignorePlan(r.Dir, r.From)...)
+	out.Items = append(out.Items, ignorePlan(r.Dir, r.From, r.To)...)
 	out.Items = append(out.Items, hooksPlan(r.Dir, r.From, r.To)...)
 	if r.Relay != nil {
 		out.Relay = r.Relay
@@ -380,10 +380,14 @@ func hooksPlan(dir, from, to string) []Item {
 	if err != nil || fi.IsDir() || fi.Size() == 0 {
 		return nil
 	}
-	if library.ProjectHooksFile(to) == "" {
+	dst := library.ProjectHooksFile(to)
+	if dst == "" {
 		return []Item{{Kind: Hooks, Action: Unsupported, Source: src, Note: "agentferry knows of no project hooks file this agent reads"}}
 	}
-	return []Item{{Kind: Hooks, Action: Unsupported, Source: src, Target: library.ProjectHooksFile(to), Note: "hooks aren't carried between agents yet"}}
+	if dst == src {
+		return []Item{{Kind: Hooks, Action: Skip, Source: src, Target: dst, Note: "both agents read this file"}}
+	}
+	return []Item{{Kind: Hooks, Action: Unsupported, Source: src, Target: dst, Note: "hook commands stay in the source file; the target's hook file has a different shape, so they are not copied"}}
 }
 
 // projectSettingsFiles are the project files an agent may keep its model and
@@ -496,7 +500,7 @@ var projectIgnoreFiles = map[string]string{
 	"roo":      ".rooignore",
 }
 
-func ignorePlan(dir, from string) []Item {
+func ignorePlan(dir, from, to string) []Item {
 	name := projectIgnoreFiles[from]
 	if name == "" {
 		return nil
@@ -506,7 +510,23 @@ func ignorePlan(dir, from string) []Item {
 	if err != nil || fi.IsDir() || fi.Size() == 0 {
 		return nil
 	}
-	return []Item{{Kind: Ignore, Action: Unsupported, Source: name, Note: "agent-specific ignore rules aren't carried between agents yet"}}
+	dst := projectIgnoreFiles[to]
+	if dst == "" {
+		return []Item{{Kind: Ignore, Action: Unsupported, Source: name, Note: "agentferry knows of no ignore file this agent reads"}}
+	}
+	if dst == name {
+		return []Item{{Kind: Ignore, Action: Skip, Source: name, Target: dst, Note: "both agents read this file"}}
+	}
+	tb, terr := os.ReadFile(filepath.Join(dir, filepath.FromSlash(dst)))
+	if terr == nil {
+		sb, _ := os.ReadFile(p)
+		got := string(tb)
+		if got == string(sb) || (strings.Contains(got, LoopMark) && strings.Contains(got, strings.TrimSpace(string(sb)))) {
+			return []Item{{Kind: Ignore, Action: Skip, Source: name, Target: dst, Note: "already there"}}
+		}
+		return []Item{{Kind: Ignore, Action: Unsupported, Source: name, Target: dst, Note: "the target already has its own ignore file, and it was left as it is"}}
+	}
+	return []Item{{Kind: Ignore, Action: Add, Source: name, Target: dst, Note: "copied as the target's ignore file"}}
 }
 
 // entriesIn lists a folder's entries, directories only (skills) or files
@@ -1185,6 +1205,28 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 			if !added {
 				m.Files = forgetFile(r.Dir, m.Files, it.Target)
 			}
+		case it.Kind == Ignore && it.Action == Add:
+			src := filepath.Join(r.Dir, filepath.FromSlash(it.Source))
+			b, err := os.ReadFile(src)
+			if err != nil {
+				return fail(err)
+			}
+			body := string(b)
+			if !strings.Contains(body, LoopMark) {
+				if !strings.HasSuffix(body, "\n") {
+					body += "\n"
+				}
+				body += "# " + LoopMark + "\n"
+			}
+			dirs, err := makeParents(r.Dir, filepath.Dir(filepath.FromSlash(it.Target)))
+			if err != nil {
+				return fail(err)
+			}
+			m.MadeDirs = append(m.MadeDirs, dirs...)
+			if err := os.WriteFile(filepath.Join(r.Dir, filepath.FromSlash(it.Target)), []byte(body), 0o644); err != nil {
+				return fail(err)
+			}
+			m.Added = append(m.Added, it.Target)
 		case it.Kind == Skills || it.Kind == Subagents:
 			if it.Action != Add {
 				continue

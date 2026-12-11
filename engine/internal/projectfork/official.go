@@ -604,27 +604,9 @@ type handoffPart struct {
 
 // handoffNotes pulls goal, decision, pitfall and next-step lines from
 // recorded conversation text. A heading with no such line is left out.
+// A field that is not written as a label or a heading is omitted.
 func handoffNotes(ss []FerrySession) []handoffPart {
-	var goal, decision, pitfall, next []string
-	take := func(text string) {
-		for _, line := range strings.Split(text, "\n") {
-			line = strings.TrimSpace(line)
-			if line == "" {
-				continue
-			}
-			low := strings.ToLower(line)
-			switch {
-			case strings.HasPrefix(low, "goal:"), strings.HasPrefix(line, "目标:"):
-				goal = append(goal, strings.TrimSpace(line[strings.Index(line, ":")+1:]))
-			case strings.HasPrefix(low, "decision:"), strings.HasPrefix(low, "decided:"), strings.HasPrefix(line, "决定:"):
-				decision = append(decision, strings.TrimSpace(line[strings.Index(line, ":")+1:]))
-			case strings.HasPrefix(low, "pitfall:"), strings.HasPrefix(line, "坑:"):
-				pitfall = append(pitfall, strings.TrimSpace(line[strings.Index(line, ":")+1:]))
-			case strings.HasPrefix(low, "next:"), strings.HasPrefix(low, "next step:"), strings.HasPrefix(line, "下一步:"):
-				next = append(next, strings.TrimSpace(line[strings.Index(line, ":")+1:]))
-			}
-		}
-	}
+	var texts []string
 	n := len(ss)
 	if n > 3 {
 		n = 3
@@ -642,7 +624,45 @@ func handoffNotes(ss []FerrySession) []handoffPart {
 			if p.Kind == "thinking" {
 				continue
 			}
-			take(p.Text)
+			texts = append(texts, p.Text)
+		}
+	}
+	return collectHandoff(texts...)
+}
+
+// collectHandoff keeps lines the conversation already labeled, and the
+// lines under a heading that names the field. Other prose is left out.
+func collectHandoff(texts ...string) []handoffPart {
+	var goal, decision, pitfall, next []string
+	seen := map[string]bool{}
+	var section *[]string
+	add := func(bucket *[]string, line string) {
+		line = clipHandoff(line)
+		if line == "" || seen[line] || len(*bucket) >= 8 {
+			return
+		}
+		seen[line] = true
+		*bucket = append(*bucket, line)
+	}
+	for _, text := range texts {
+		section = nil
+		for _, line := range strings.Split(text, "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" {
+				continue
+			}
+			if name, ok := handoffHeading(line); ok {
+				section = handoffBucket(name, &goal, &decision, &pitfall, &next)
+				continue
+			}
+			body := handoffBullet(line)
+			if kind, rest, ok := handoffLabel(body); ok {
+				add(handoffBucket(kind, &goal, &decision, &pitfall, &next), rest)
+				continue
+			}
+			if section != nil {
+				add(section, body)
+			}
 		}
 	}
 	var out []handoffPart
@@ -659,6 +679,89 @@ func handoffNotes(ss []FerrySession) []handoffPart {
 		out = append(out, handoffPart{"Next steps", next})
 	}
 	return out
+}
+
+func handoffBucket(kind string, goal, decision, pitfall, next *[]string) *[]string {
+	switch kind {
+	case "goal":
+		return goal
+	case "decision":
+		return decision
+	case "pitfall":
+		return pitfall
+	case "next":
+		return next
+	}
+	return nil
+}
+
+func handoffHeading(line string) (string, bool) {
+	s := strings.TrimSpace(line)
+	if strings.HasPrefix(s, "#") {
+		s = strings.TrimSpace(strings.TrimLeft(s, "#"))
+	} else if strings.ContainsAny(s, ":：") {
+		return "", false
+	}
+	return handoffKind(s)
+}
+
+func handoffBullet(line string) string {
+	s := strings.TrimSpace(line)
+	s = strings.TrimLeft(s, "-*• \t")
+	if n := strings.Index(s, ". "); n > 0 && n < 4 && isDigits(s[:n]) {
+		s = strings.TrimSpace(s[n+2:])
+	}
+	return strings.TrimSpace(s)
+}
+
+func isDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func handoffLabel(line string) (kind, rest string, ok bool) {
+	idx := strings.IndexAny(line, ":：")
+	if idx <= 0 {
+		return "", "", false
+	}
+	kind, ok = handoffKind(line[:idx])
+	if !ok {
+		return "", "", false
+	}
+	rest = strings.TrimSpace(line[idx:])
+	rest = strings.TrimLeft(rest, ":：")
+	rest = strings.TrimSpace(rest)
+	return kind, rest, rest != ""
+}
+
+func handoffKind(label string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(label)) {
+	case "goal", "goals", "目标":
+		return "goal", true
+	case "decision", "decisions", "decided", "决定":
+		return "decision", true
+	case "pitfall", "pitfalls", "坑":
+		return "pitfall", true
+	case "next", "next step", "next steps", "下一步":
+		return "next", true
+	}
+	return "", false
+}
+
+func clipHandoff(s string) string {
+	s = strings.TrimSpace(s)
+	r := []rune(s)
+	if len(r) > 240 {
+		s = string(r[:240])
+	}
+	return s
 }
 
 func ferrySteps(listNote string, listed bool, delivery string) []Step {

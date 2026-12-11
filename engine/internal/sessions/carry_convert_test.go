@@ -732,5 +732,16 @@ func TestQwenDroidClineCarryReadBack(t *testing.T) {
 		if !strings.Contains(got, "user/text/: hello there") || !strings.Contains(got, "assistant/text/: on it") || !strings.Contains(got, want.tool) {
 			t.Fatalf("%s transcript %s", want.agent, got)
 		}
+		if want.agent == "qwen" {
+			var parents int
+			for _, p := range tr.Parts {
+				if p.Parent != "" {
+					parents++
+				}
+			}
+			if parents == 0 {
+				t.Fatal("qwen parts lost parentUuid")
+			}
+		}
 	}
 }

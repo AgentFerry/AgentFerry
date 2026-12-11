@@ -77,12 +77,13 @@ type qwenPart struct {
 }
 
 type qwenLine struct {
-	SessionID string    `json:"sessionId"`
-	Timestamp time.Time `json:"timestamp"`
-	Type      string    `json:"type"`
-	Subtype   string    `json:"subtype"`
-	Cwd       string    `json:"cwd"`
-	Message   struct {
+	SessionID  string    `json:"sessionId"`
+	ParentUUID string    `json:"parentUuid"`
+	Timestamp  time.Time `json:"timestamp"`
+	Type       string    `json:"type"`
+	Subtype    string    `json:"subtype"`
+	Cwd        string    `json:"cwd"`
+	Message    struct {
 		Parts []qwenPart `json:"parts"`
 	} `json:"message"`
 	SystemPayload struct {
@@ -174,18 +175,20 @@ func qwenTranscript(path string, add func(bool, Part) bool) error {
 		if l.Type == "user" || l.Type == "tool_result" {
 			role = "user"
 		}
+		parent := strings.TrimSpace(l.ParentUUID)
 		for _, p := range l.Message.Parts {
 			switch {
 			case p.FunctionCall != nil:
 				found = true
-				add(false, Part{Role: "assistant", Kind: "tool_use", Name: p.FunctionCall.Name, Text: geminiArgs(p.FunctionCall.Args), At: at})
+				add(false, Part{Role: "assistant", Kind: "tool_use", Name: p.FunctionCall.Name, Text: geminiArgs(p.FunctionCall.Args), At: at, Parent: parent})
 			case p.FunctionResponse != nil:
 				found = true
-				add(false, Part{Role: "tool", Kind: "tool_result", Name: p.FunctionResponse.Name, Text: qwenResponse(p.FunctionResponse.Response), At: at})
+				add(false, Part{Role: "tool", Kind: "tool_result", Name: p.FunctionResponse.Name, Text: qwenResponse(p.FunctionResponse.Response), At: at, Parent: parent})
 			case strings.TrimSpace(p.Text) != "":
 				found = true
 				part := textPart(role, p.Text)
 				part.At = at
+				part.Parent = parent
 				add(role == "user", part)
 			}
 		}
