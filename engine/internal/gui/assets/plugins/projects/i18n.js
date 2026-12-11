@@ -158,6 +158,8 @@ agentferry.strings({
     "agentferry knows of no project subagents folder this agent reads": "agentferry 还不知道这个 Agent 会读取哪个项目子 Agent 目录",
     "agentferry knows of no project hooks file this agent reads": "agentferry 还不知道这个 Agent 会读取哪个项目钩子文件",
     "hooks aren't carried between agents yet": "钩子暂时还不能在 Agent 之间迁移",
+    "model and provider settings aren't carried between agents yet": "模型和提供商设置暂时还不能在 Agent 之间迁移",
+    "agent-specific ignore rules aren't carried between agents yet": "某个 Agent 专用的忽略规则暂时还不能在 Agent 之间迁移",
     "agentferry knows of no project MCP file this agent reads": "agentferry 还不知道这个 Agent 会读取哪个项目 MCP 文件",
   },
   "zh-TW": {
@@ -176,6 +178,8 @@ agentferry.strings({
     "agentferry knows of no project subagents folder this agent reads": "agentferry 還不知道這個 Agent 會讀取哪個專案子 Agent 目錄",
     "agentferry knows of no project hooks file this agent reads": "agentferry 還不知道這個 Agent 會讀取哪個專案鉤子檔案",
     "hooks aren't carried between agents yet": "鉤子暫時還不能在 Agent 之間移轉",
+    "model and provider settings aren't carried between agents yet": "模型與供應商設定暫時還不能在 Agent 之間移轉",
+    "agent-specific ignore rules aren't carried between agents yet": "某個 Agent 專用的忽略規則暫時還不能在 Agent 之間移轉",
     "agentferry knows of no project MCP file this agent reads": "agentferry 還不知道這個 Agent 會讀取哪個專案 MCP 檔案",
   },
   ja: {
@@ -194,6 +198,8 @@ agentferry.strings({
     "agentferry knows of no project subagents folder this agent reads": "このエージェントが読むプロジェクトサブエージェントフォルダーを agentferry はまだ知りません",
     "agentferry knows of no project hooks file this agent reads": "このエージェントが読むプロジェクトフックファイルを agentferry はまだ知りません",
     "hooks aren't carried between agents yet": "フックはまだエージェント間で移せません",
+    "model and provider settings aren't carried between agents yet": "モデルとプロバイダーの設定はまだエージェント間で移せません",
+    "agent-specific ignore rules aren't carried between agents yet": "エージェント固有の無視ルールはまだエージェント間で移せません",
     "agentferry knows of no project MCP file this agent reads": "このエージェントが読むプロジェクト MCP ファイルを agentferry はまだ知りません",
   },
   de: {
@@ -212,6 +218,8 @@ agentferry.strings({
     "agentferry knows of no project subagents folder this agent reads": "agentferry kennt keinen Projekt-Subagenten-Ordner, den dieser Agent liest",
     "agentferry knows of no project hooks file this agent reads": "agentferry kennt keine Projekt-Hooks-Datei, die dieser Agent liest",
     "hooks aren't carried between agents yet": "Hooks werden noch nicht zwischen Agenten übernommen",
+    "model and provider settings aren't carried between agents yet": "Modell- und Anbieter-Einstellungen werden noch nicht zwischen Agenten übernommen",
+    "agent-specific ignore rules aren't carried between agents yet": "Agent-spezifische Ignore-Regeln werden noch nicht zwischen Agenten übernommen",
     "agentferry knows of no project MCP file this agent reads": "agentferry kennt keine Projekt-MCP-Datei, die dieser Agent liest",
   },
 });

@@ -212,6 +212,54 @@ func TestPlanSameAgent(t *testing.T) {
 	}
 }
 
+// TestPlanNamesWhatItCantCarry: a model choice and an agent-specific ignore
+// file are in the plan as unsupported, so the preview says they stay; a
+// settings file with neither is not mentioned.
+func TestPlanNamesWhatItCantCarry(t *testing.T) {
+	dir := t.TempDir()
+	mustWrite(t, filepath.Join(dir, ".claude", "settings.json"), `{"model":"opus","permissions":{"deny":["Bash(rm)"]}}`)
+	mustWrite(t, filepath.Join(dir, "CLAUDE.md"), "rules\n")
+	mustWrite(t, filepath.Join(dir, ".cursorignore"), "build/\n")
+
+	p, err := Plan(Request{Dir: dir, From: "claude", To: "codex"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasItemFrom(p.Items, Settings, Unsupported, ".claude/settings.json") {
+		t.Errorf("items = %+v, want the model setting named", p.Items)
+	}
+	if hasAction(p.Items, Ignore, Unsupported) {
+		t.Errorf("items = %+v, want no ignore file of Claude's named", p.Items)
+	}
+	// Cursor's own ignore file is the one a switch from Cursor can't carry.
+	pc, err := Plan(Request{Dir: dir, From: "cursor", To: "codex"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasItemFrom(pc.Items, Ignore, Unsupported, ".cursorignore") {
+		t.Errorf("items = %+v, want the ignore file named", pc.Items)
+	}
+
+	// Cursor is the agent whose ignore file it is; Codex has none to name.
+	p2, err := Plan(Request{Dir: dir, From: "codex", To: "claude"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasAction(p2.Items, Settings, Unsupported) || hasAction(p2.Items, Ignore, Unsupported) {
+		t.Errorf("items = %+v, want nothing of Codex's named", p2.Items)
+	}
+
+	plain := t.TempDir()
+	mustWrite(t, filepath.Join(plain, ".claude", "settings.json"), `{"permissions":{"allow":["Read"]}}`)
+	p3, err := Plan(Request{Dir: plain, From: "claude", To: "codex"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasAction(p3.Items, Settings, Unsupported) {
+		t.Errorf("items = %+v, want a settings file without a model left out", p3.Items)
+	}
+}
+
 func mustWrite(t *testing.T, p, text string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -243,6 +291,15 @@ func hasItem(items []Item, kind, action, target string) bool {
 func hasItemNamed(items []Item, kind, action, name string) bool {
 	for _, it := range items {
 		if it.Kind == kind && it.Action == action && it.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+func hasItemFrom(items []Item, kind, action, source string) bool {
+	for _, it := range items {
+		if it.Kind == kind && it.Action == action && it.Source == source {
 			return true
 		}
 	}

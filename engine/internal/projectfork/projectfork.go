@@ -54,6 +54,8 @@ const (
 	MCP          = "mcp"
 	Subagents    = "subagents"
 	Hooks        = "hooks"
+	Settings     = "settings"
+	Ignore       = "ignore"
 	Conversation = "session"
 )
 
@@ -143,6 +145,8 @@ func Plan(r Request) (Result, error) {
 	out.Items = append(out.Items, skillsPlan(r.Dir, r.From, r.To)...)
 	out.Items = append(out.Items, subagentsPlan(r.Dir, r.From, r.To)...)
 	out.Items = append(out.Items, mcpPlan(r.Dir, r.From, r.To)...)
+	out.Items = append(out.Items, settingsPlan(r.Dir, r.From)...)
+	out.Items = append(out.Items, ignorePlan(r.Dir, r.From)...)
 	out.Items = append(out.Items, hooksPlan(r.Dir, r.From, r.To)...)
 	if r.Relay != nil {
 		out.Relay = r.Relay
@@ -332,6 +336,129 @@ func hooksPlan(dir, from, to string) []Item {
 		return []Item{{Kind: Hooks, Action: Unsupported, Source: src, Note: "agentferry knows of no project hooks file this agent reads"}}
 	}
 	return []Item{{Kind: Hooks, Action: Unsupported, Source: src, Target: library.ProjectHooksFile(to), Note: "hooks aren't carried between agents yet"}}
+}
+
+// projectSettingsFiles are the project files an agent may keep its model and
+// provider choice in. They are read to say a switch won't carry that choice;
+// a file with none of the keys modelSettingsKeys names is left out of the
+// plan, as it holds something else (permissions, plugins) a switch doesn't
+// touch either.
+var projectSettingsFiles = map[string][]string{
+	"claude":   {".claude/settings.json", ".claude/settings.local.json"},
+	"codex":    {".codex/config.toml"},
+	"gemini":   {".gemini/settings.json"},
+	"qwen":     {".qwen/settings.json"},
+	"qoder":    {".qoder/settings.json"},
+	"qoder-cn": {".qoder/settings.json"},
+	"opencode": {"opencode.json", "opencode.jsonc", ".opencode/opencode.json"},
+}
+
+var modelSettingsKeys = []string{"model", "provider", "providers", "model_provider", "modelprovider"}
+
+func settingsPlan(dir, from string) []Item {
+	var out []Item
+	for _, rel := range projectSettingsFiles[from] {
+		p := filepath.Join(dir, filepath.FromSlash(rel))
+		b, err := os.ReadFile(p)
+		if err != nil || !hasModelSetting(rel, b) {
+			continue
+		}
+		out = append(out, Item{Kind: Settings, Action: Unsupported, Source: rel, Note: "model and provider settings aren't carried between agents yet"})
+	}
+	return out
+}
+
+// hasModelSetting says a settings file picks a model or a provider, by the
+// keys it has: a TOML file's lines, a JSON/JSONC/YAML file's key names.
+func hasModelSetting(rel string, b []byte) bool {
+	low := strings.ToLower(filepath.Base(rel))
+	if strings.HasSuffix(low, ".toml") || strings.HasSuffix(low, ".yaml") || strings.HasSuffix(low, ".yml") {
+		for _, line := range strings.Split(string(b), "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			if strings.HasPrefix(line, "[model_providers") {
+				return true
+			}
+			k, _, ok := strings.Cut(line, "=")
+			if !ok {
+				continue
+			}
+			if isModelKey(strings.TrimSpace(k)) {
+				return true
+			}
+		}
+		return false
+	}
+	raw := b
+	if !json.Valid(raw) {
+		raw = jsonc.ToJSON(raw)
+	}
+	var v any
+	if json.Unmarshal(raw, &v) != nil {
+		return false
+	}
+	return anyModelKey(v)
+}
+
+func anyModelKey(v any) bool {
+	switch x := v.(type) {
+	case map[string]any:
+		for k, val := range x {
+			if isModelKey(k) {
+				return true
+			}
+			if anyModelKey(val) {
+				return true
+			}
+		}
+	case []any:
+		for _, val := range x {
+			if anyModelKey(val) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func isModelKey(k string) bool {
+	k = strings.ToLower(strings.Trim(k, "\"' "))
+	for _, m := range modelSettingsKeys {
+		if k == m {
+			return true
+		}
+	}
+	// a provider's endpoint or key is a provider setting too: an env var in
+	// Claude Code's settings, or a provider block's key
+	return strings.HasSuffix(k, "_base_url") || strings.HasSuffix(k, "_api_key") ||
+		strings.HasSuffix(k, "_auth_token") || k == "apikeyhelper"
+}
+
+// projectIgnoreFiles are the agent-specific ignore files an agent reads in a
+// project, by agent. A switch keeps the folder, so .gitignore — which every
+// agent here honors — needs nothing; these don't transfer, as each agent
+// reads only its own name.
+var projectIgnoreFiles = map[string]string{
+	"cursor":   ".cursorignore",
+	"aider":    ".aiderignore",
+	"cline":    ".clineignore",
+	"continue": ".continueignore",
+	"roo":      ".rooignore",
+}
+
+func ignorePlan(dir, from string) []Item {
+	name := projectIgnoreFiles[from]
+	if name == "" {
+		return nil
+	}
+	p := filepath.Join(dir, filepath.FromSlash(name))
+	fi, err := os.Stat(p)
+	if err != nil || fi.IsDir() || fi.Size() == 0 {
+		return nil
+	}
+	return []Item{{Kind: Ignore, Action: Unsupported, Source: name, Note: "agent-specific ignore rules aren't carried between agents yet"}}
 }
 
 // entriesIn lists a folder's entries, directories only (skills) or files
