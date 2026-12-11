@@ -1,0 +1,14 @@
+.git
+.github
+node_modules
+dist
+release
+engine/bin
+engine/agentferry
+engine/agentferry.exe
+engine/.overlay
+engine/internal/gui/assets.zip
+coverage
+docs
+*.log
+.DS_Store

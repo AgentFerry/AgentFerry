@@ -1,0 +1,38 @@
+package davsync
+
+import (
+	"testing"
+
+	"github.com/agentferry/agentferry/engine/internal/backup"
+	"github.com/agentferry/agentferry/engine/internal/provider"
+)
+
+// Whether a Remote agentferry that is this agentferry is used anyway is this
+// computer's own (provider.Mirror keeps it): on the other computer the
+// same provider points at a agentferry that is not that one (hanslin1666 on
+// Discord). Changing it uploads nothing.
+func TestKeepSelfIsNoChange(t *testing.T) {
+	p := provider.Provider{ID: "rem", Name: "Rem", Preset: provider.RemoteAgentFerryPreset}
+	b := backup.Bundle{Providers: []provider.Provider{p}}
+	p.KeepSelf = true
+	kept := backup.Bundle{Providers: []provider.Provider{p}}
+	if hashes(b)["providers"] != hashes(kept)["providers"] {
+		t.Fatal("Use it anyway changed the providers hash")
+	}
+	if !kept.Providers[0].KeepSelf {
+		t.Fatal("hashing changed the bundle")
+	}
+}
+
+// Codex's automatic-switch choice under Only switch (#8542) is this
+// computer's own too, as AutoSwitch is: Mirror keeps it, so turning it off
+// uploads nothing.
+func TestAutoSwitchChoiceIsNoChange(t *testing.T) {
+	p := provider.Provider{ID: "codex", Name: "Codex", SwitchOnly: true}
+	b := backup.Bundle{Providers: []provider.Provider{p}}
+	p.AutoSwitch, p.AutoSwitchSet = false, true
+	kept := backup.Bundle{Providers: []provider.Provider{p}}
+	if hashes(b)["providers"] != hashes(kept)["providers"] {
+		t.Fatal("turning Codex's automatic switch off changed the providers hash")
+	}
+}

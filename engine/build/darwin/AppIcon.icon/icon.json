@@ -1,0 +1,24 @@
+{
+  "fill-specializations" : [
+    { "value" : { "linear-gradient" : [ "srgb:0.86667,0.96863,0.92549,1.00000", "srgb:0.74902,0.90980,0.85882,1.00000" ] } },
+    { "appearance" : "dark", "value" : { "linear-gradient" : [ "srgb:0.07843,0.34118,0.29412,1.00000", "srgb:0.03922,0.20392,0.17647,1.00000" ] } }
+  ],
+  "groups" : [
+    {
+      "layers" : [
+        {
+          "image-name" : "agentferry.png",
+          "name" : "agentferry",
+          "fill-specializations" : [
+            { "value" : { "solid" : "srgb:0.04314,0.23137,0.19608,1.00000" } },
+            { "appearance" : "dark", "value" : { "solid" : "srgb:0.36863,0.91765,0.83137,1.00000" } },
+            { "appearance" : "tinted", "value" : { "solid" : "srgb:1.00000,1.00000,1.00000,1.00000" } }
+          ]
+        }
+      ],
+      "shadow" : { "kind" : "neutral", "opacity" : 0.5 },
+      "translucency" : { "enabled" : false, "value" : 0.5 }
+    }
+  ],
+  "supported-platforms" : { "squares" : [ "macOS" ] }
+}

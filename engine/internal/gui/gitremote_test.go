@@ -1,0 +1,82 @@
+package gui
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func writeGitConfig(t *testing.T, dir, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".git", "config"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGitRemoteIdentifiesAClone(t *testing.T) {
+	root := t.TempDir()
+	writeGitConfig(t, root, `[core]
+	repositoryformatversion = 0
+[remote "upstream"]
+	url = https://example.com/other/repo.git
+[remote "origin"]
+	url = https://user:secret-token@GitHub.com/Owner/Repo.git
+	fetch = +refs/heads/*:refs/remotes/origin/*
+`)
+	sub := filepath.Join(root, "pkg", "deep")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got := gitRemote(sub)
+	if got != "github.com/Owner/Repo" {
+		t.Fatalf("gitRemote = %q", got)
+	}
+	if strings.Contains(got, "secret") {
+		t.Fatal("the remote kept credentials")
+	}
+}
+
+func TestGitRemoteForms(t *testing.T) {
+	for raw, want := range map[string]string{
+		"git@github.com:owner/repo.git":           "github.com/owner/repo",
+		"ssh://git@github.com:22/owner/repo.git":  "github.com/owner/repo",
+		"https://github.com/owner/repo":           "github.com/owner/repo",
+		"https://github.com/owner/repo/":          "github.com/owner/repo",
+		"https://gitlab.example.com/a/b/c.git":    "gitlab.example.com/a/b/c",
+		"http://user:pw@host.example.com/x/y.git": "host.example.com/x/y",
+		"/local/path/repo.git":                    "",
+		"file:///local/path/repo.git":             "",
+		"":                                        "",
+	} {
+		if got := normalizeGitURL(raw); got != want {
+			t.Errorf("normalizeGitURL(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}
+
+func TestGitRemoteWorktree(t *testing.T) {
+	root := t.TempDir()
+	writeGitConfig(t, filepath.Join(root, "main"), `[remote "origin"]
+	url = git@github.com:owner/repo.git
+`)
+	wt := filepath.Join(root, "worktree")
+	if err := os.MkdirAll(wt, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wt, ".git"), []byte("gitdir: ../main/.git\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := gitRemote(wt); got != "github.com/owner/repo" {
+		t.Fatalf("worktree remote = %q", got)
+	}
+}
+
+func TestGitRemoteWithoutARepository(t *testing.T) {
+	if got := gitRemote(t.TempDir()); got != "" {
+		t.Fatalf("a plain folder has remote %q", got)
+	}
+}

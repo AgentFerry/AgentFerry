@@ -1,183 +1,67 @@
-# Build a Windows `.exe`
+# Build the Windows app
 
-AgentFerry ships an Electron shell. On Windows, `electron-builder` produces either:
+AgentFerry is a Go/Wails program, not an Electron app. On Windows the build is pure Go — no cgo, no GTK — and it cross-compiles both architectures from one Windows machine.
 
-- an **NSIS installer** — `release\AgentFerry-0.1.0-x64.exe`; and/or
-- an **unpacked app folder** — `release\win-unpacked\AgentFerry.exe`, runnable without installation.
+## Requirements
 
-Build on Windows for Windows. Cross-building from Linux/macOS is possible with Wine but is not the supported path.
+- Windows 10/11
+- Go **1.26.8+** — `go version` (the build fetches the exact toolchain automatically when it is missing)
+- Node.js **22+** — only for the build scripts
+- WebView2 — installed by default on Windows 11 and current Windows 10; the installer-free app needs it at runtime
 
-## 1. Requirements
-
-- Windows 10/11 (x64; arm64 is supported by the config)
-- Node.js **22.5+** — `node -v`
-- npm 10+
-- ~1 GB free disk for `node_modules`, Electron and the build output
-- Internet on the first build (Electron + NSIS tooling are downloaded once and cached)
-
-The repository does not commit `node_modules` or `dist`; install and build first.
-
-## 2. Install and build
-
-Open **PowerShell** in the project folder:
+## Build and run
 
 ```powershell
-cd D:\work\agent-session-switch
-
-npm ci                 # or: npm install
-npm run build          # TypeScript -> dist/
+npm run build     # -> engine\bin\agentferry.exe, linked as a GUI program
+npm start         # open it
+npm run smoke     # optional: start it headless, check the web surface, stop it
 ```
 
-Smoke-test the desktop shell before packaging:
+`npm run build` runs `go build -tags "production grpcnotrace"` with `-H windowsgui`, so launching the exe opens the window without a console.
+
+### Icon, version and manifest
+
+A Windows program's icon is a resource linked into the exe, not a file beside
+it. `npm run build` therefore generates the resources with `go-winres` (pinned
+to `v0.3.3` in `scripts/build-app.mjs`) before `go build`, from
+`engine/build/windows/winres.json`:
+
+- the icon group in nine sizes, drawn from the swallow mark by
+  `cd engine && make icons`;
+- a per-monitor-v2 DPI-aware manifest, so the window is not blurry on a scaled
+  display;
+- the version resource taken from `package.json`.
+
+The resulting `rsrc_windows_<arch>.syso` is linked into the exe and deleted
+once the build finishes. `cd engine && make build` does the same on Windows,
+and so do the headless (`npm run build -- --headless`), CLI (`make cli`,
+`make release-cli`), release and server recipes: every Windows exe this
+repository builds carries the icon. `node scripts/release.mjs --windows` also
+links the resources into the console launcher (`agentferry.com`).
+A bare `go build` has no such resource and shows the generic Go icon — use one
+of the two commands above. The release build embeds the same resource with its
+own file version.
+
+Icons on macOS and Linux builds: [docs/BUILD-ICONS.md](BUILD-ICONS.md).
+
+## Package a release build
 
 ```powershell
-npm run desktop
+node scripts/release.mjs --windows
 ```
 
-If that window opens and the dashboard works, packaging will work.
+This reproduces the engine's `make release-windows`:
 
-## 3. Build the installer
+1. generates the exe icon and version resources with `go-winres`;
+2. builds the console launcher (`internal/update/launcher-<arch>.com`) that a terminal runs for `agentferry`;
+3. packs the UI assets into `internal/gui/assets.zip`;
+4. builds `release\agentferry-windows-amd64.exe` and `release\agentferry-windows-arm64.exe`.
 
-```powershell
-npm run dist:win
-```
+The release is unsigned; Windows SmartScreen may warn on first run. Sign it with your own certificate (or sign in CI with a stored one) if you distribute it widely.
 
-This runs the TypeScript build and then `electron-builder --win nsis --x64`.
+## See also
 
-Output:
-
-```text
-release\
-├── AgentFerry-0.1.0-x64.exe          ← installer
-├── win-unpacked\                     ← the installed app, unpacked
-└── builder-effective-config.yaml
-```
-
-The NSIS installer is per-user by default, lets the user choose the install directory, and creates Start Menu / desktop shortcuts. It is not code-signed, so Windows SmartScreen may show “Windows protected your PC” — choose **More info → Run anyway** for a local build.
-
-### Build both x64 and arm64
-
-The repository config lists both architectures:
-
-```powershell
-npm run dist
-```
-
-On Windows this produces `AgentFerry-0.1.0-x64.exe` and `AgentFerry-0.1.0-arm64.exe`. Use `dist:win` if you only need x64 and want a faster build.
-
-## 4. Build a portable folder (no installer)
-
-```powershell
-npm run pack:win
-```
-
-Output:
-
-```text
-release\win-unpacked\AgentFerry.exe
-```
-
-Double-click `AgentFerry.exe`, or zip the whole `win-unpacked` folder to distribute it. Keep the folder intact; the executable needs the adjacent `resources`, `locales` and DLLs.
-
-## 5. Where the app stores data
-
-```text
-%USERPROFILE%\.agentferry\
-├── index.json
-├── config.json
-└── handoffs\
-```
-
-The Electron app starts the same loopback service as `agentferry serve`. The installer does not bundle any user sessions. On first launch the dashboard offers **Scan now**.
-
-## 6. Troubleshooting
-
-### Electron download fails (`socket hang up`, timeout)
-
-Electron’s postinstall downloads a ~100 MB binary. Retry, or use a mirror:
-
-```powershell
-$env:ELECTRON_MIRROR="https://npmmirror.com/mirrors/electron/"
-npm install
-```
-
-If `electron-builder` itself fails downloading NSIS/winCodeSign tools:
-
-```powershell
-$env:ELECTRON_BUILDER_BINARIES_MIRROR="https://npmmirror.com/mirrors/electron-builder-binaries/"
-npm run dist:win
-```
-
-The CLI and tests do **not** need the Electron binary; only `desktop`, `pack` and `dist` do.
-
-### `Cannot create symbolic link` / winCodeSign extraction error
-
-Windows needs symlink permission to extract the signing tool. Enable **Settings → Privacy & security → For developers → Developer Mode**, or run the terminal as Administrator once, then retry.
-
-### `EPERM`, file locked, or antivirus blocks the build
-
-- Close any running `AgentFerry.exe`.
-- Add the project folder and `release\` to your antivirus exclusions.
-- Do not build into a OneDrive-synced folder while it is syncing.
-- `rmdir /s /q release` and retry.
-
-### arm64 build fails on an x64 machine
-
-Use the x64-only command:
-
-```powershell
-npm run dist:win
-```
-
-### App opens a blank window
-
-Run the packaged app from PowerShell to see main-process errors:
-
-```powershell
-.\release\win-unpacked\AgentFerry.exe
-```
-
-Make sure `npm run build` completed and `dist\src\server.js`, `ui\index.html` and `electron\main.cjs` exist. Re-run `npm run pack:win` after any source change.
-
-### SmartScreen warns about the installer
-
-Expected for an unsigned build. For public distribution, buy a code-signing certificate and set:
-
-```powershell
-$env:CSC_LINK="C:\path\to\certificate.pfx"
-$env:CSC_KEY_PASSWORD="..."
-npm run dist:win
-```
-
-Never commit the certificate or password.
-
-### I want a different name/version/icon
-
-- Product name and installer options: `electron-builder.yml`
-- Version: `package.json`
-- Icon: `build/icon.ico` (Windows), `build/icon.png` (macOS/Linux source)
-
-## 7. What is packaged
-
-`electron-builder.yml` includes only:
-
-```text
-dist/**          compiled core, CLI, server, adapters (tests excluded)
-ui/**            dashboard + demo
-electron/**      main.cjs + preload.cjs
-package.json
-README.md
-LICENSE
-```
-
-Production dependencies (`fzstd`, `sql.js`) are included automatically. `sql.js` wasm is kept available inside the asar; the server falls back to it when Electron’s Node runtime does not expose `node:sqlite`.
-
-## 8. Verify the build
-
-1. Launch `AgentFerry.exe`.
-2. Click **Scan now**; confirm your agents appear in the left rail.
-3. Open a session, click **Ferry to another agent**, choose Codex or Claude Code.
-4. Confirm the continuity report appears.
-5. For a native ferry, run the displayed `codex resume …` / `claude --resume …` from the target working directory and verify the session is listed.
-
-The test suite (`npm test`) proves the writers and source-immutability invariants with fixtures, but the final `resume` check should be done against your installed agent versions.
+- [docs/BUILD-ICONS.md](BUILD-ICONS.md) — icons on every platform's builds
+- [docs/ENGINE.md](ENGINE.md) — how the app is built and what is in it
+- [docs/RELEASING.md](RELEASING.md) — the release workflow
+- [engine/Makefile](../engine/Makefile) — the engine's own build targets

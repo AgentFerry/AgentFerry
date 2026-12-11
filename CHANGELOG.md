@@ -1,5 +1,311 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **One client stack, the same as Magpie.** The desktop app is now the Go/Wails
+  engine itself — one binary with a window, a tray icon, a TUI, a web UI and a
+  CLI — in place of the Electron shell and the Node dashboard. It is built with
+  `npm run build` (or `cd engine && make build`), packaged by
+  `node scripts/release.mjs`, and the Docker image is the same program built
+  headless (`nogui`). Provider accounts, routing, privacy masking, the Library,
+  memory, sync and the session library all live in the same process and share
+  one settings file.
+- The whole UI uses the light mint / deep teal palette in both themes, matching
+  the swallow mark.
+- **Default ports that don't collide.** The gateway, the web UI and the
+  dedicated server now default to **17625**, **17630** and **17640**, in place
+  of `3425`, `3430` and `3440`. `3425` is Magpie's own default — the engine
+  inherited it as a fork — and the old block also fell inside Windows' dynamic
+  exclusion ranges on some machines. The new block is outside Linux's and
+  Windows' ephemeral ranges and is not a port Ollama, LM Studio, common dev
+  servers or databases take. The policy and every place a change has to be
+  made: [docs/PORTS.md](docs/PORTS.md).
+- **Every platform's builds carry their icon.** Windows exes link in the icon
+  group, DPI-aware manifest and version with `go-winres` from
+  `build/windows/winres.json` before `go build` — the desktop app, the headless
+  app, the CLI (including cross-built releases), the console launcher and the
+  server. macOS builds produce `AgentFerry.app` with `Info.plist`,
+  `agentferry.icns` and `Assets.car`, since macOS reads the icon from the
+  bundle. Linux ELF binaries have nowhere to carry one, so the build and the
+  release tarball ship `agentferry.desktop` and `agentferry.png` beside the
+  binary. Detail: [docs/BUILD-ICONS.md](docs/BUILD-ICONS.md).
+- **The engine is level with upstream Magpie again.** The vendored engine now
+  carries everything upstream `yetone/magpie` changed between
+  `b751729b` (the old pin) and `d818f697` — 126 commits across providers,
+  routing, the gateway, sessions, the CLI, the plugin host and the GUI,
+  including new providers, Orca chat titles and a long list of provider and
+  GUI fixes. [`engine/UPSTREAM`](engine/UPSTREAM) names the new pin.
+- **The plugin ecosystem works again.** The rebrand had renamed identifiers
+  that belong to Magpie's real, published ecosystem rather than to this
+  product: the market's `registry.json` URL, the `@magpie-community/` npm
+  scope, the `magpie` key of `package.json` (`magpie.middleware`,
+  `magpie.page`, `magpie.icon`, …), the `magpie-page` keyword and the
+  `magpie-plugin` GitHub topic. None of the rebranded ones existed, so the
+  market fell back to its 17 built-in entries and every one of them read
+  **Coming soon**: no plugin could be installed, and no Magpie plugin's
+  page, middleware or agent was recognized. Those identifiers are the
+  published ones again, so Discover lists the community's plugins and the
+  agents' auth plugins install as they do in Magpie; the product name stays
+  AgentFerry everywhere else. Plugin pages also answer to the `magpie.*`
+  bridge name they were published with (beside `agentferry.*`), and
+  `engines.magpie` is judged against `plugin.MagpieCompatVersion` (the Magpie
+  release this engine is level with, 0.1.6127), since Magpie's 0.1.<build>
+  version series is unrelated to AgentFerry's own release numbers.
+
+### Added
+
+- **Projects first, across agents.** The window now opens on **Projects**:
+  every folder the agents on this computer worked in, the agents that ran in
+  each (Claude Code, Codex, OpenCode, Grok Build, Pi, omp, DeepSeek Harness,
+  …) and its newest conversations. A project unfolds to its recent sessions,
+  each opening the Sessions page on it, and its newest conversation can be
+  carried into another agent there — a new session of that agent's, listed in
+  Sessions (`/api/projects`). Projects can be read one agent at a time: a chip
+  for every agent that worked here narrows the list to its projects, its own
+  session counts and its own newest sessions, while All agents keeps the
+  cross-agent view. Sessions, the second page, groups each agent's sessions by
+  the project folder they ran in, and a session's details name its folder.
+  Agents is the third page; Providers, Routing and Gateway follow. The list is
+  the same scan the Sessions page reads, folders apps and the system made left
+  out.
+- **Server administration, audit and version negotiation.** A deployment can
+  name its first administrator (`AGENTFERRY_ADMIN_USER` /
+  `AGENTFERRY_ADMIN_PASSWORD`, ignored once an administrator exists); that
+  account lists, creates, resets, disables and promotes accounts at
+  `/v2/admin`, and every admin read or change is written to `audit_events`
+  (`GET /v2/admin/accounts/{id}/audit`). `GET /v2/info` answers the server's version,
+  protocol 2, its features, `min_client_version` and whether registration is
+  on. A client older than the floor is refused writes with 426; repeated
+  failed logins are locked out for a while; a database newer than the binary
+  refuses to start instead of being read half-knowingly. `server/.env.example`
+  and `server/docker-compose.yml` carry the administrator and version
+  variables.
+- **Clients say who they are.** `serverlink` sends `X-AgentFerry-Client` (the
+  build's version) on every call, and `serverlink.InfoOf` reads `/v2/info` so
+  the app can show the server's release before signing in. A push also scrubs
+  the session's folder and project name, not only its words.
+- **Gemini CLI's sessions are listed.** They were found and their usage
+  counted, but the Sessions page never showed them. Both of its file forms
+  (the rewritten `session-*.json` snapshot and the append-only `.jsonl`) are
+  now read — title, folder where Gemini names it, prompts, replies, tokens,
+  tools — and their conversations open and can be pushed
+  (`internal/sessions/gemini.go`).
+- **Session-store locations, confirmed by priority.** Every agent whose
+  sessions AgentFerry reads now resolves its store in a fixed order — the folder
+  the user named for it, else the agent's own configuration (its env variable,
+  then the platform default, plus every extra account or profile home) — and the
+  Sessions page's **Storage** dialog shows, per agent, the folders in effect,
+  why each was chosen (set here, `$VAR`, another account, also read, default)
+  and whether it exists. A store that moved, a second account, or a build that
+  ignores its usual home can be pointed at by hand: the dialog adds or replaces
+  folders, "Use the folders it finds" restores the agent's own resolution, and
+  the setting is kept in `settings.json`'s `sessionStores` (GET/POST
+  `/api/session-stores`). It covers Claude Code, Codex, DeepSeek Harness,
+  OpenCode, Pi, omp, Kimi, Grok, Hermes, ZCode, Cursor, Raft, Cindy, Step Code,
+  Cline, Qoder, WorkBuddy, CodeBuddy, Droid, Alma, OpenMausBot, CatPaw, Dim,
+  LiveAgent, MiniMax Code, agy and Devin.
+- **A server of its own, and a Server page in every client.** `server/` is a
+  separate Go module and deployment — Postgres with pgvector, SQL migrations
+  applied by the binary, Argon2id password hashes, SHA-256 device tokens — that
+  gives every computer of one **server account** (not any agent's sign-in) a
+  place to push its projects and conversations. The client's new **Server**
+  page connects to it, lists the account's devices and everything they pushed,
+  reads a conversation whole, saves it, and shares chosen projects or
+  conversations to chosen devices; the receivers find them under **Inbox**,
+  save them to `<config>/agentferry/server-pulls/`, and mark them done. The
+  server's library holds skills, MCP servers, prompts and knowledge items for
+  every connected computer. Pushes send only what changed since the last one
+  (hashes kept in `server-link.json`, 0600) and are scrubbed of keys, tokens
+  and passwords first. `docker compose up -d` in `server/` keeps all state
+  under `server/data/` (`postgres/`, `files/`) and publishes only the API's
+  port (17640); registration can be turned off once the first account exists.
+  Guide: [server/README.md](server/README.md).
+- **A knowledge base the server writes and searches.** `POST /v2/knowledge/ingest`
+  splits conversations, documents and notes into overlapping chunks and keeps
+  them per account, deduplicated by content hash; `GET /v2/knowledge/search`
+  finds them by vector when an OpenAI-compatible embedding endpoint is
+  configured (`AGENTFERRY_EMBEDDING_*`) and by full-text and substring match
+  when it is not. `POST /v2/knowledge/extract` lets the deployment's model
+  write a document from selected conversations (`AGENTFERRY_LLM_*`). The
+  client's Library tab searches the base, and every conversation's
+  **Knowledge** action keeps it as it is or generates a draft.
+- **Deployments that upgrade, back up and sit behind TLS.** `server/`
+  `docker-compose.yml` has profiles: `core` (Postgres and the server),
+  `standard` (plus the backup sidecar) and `full` (plus Caddy, TLS before
+  internet exposure); images are pinned, `migrate` runs the schema one-shot,
+  and `scripts/backup.sh` / `restore.sh` keep and restore a snapshot. CI runs
+  the server tests against pgvector and replays golden pushes from a protocol
+  1 and a protocol 2 client.
+- **Projects identified by their git origin.** Two checkouts of one repository
+  are one project on the Projects page: the project's key is its normalized
+  `origin` remote when it has one (credentials, ports and `.git` stripped),
+  the folder otherwise, and the remote is shown beside the path. Claude
+  Desktop's Cowork sessions are discovered at any depth near its data folder
+  instead of one fixed three-level glob, and Gemini's folder is marked with
+  where it came from (`cwd_from`), including when it was only a hash. MiniMax
+  Code's sessions (a folder per session under `v2/sessions/…`) are listed and
+  open like every other agent's.
+- **Incremental sync, deletions and compression.** A push sends only changed
+  conversations; one that only grew goes as a continuation (`base_hash` +
+  `parts_from`) the server appends, and a continuation of a version the server
+  doesn't hold comes back in `stale` for the client to resend whole. Deleting a
+  conversation or project tells the server through `removed`, which drops its
+  copy and records a **tombstone** (`GET /v2/sync/tombstones`) for the
+  account's other computers. Request bodies may be sent with
+  `Content-Encoding: zstd`. Both are features: a server or client that didn't
+  negotiate `delta` or `zstd` is never sent either. The migration runner takes
+  a Postgres advisory lock, so two servers starting at once can't race the
+  same migration.
+- **A conversation taken from a server carries on here.** The Server page's
+  session view has **Carry into an agent**: the conversation is written into
+  Claude Code, Codex, Grok Build, Pi or oh-my-pi's own store on this computer
+  as a new session of that agent, in the folder it ran in, and opens from the
+  agent's history (`sessions.CarryArchive`, the same converter the Sessions
+  page's carry uses). Saving the JSON under `server-pulls/` stays available.
+- **Conversation archive on a self-hosted server.** Desktops push the sessions
+  of their agents to another AgentFerry (a Remote agentferry provider) with
+  `agentferry archive push`, and read back what the user's other computers
+  pushed with `agentferry archive list|pull|users|rm`. The server keeps one
+  folder per gateway-key user, one per agent inside it, and one JSON file per
+  conversation under `<config>/agentferry/archive/<user>/<agent>/<id>.json`;
+  pushes are
+  content-hashed (a conversation already held is not written again), read only
+  for agents allowed in Settings › Sessions, and scrubbed of API keys, tokens
+  and passwords unless `--no-redact`. The server answers the archive at
+  `/v1/agentferry/archive` on the gateway port with the gateway key, and reads
+  every user's folder when asked from the server itself. The Library (skills,
+  prompts, MCP servers) continues to flow from the server to the desktops
+  through the same Remote agentferry provider — extraction of archived
+  conversations into the server's Library is the next step.
+- **Importing a Magpie installation.** `agentferry import magpie` (and
+  **Settings › Sync › From Magpie** in the app) brings a Magpie config folder
+  into AgentFerry's: providers, gateway keys, settings, the Library
+  (instructions, MCP servers, skills), memory, MCP sign-ins, sync setup and
+  the app sign-ins. It finds `~/.config/magpie` by itself, previews with
+  `--dry-run`, and merges: entries AgentFerry doesn't have are added (by id
+  for providers and keys, by key for settings), AgentFerry's own stay.
+  `--replace` copies Magpie's file over where both have one, keeping the old
+  file under `import-backup-<time>/`. The plugin list and its files are
+  opt-in (`--plugins`). Caches, usage history, per-computer ids and
+  downloaded plugin code are never imported; the source is read only.
+- **A Docker stack whose data is visible.** `docker-compose.yml` keeps
+  everything under `data/` beside it (`config/`, `home/`, `cache/`,
+  `xdg-data/`, `state/`, and the databases' own folders), publishes only
+  the app's two ports, and offers PostgreSQL/pgvector (`--profile
+  knowledge`) or Qdrant (`--profile qdrant`) for the coming knowledge base.
+  `.env.example` holds the settings. [docs/KNOWLEDGE-BASE.md](docs/KNOWLEDGE-BASE.md)
+  records the storage comparison and the extraction plan.
+- Experimental project memory layer:
+  - `~/.agentferry/memory.jsonl` record store with `brief`, `decision`,
+    `convention`, `preference`, `gotcha`, `task`, `reference` and `imported` kinds.
+  - Deterministic project briefs (original request, files touched, open threads,
+    last assistant note) with supersession history.
+  - Managed-block sync into `CLAUDE.md`, `AGENTS.md`, `GEMINI.md` or a generic
+    `AGENTFERRY.md`, preserving user text and line endings.
+  - Cross-agent memory import (for example Codex `AGENTS.md` → Claude Code `CLAUDE.md`).
+  - `agentferry sync` for the latest session + memory in one step.
+  - `agentferry memory list | search | add | forget | sync`.
+  - `agentferry memory engine sync | push | pull` mirrors records with the
+    bundled engine's Markdown memory store. Pushed records carry `af:` tags;
+    pulled engine memories become `engine:<id>` imports. `memory sync` bridges
+    the current project before rendering the managed block.
+- Shared library over HTTP: `agentferry serve --host 0.0.0.0 --token …` exposes
+  token-protected `/api/hub/*` endpoints, and `agentferry hub push | list | pull
+  | memory` moves sessions and memory between machines. Pulls write through the
+  normal Claude Code/Codex native writers (or the handoff packet), so a session
+  started on one computer continues on another. The dashboard accepts
+  `?token=` and stores it for API calls.
+- Hub as a tooling distribution center: `agentferry hub library push | list |
+  pull | delete` publishes and retrieves private skill, MCP and instruction
+  bundles (relative paths only, 1 MB per file, 16 MB per bundle). The server
+  never executes a bundle; pulling writes into the folder the client chooses.
+  `agentferry hub clients` lists the desktops seen since the server started.
+- Hub pairing and device roles: `agentferry hub pair | unpair | devices`
+  requests access with a one-time secret, the owner approves with
+  `hub devices approve <id>`, and the desktop stores its own token at
+  `~/.agentferry/hub/device.json` (0600). Device tokens are hashed at rest,
+  cannot manage devices, and can be revoked. Pairing is rate limited and
+  nothing syncs before approval.
+- Server-side distillation: `agentferry hub distill` turns selected archived
+  conversations into a `knowledge` page or `skill` bundle and publishes it to
+  the library for every paired desktop. The deterministic extractor needs no
+  model; an optional OpenAI-compatible endpoint
+  (`AGENTFERRY_DISTILL_MODEL/URL/KEY`, defaulting to the bundled gateway)
+  gives a richer write-up and falls back cleanly on failure.
+- Stability around long, large-context sessions (upstream Magpie still has
+  open crash reports): Electron now restarts an unexpectedly exited engine
+  with backoff and reopens the gateway, records exit code/signal/uptime and
+  the last output lines in `engine-crash.log`, logs main-process/renderer
+  crashes to `main-crash.log`, reloads a crashed window once, and sets a
+  `GOMEMLIMIT` soft heap limit (60% of RAM, 1–6 GiB) unless one is
+  configured. The Docker entrypoint supervises the engine with backoff up to
+  five minutes and keeps retrying, and derives `GOMEMLIMIT` from the
+  container's cgroup limit. See `docs/ENGINE.md`.
+- Docker deployment: multi-stage `Dockerfile` (Node + headless Go engine),
+  non-root UID 10001, `tini`, `/data` volume, healthcheck, token generated on
+  first boot, and `docker-compose.yml`. Ships to GHCR as multi-arch
+  (`linux/amd64`, `linux/arm64`) images for NAS and server hosts.
+- `docs/DOCKER.md` covering quick start, ports, volumes, client commands,
+  reverse proxy/TLS, NAS permissions, updates and security.
+- GitHub Actions release workflow: builds Windows NSIS, macOS x64/arm64
+  dmg/zip and Linux AppImage/deb on every push to `main` (rolling
+  `main-latest` prerelease) and on `v*` tags (versioned release), writes
+  `SHA256SUMS.txt`, and builds the multi-arch Docker image. Signing and
+  notarization are wired to optional repository secrets.
+- Bundled gateway engine (`engine/`): a rebranded, local-only, headless fork of
+  Magpie (MIT). Electron starts it on loopback and opens its web UI from the
+  Gateway menu. It brings providers, subscriptions/accounts, routing groups,
+  privacy masking, plugins, usage/cost, Library, artifacts, memory and sync.
+  Telemetry and the hosted partner list are off. Artifact, library and group
+  sharing are off unless `AGENTFERRY_SHARE_SITE` names a compatible
+  self-hosted server; the icon proxy is used only when `AGENTFERRY_ICON_PROXY`
+  is set. Plugin discovery reads public GitHub community data; there is no
+  AgentFerry-hosted market. Auto-update is not wired. See
+  `docs/ENGINE.md`.
+- `npm run build:engine` and `npm run smoke:engine`, plus engine CI/release
+  steps and `extraResources` packaging.
+- `agentferry gateway …` / `agentferry engine …` pass-through to the bundled
+  engine CLI, so providers, accounts, routing, usage, library, artifacts,
+  `serve`, `web` and `tui` are available from the main command.
+- The engine CLI gained `agentferry memory list | search | save | update | forget
+  [--json]`, the bridge's write-through interface.
+- Open-source templates and docs: issue/PR templates, Code of Conduct,
+  `docs/MEMORY.md`, `docs/ENGINE.md`, `docs/RELEASING.md`.
+
+### Fixed
+
+- **One NUL byte no longer fails a whole push.** A transcript can carry
+  `\u0000` (some tools write it), which Postgres's `jsonb` refuses with
+  SQLSTATE 22P05 — and because a push is one transaction, every conversation
+  in the batch was lost. The client drops NULs from what it sends, and the
+  server scrubs them from any payload it stores, escape-aware so ordinary
+  backslash text is untouched (`server/internal/store`).
+- **Claude Desktop's sessions are found on every build.** Cowork keeps each
+  session's Claude Code folder under `local-agent-mode-sessions/<account>/<org>/`,
+  but some Desktop builds name that folder `local_<id>` and others just `<id>`
+  (the metadata beside it is `local_<id>.json`). The reader asked for `local_*`
+  only, so on the second kind no Desktop session was listed at all and the
+  Sessions and Projects pages offered no Claude Desktop agent to pick. Both
+  layouts are read now (`internal/sessions/calls.go`, `traces.go`).
+- The engine memory bridge now passes the caller's environment to the engine
+  process, so a test or an alternate home reads the engine config folder that
+  belongs to it instead of the developer's real `~/.config/agentferry`.
+- The CLI no longer fails to start on Node builds without
+  `node:zlib` zstd exports; the API is probed at runtime and `fzstd` remains the
+  primary decoder.
+- README project-layout and test-count text now matches the repository.
+
+### Changed
+
+- The dashboard and desktop windows now use **A · 薄荷白**: a paper-white surface
+  with pine accents and mint tints, and a deep-teal dark mode that follows the
+  system appearance. The swallow app mark, platform icons, tray art and web
+  favicons were regenerated in matching light-mint and deep-teal variants.
+- Expanded `.gitignore` for local agent data, secrets, editor files, coverage
+  and packaged installer artifacts.
+
 ## 0.1.0 — 2026-11-30
 
 First public cut.

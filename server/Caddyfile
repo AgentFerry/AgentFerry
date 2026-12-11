@@ -1,0 +1,6 @@
+# AgentFerry behind TLS. Caddy obtains and renews the certificate for
+# AGENTFERRY_DOMAIN (set in .env); the server itself stays on the compose
+# network. The client address is then https://AGENTFERRY_DOMAIN with no port.
+{$AGENTFERRY_DOMAIN} {
+	reverse_proxy server:17640
+}

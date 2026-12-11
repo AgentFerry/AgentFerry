@@ -1,0 +1,827 @@
+<title>AgentFerry 浅色主题</title>
+<meta name="viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" rel="stylesheet">
+<style>
+  /* A light theme study for AgentFerry. The page chrome follows the viewer's
+     theme; the mockups are the proposals and stay light (or dark, for the
+     one that is the comparison). */
+  :root {
+    --page: #edf1ec;
+    --page-2: #e6ece6;
+    --card: #fbfdfa;
+    --ink: #101a16;
+    --muted: #5b6a63;
+    --faint: #87958e;
+    --line: #d5ded7;
+    --line-2: #e3eae3;
+    --accent: #0b6e5b;
+    --accent-soft: #dff3ea;
+    --shadow: 0 24px 60px rgba(20, 43, 34, 0.14), 0 2px 8px rgba(20, 43, 34, 0.05);
+    --font-display: "Newsreader", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+    --font-body: "Inter", -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --page: #080d0b;
+      --page-2: #0c1210;
+      --card: #101713;
+      --ink: #e7efe9;
+      --muted: #93a39a;
+      --faint: #6e7f75;
+      --line: #22302a;
+      --line-2: #1a2620;
+      --accent: #5eead4;
+      --accent-soft: #12342c;
+      --shadow: 0 26px 70px rgba(0, 0, 0, 0.6), 0 2px 10px rgba(0, 0, 0, 0.35);
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --page: #080d0b;
+    --page-2: #0c1210;
+    --card: #101713;
+    --ink: #e7efe9;
+    --muted: #93a39a;
+    --faint: #6e7f75;
+    --line: #22302a;
+    --line-2: #1a2620;
+    --accent: #5eead4;
+    --accent-soft: #12342c;
+    --shadow: 0 26px 70px rgba(0, 0, 0, 0.6), 0 2px 10px rgba(0, 0, 0, 0.35);
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--page);
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: 15px;
+    line-height: 1.7;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: clamp(28px, 4vw, 52px) 64px;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  .page { width: min(1120px, 100%); margin: 0 auto; }
+
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 20px;
+    padding-bottom: 26px;
+    border-bottom: 1px solid var(--line);
+  }
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    margin: 0 0 14px;
+    color: var(--accent);
+    font: 500 11px/1 var(--font-mono);
+    letter-spacing: 0.11em;
+    text-transform: uppercase;
+  }
+  .eyebrow::before {
+    content: "";
+    width: 7px; height: 7px;
+    border-radius: 2px;
+    background: var(--accent);
+  }
+  h1 {
+    margin: 0;
+    max-width: 15ch;
+    font-family: var(--font-display);
+    font-size: clamp(38px, 5.4vw, 58px);
+    font-weight: 500;
+    line-height: 0.98;
+    letter-spacing: -0.03em;
+    text-wrap: balance;
+  }
+  .lede {
+    margin: 16px 0 0;
+    max-width: 60ch;
+    color: var(--muted);
+    font-size: 15px;
+    line-height: 1.75;
+  }
+  .head-note {
+    margin: 0;
+    padding-bottom: 4px;
+    color: var(--muted);
+    font: 400 11px/1.7 var(--font-mono);
+    text-align: right;
+    white-space: nowrap;
+  }
+  .head-note strong { display: block; color: var(--ink); font-weight: 500; }
+
+  .premise {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    gap: clamp(24px, 4vw, 56px);
+    padding-block: clamp(28px, 4vw, 44px);
+    border-bottom: 1px solid var(--line);
+  }
+  .premise h2 {
+    margin: 0 0 12px;
+    font-family: var(--font-display);
+    font-size: clamp(24px, 3vw, 30px);
+    font-weight: 500;
+    letter-spacing: -0.02em;
+  }
+  .premise p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.75; }
+  .premise p + p { margin-top: 10px; }
+  .pair {
+    display: flex;
+    gap: 14px;
+    align-items: stretch;
+  }
+  .pair-card {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    gap: 8px;
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--page-2);
+  }
+  .pair-card svg { display: block; width: 100%; max-width: 150px; margin: 0 auto; height: auto; border-radius: 10px; }
+  .pair-card b { font-size: 12.5px; font-weight: 600; }
+  .pair-card span { color: var(--muted); font: 400 10.5px/1.5 var(--font-mono); }
+
+  .index {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+    padding-block: 22px;
+    border-bottom: 1px solid var(--line);
+  }
+  .index a {
+    display: grid;
+    gap: 6px;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    color: inherit;
+    text-decoration: none;
+    background: var(--card);
+    transition: border-color 160ms, transform 160ms;
+  }
+  .index a:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); transform: translateY(-1px); }
+  .index b { font-weight: 600; font-size: 13px; }
+  .index span { color: var(--muted); font: 400 10.5px/1.4 var(--font-mono); }
+  .index i {
+    width: 26px; height: 26px;
+    border-radius: 7px;
+    align-self: end;
+  }
+
+  .schemes { display: grid; gap: clamp(30px, 4vw, 48px); padding-top: clamp(30px, 4vw, 46px); }
+  .scheme { scroll-margin-top: 18px; }
+  .scheme-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 14px;
+    margin-bottom: 16px;
+  }
+  .scheme-title { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .scheme-id {
+    color: var(--accent);
+    font: 500 12px/1 var(--font-mono);
+    letter-spacing: 0.08em;
+  }
+  .scheme h2 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: clamp(25px, 3.2vw, 32px);
+    font-weight: 500;
+    letter-spacing: -0.02em;
+    line-height: 1.05;
+  }
+  .scheme h2 small {
+    color: var(--muted);
+    font-family: var(--font-body);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .scheme p.why {
+    margin: 4px 0 0;
+    max-width: 58ch;
+    color: var(--muted);
+    font-size: 13.5px;
+    line-height: 1.7;
+  }
+  .badge {
+    padding: 4px 9px;
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line));
+    border-radius: 999px;
+    color: var(--accent);
+    font: 500 10px/1.3 var(--font-mono);
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+  }
+  .badge.quiet { border-color: var(--line); color: var(--muted); }
+
+  .swatches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 14px 0 16px;
+  }
+  .sw {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 9px 5px 6px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--card);
+    font: 400 10px/1.2 var(--font-mono);
+    color: var(--muted);
+  }
+  .sw i { width: 14px; height: 14px; border-radius: 4px; border: 1px solid rgba(0,0,0,.08); }
+  .sw b { color: var(--ink); font-weight: 500; }
+
+  /* the mockup */
+  .mock {
+    --m-bg: #f3f7f3;
+    --m-panel: #ffffff;
+    --m-panel-2: #f7faf7;
+    --m-line: #dde6df;
+    --m-text: #10201a;
+    --m-muted: #5f6f67;
+    --m-faint: #93a29a;
+    --m-accent: #0b6e5b;
+    --m-accent-soft: #dff3ea;
+    --m-accent-ink: #ffffff;
+    --m-mint: #57c7b4;
+    --m-mint-soft: #e3f7f1;
+    --m-gold: #b7791f;
+    --m-gold-soft: #fbf1dd;
+    --m-red: #c2413b;
+    --m-red-soft: #fbe9e7;
+    --m-code: #f2f6f2;
+    display: grid;
+    grid-template-columns: 186px minmax(0, 1fr) 268px;
+    min-height: 420px;
+    border: 1px solid var(--m-line);
+    border-radius: 16px;
+    overflow: hidden;
+    background: var(--m-bg);
+    color: var(--m-text);
+    box-shadow: var(--shadow);
+    font-size: 11px;
+    line-height: 1.45;
+  }
+  .m-rail {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    padding: 14px 10px 12px;
+    border-right: 1px solid var(--m-line);
+    background: color-mix(in srgb, var(--m-panel) 55%, var(--m-bg));
+    min-width: 0;
+  }
+  .m-brand { display: flex; align-items: center; gap: 8px; padding: 2px 4px 14px; }
+  .m-brand svg { width: 26px; height: 26px; flex: none; }
+  .m-brand b {
+    display: block;
+    font-family: var(--font-display);
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 1.05;
+    letter-spacing: 0.01em;
+  }
+  .m-brand small {
+    display: block;
+    margin-top: 2px;
+    color: var(--m-faint);
+    font: 400 7.5px/1.2 var(--font-mono);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  .m-nav { display: grid; gap: 2px; }
+  .m-nav-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: 7px;
+    color: var(--m-muted);
+    font-size: 11px;
+  }
+  .m-nav-row svg { width: 13px; height: 13px; flex: none; opacity: .8; }
+  .m-nav-row em {
+    margin-left: auto;
+    font: 400 9.5px/1 var(--font-mono);
+    font-style: normal;
+    color: var(--m-faint);
+  }
+  .m-nav-row.on {
+    background: var(--m-accent-soft);
+    color: var(--m-accent);
+    font-weight: 600;
+  }
+  .m-nav-row.on em { color: var(--m-accent); }
+  .m-rail-label {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+    margin: 16px 6px 5px;
+    color: var(--m-faint);
+    font: 400 7.5px/1.3 var(--font-mono);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+  .m-agent {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 4px 8px;
+    border-radius: 6px;
+    color: var(--m-muted);
+    font-size: 10px;
+  }
+  .m-agent i {
+    width: 5px; height: 5px;
+    border-radius: 50%;
+    background: var(--m-mint);
+    flex: none;
+  }
+  .m-agent.on { background: var(--m-panel); color: var(--m-text); box-shadow: 0 1px 2px rgba(10,30,24,.06); }
+  .m-agent.on i { background: var(--m-accent); }
+  .m-scan {
+    margin-top: auto;
+    padding: 7px 8px;
+    border: 1px solid var(--m-line);
+    border-radius: 8px;
+    color: var(--m-muted);
+    text-align: center;
+    font: 500 9.5px/1.2 var(--font-mono);
+  }
+  .m-main { min-width: 0; padding: 16px 18px 14px; }
+  .m-crumb {
+    color: var(--m-faint);
+    font: 400 7.5px/1.3 var(--font-mono);
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .m-h {
+    margin: 6px 0 2px;
+    font-family: var(--font-display);
+    font-size: 31px;
+    font-weight: 500;
+    line-height: 0.98;
+    letter-spacing: -0.02em;
+  }
+  .m-sub { margin: 0; color: var(--m-muted); font-size: 10px; }
+  .m-filters { display: flex; flex-wrap: wrap; gap: 5px; margin: 13px 0 11px; }
+  .m-filters span {
+    padding: 3px 8px;
+    border: 1px solid var(--m-line);
+    border-radius: 999px;
+    color: var(--m-muted);
+    font: 500 7.5px/1.3 var(--font-mono);
+    letter-spacing: 0.05em;
+    white-space: nowrap;
+  }
+  .m-filters span.on { background: var(--m-accent); border-color: var(--m-accent); color: var(--m-accent-ink); }
+  .m-list { display: grid; gap: 4px; }
+  .m-row {
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 8px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+  }
+  .m-row.on { background: var(--m-panel); border-color: var(--m-line); box-shadow: 0 1px 2px rgba(10,30,24,.05); }
+  .m-ico {
+    display: grid;
+    place-items: center;
+    width: 22px; height: 22px;
+    border-radius: 6px;
+    font: 600 9px/1 var(--font-mono);
+  }
+  .m-ico.c { background: var(--m-accent-soft); color: var(--m-accent); }
+  .m-ico.x { background: var(--m-mint-soft); color: color-mix(in srgb, var(--m-mint) 65%, var(--m-text)); }
+  .m-ico.u { background: var(--m-gold-soft); color: var(--m-gold); }
+  .m-row b {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 10.5px;
+    font-weight: 600;
+  }
+  .m-row small {
+    display: block;
+    margin-top: 1px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--m-faint);
+    font: 400 8px/1.3 var(--font-mono);
+  }
+  .m-tag {
+    padding: 2px 5px;
+    border-radius: 4px;
+    background: var(--m-gold-soft);
+    color: var(--m-gold);
+    font: 500 6.5px/1.2 var(--font-mono);
+    letter-spacing: 0.05em;
+    white-space: nowrap;
+  }
+  .m-detail {
+    min-width: 0;
+    padding: 16px 16px 14px;
+    border-left: 1px solid var(--m-line);
+    background: color-mix(in srgb, var(--m-panel) 72%, var(--m-bg));
+  }
+  .m-detail h3 {
+    margin: 7px 0 4px;
+    font-family: var(--font-display);
+    font-size: 18px;
+    font-weight: 500;
+    line-height: 1.12;
+    letter-spacing: -0.01em;
+  }
+  .m-deta-meta {
+    color: var(--m-faint);
+    font: 400 7.5px/1.4 var(--font-mono);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .m-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1px;
+    margin: 11px 0;
+    border: 1px solid var(--m-line);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--m-line);
+  }
+  .m-stats div { padding: 6px 7px; background: var(--m-panel); }
+  .m-stats span {
+    display: block;
+    color: var(--m-faint);
+    font: 400 6.5px/1.2 var(--font-mono);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+  .m-stats b { display: block; margin-top: 2px; font: 500 8.5px/1.2 var(--font-mono); }
+  .m-actions { display: flex; gap: 6px; margin-bottom: 12px; }
+  .m-btn {
+    flex: 1;
+    padding: 7px 8px;
+    border: 0;
+    border-radius: 7px;
+    background: var(--m-accent);
+    color: var(--m-accent-ink);
+    font: 600 9px/1.2 var(--font-body);
+  }
+  .m-ghost {
+    padding: 7px 9px;
+    border: 1px solid var(--m-line);
+    border-radius: 7px;
+    background: var(--m-panel);
+    color: var(--m-muted);
+    font: 500 8px/1.2 var(--font-mono);
+  }
+  .m-tl { display: grid; gap: 9px; }
+  .m-tl-row { display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 7px; }
+  .m-tl-dot {
+    width: 13px; height: 13px;
+    border-radius: 50%;
+    background: var(--m-panel);
+    border: 1px solid var(--m-line);
+    color: var(--m-faint);
+    display: grid;
+    place-items: center;
+    font: 500 6px/1 var(--font-mono);
+  }
+  .m-tl-row.you .m-tl-dot { background: var(--m-accent-soft); border-color: transparent; color: var(--m-accent); }
+  .m-tl-row.ai .m-tl-dot { background: var(--m-mint-soft); border-color: transparent; color: color-mix(in srgb, var(--m-mint) 70%, var(--m-text)); }
+  .m-tl-label { color: var(--m-faint); font: 500 6.5px/1.2 var(--font-mono); letter-spacing: 0.05em; }
+  .m-tl p { margin: 2px 0 0; color: var(--m-muted); font-size: 8.5px; line-height: 1.45; }
+  .m-code {
+    margin-top: 4px;
+    padding: 6px 7px;
+    border: 1px solid var(--m-line);
+    border-radius: 6px;
+    background: var(--m-code);
+    color: var(--m-text);
+    font: 400 7.5px/1.5 var(--font-mono);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mock[data-scheme="paper"] {
+    --m-bg: #f6f2e8; --m-panel: #fffcf4; --m-panel-2: #faf5ea; --m-line: #e4dccb;
+    --m-text: #22281f; --m-muted: #6b6a5c; --m-faint: #9c9a89;
+    --m-accent: #0e4a43; --m-accent-soft: #dcebe4; --m-accent-ink: #ffffff;
+    --m-mint: #6fbfa9; --m-mint-soft: #e8f4ef; --m-gold: #a66a1e; --m-gold-soft: #f7edda;
+    --m-red: #b33a34; --m-red-soft: #f7e7e3; --m-code: #f3eddf;
+  }
+  .mock[data-scheme="celadon"] {
+    --m-bg: #e9f4ee; --m-panel: #fbfefc; --m-panel-2: #f1f8f4; --m-line: #d2e4da;
+    --m-text: #12241d; --m-muted: #5a6f65; --m-faint: #8ca096;
+    --m-accent: #0f5c4f; --m-accent-soft: #cdeadf; --m-accent-ink: #ffffff;
+    --m-mint: #35a98f; --m-mint-soft: #ddf4ec; --m-gold: #a9781f; --m-gold-soft: #f8eed6;
+    --m-red: #bc4038; --m-red-soft: #f8e8e5; --m-code: #eef7f2;
+  }
+  .mock[data-scheme="mist"] {
+    --m-bg: #eef4f6; --m-panel: #ffffff; --m-panel-2: #f5f9fa; --m-line: #d8e3e6;
+    --m-text: #0f2126; --m-muted: #5b6f74; --m-faint: #90a3a8;
+    --m-accent: #0e5e63; --m-accent-soft: #d9eef0; --m-accent-ink: #ffffff;
+    --m-mint: #52bfb2; --m-mint-soft: #e2f5f2; --m-gold: #ad7a22; --m-gold-soft: #f9efdb;
+    --m-red: #c0443e; --m-red-soft: #f9e8e6; --m-code: #f0f6f7;
+  }
+  .mock[data-scheme="now"] {
+    --m-bg: #0a0d0c; --m-panel: #111715; --m-panel-2: #151d1a; --m-line: rgba(236,232,220,.12);
+    --m-text: #ece8dc; --m-muted: #93a09a; --m-faint: #5f6c66;
+    --m-accent: #ff6b35; --m-accent-soft: rgba(255,107,53,.14); --m-accent-ink: #1b0a02;
+    --m-mint: #7de2c0; --m-mint-soft: rgba(125,226,192,.12); --m-gold: #f4c95d; --m-gold-soft: rgba(244,201,93,.12);
+    --m-red: #ef7373; --m-red-soft: rgba(239,115,115,.12); --m-code: #0e1311;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, .35);
+  }
+  .mock[data-scheme="now"] .m-rail { background: rgba(255,255,255,.015); }
+  .mock[data-scheme="now"] .m-detail { background: rgba(255,255,255,.015); }
+
+  .mock-foot {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    margin-top: 10px;
+    color: var(--faint);
+    font: 400 10.5px/1.5 var(--font-mono);
+  }
+  .mock-foot b { color: var(--muted); font-weight: 500; }
+
+  .closeout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: clamp(24px, 4vw, 56px);
+    margin-top: clamp(34px, 5vw, 52px);
+    padding-top: 30px;
+    border-top: 1px solid var(--line);
+  }
+  .closeout h2 {
+    margin: 0 0 12px;
+    font-family: var(--font-display);
+    font-size: clamp(23px, 3vw, 28px);
+    font-weight: 500;
+    letter-spacing: -0.02em;
+  }
+  .closeout p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.75; }
+  .closeout p + p { margin-top: 10px; }
+  .reply {
+    margin-top: 14px;
+    color: var(--ink);
+    font: 500 13px/1.6 var(--font-mono);
+  }
+  .reply b { color: var(--accent); font-weight: 500; }
+  .rule-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+  .rule-list li {
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    background: var(--card);
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.6;
+  }
+  .rule-list b { display: block; margin-bottom: 2px; color: var(--ink); font-weight: 600; font-size: 13px; }
+
+  @media (max-width: 900px) {
+    .premise, .closeout { grid-template-columns: minmax(0, 1fr); }
+    .index { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .mock { grid-template-columns: 164px minmax(0, 1fr); min-height: 360px; }
+    .m-detail { display: none; }
+    .head-note { text-align: left; }
+  }
+  @media (max-width: 620px) {
+    .mock { grid-template-columns: minmax(0, 1fr); }
+    .m-rail { display: none; }
+    .m-main { padding: 14px 14px 12px; }
+    .m-h { font-size: 26px; }
+    .m-row small { white-space: normal; }
+    .pair { flex-direction: column; }
+    .index { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .index a { transition: border-color 160ms, transform 160ms; }
+  }
+</style>
+
+<div class="page">
+  <header>
+    <div>
+      <p class="eyebrow">AgentFerry · Theme study</p>
+      <h1>把底色提亮</h1>
+      <p class="lede">图标定了 01 浅薄荷 + 深松鸟。界面现在还是近黑底 + 橙色强调，和图标像两个产品；这四版都从浅薄荷出发，把橙色退到徽章和提醒上，让会话本身成为画面里最深的颜色。</p>
+    </div>
+    <p class="head-note"><strong>四版浅色 + 一版对照</strong>只换 token<br>布局、字体、动效不动</p>
+  </header>
+
+  <section class="premise">
+    <div>
+      <h2>思路：先定“纸”，再定“墨”</h2>
+      <p>四版共用同一套明度关系：地面比卡片浅、卡片比线条亮、正文接近墨绿而不是纯黑。差别只在纸的温度（冷白 / 暖米 / 青瓷 / 灰蓝）和强调色的深度。这样无论选哪一版，图标那枚浅薄荷都能直接放上去，不用再改图标。</p>
+      <p>现在的橙色只保留在 FERRIED 徽章、失败状态和少量提醒上；主按钮、选中项、链接都换成松绿。深色不删：现在的近黑绿会按 02 深青重做，作为跟随系统的夜间模式。</p>
+    </div>
+    <div class="pair">
+      <div class="pair-card">
+        <svg viewBox="0 0 44 44" aria-label="01 浅薄荷图标"><rect width="44" height="44" rx="9.9" fill="#ddf7ec"/><path fill="#0b3b32" fill-rule="evenodd" d="M40 18 C38 16 36 15 34 15 C31 15 29 16 27 18 L7 5 C12 13 18 19 24 22 C22 24 19 25 16 26 L3 20 C7 24 11 26 15 28 L5 37 C9 33 13 31 18 30 C22 29 26 28 29 27 C32 26 34 24 35 22 C37 21 39 19 40 18 Z M35.5 17.8 C36.16 17.8 36.7 18.34 36.7 19 C36.7 19.66 36.16 20.2 35.5 20.2 C34.84 20.2 34.3 19.66 34.3 19 C34.3 18.34 34.84 17.8 35.5 17.8 Z"/></svg>
+        <b>01 浅薄荷 · 日间</b><span>#DDF7EC → #BFE8DB / #0B3B32</span>
+      </div>
+      <div class="pair-card">
+        <svg viewBox="0 0 44 44" aria-label="02 深青图标"><rect width="44" height="44" rx="9.9" fill="#14574b"/><path fill="#5eead4" fill-rule="evenodd" d="M40 18 C38 16 36 15 34 15 C31 15 29 16 27 18 L7 5 C12 13 18 19 24 22 C22 24 19 25 16 26 L3 20 C7 24 11 26 15 28 L5 37 C9 33 13 31 18 30 C22 29 26 28 29 27 C32 26 34 24 35 22 C37 21 39 19 40 18 Z M35.5 17.8 C36.16 17.8 36.7 18.34 36.7 19 C36.7 19.66 36.16 20.2 35.5 20.2 C34.84 20.2 34.3 19.66 34.3 19 C34.3 18.34 34.84 17.8 35.5 17.8 Z"/></svg>
+        <b>02 深青 · 夜间</b><span>#14574B → #0A342D / #5EEAD4</span>
+      </div>
+    </div>
+  </section>
+
+  <nav class="index" aria-label="Schemes">
+    <a href="#mint"><i style="background:#0b6e5b"></i><b>A · 薄荷白</b><span>冷白纸 + 松绿 · 推荐</span></a>
+    <a href="#paper"><i style="background:#0e4a43"></i><b>B · 纸白</b><span>暖米纸 + 深青</span></a>
+    <a href="#celadon"><i style="background:#0f5c4f"></i><b>C · 青瓷</b><span>青瓷地面 + 白卡</span></a>
+    <a href="#mist"><i style="background:#0e5e63"></i><b>D · 雾蓝</b><span>灰蓝地面 + 深青</span></a>
+  </nav>
+
+  <div class="schemes" id="schemes"></div>
+
+  <section class="closeout">
+    <div>
+      <h2>怎么落地</h2>
+      <p>选定后只改 <b>ui/styles.css</b> 的 token：<b>--bg / --bg-soft / --panel / --line / --text / --accent / --mint</b>，布局、衬线标题和动效都不动；再把 Electron 窗口底色从 <b>#0a0d0c</b> 换成所选地面色，避免启动时闪一下黑。</p>
+      <p>深色不丢：按 02 深青重做一套夜间 token，跟随系统切换。这样日间 = 01 浅薄荷，夜间 = 02 深青，和图标的两套完全对上。</p>
+      <p class="reply">回复 <b>A / B / C / D</b> 即可；也可以说“A，但强调色再深一点 / 地面再暖一点”。</p>
+    </div>
+    <ul class="rule-list">
+      <li><b>橙色去哪了</b>只留在 FERRIED 徽章、错误和需要被看见的提醒上；主按钮与选中态交给松绿。</li>
+      <li><b>正文不用纯黑</b>用带绿的墨色，和图标鸟身同一族；大标题继续用现在的衬线，温度刚好。</li>
+      <li><b>图标不重画</b>四版都直接放 01 浅薄荷；深色模式换 02 深青，尺寸和路径都不变。</li>
+      <li><b>对比度底线</b>正文与地面 ≥ 7:1，次要文字 ≥ 4.5:1，主按钮白字 ≥ 4.5:1；四版都已按这条选过色。</li>
+    </ul>
+  </section>
+</div>
+
+<script>
+  const ICON = `<svg viewBox="0 0 44 44" aria-hidden="true"><rect width="44" height="44" rx="9.9" fill="#ddf7ec"/><path fill="#0b3b32" fill-rule="evenodd" d="M40 18 C38 16 36 15 34 15 C31 15 29 16 27 18 L7 5 C12 13 18 19 24 22 C22 24 19 25 16 26 L3 20 C7 24 11 26 15 28 L5 37 C9 33 13 31 18 30 C22 29 26 28 29 27 C32 26 34 24 35 22 C37 21 39 19 40 18 Z M35.5 17.8 C36.16 17.8 36.7 18.34 36.7 19 C36.7 19.66 36.16 20.2 35.5 20.2 C34.84 20.2 34.3 19.66 34.3 19 C34.3 18.34 34.84 17.8 35.5 17.8 Z"/></svg>`;
+
+  const NAV = `
+    <div class="m-nav-row on"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 4.5h10M3 8h10M3 11.5h6"/></svg>Library<em>15</em></div>
+    <div class="m-nav-row"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 12c3-1 4-4 4-7M13 4c-1 5-4 7-9 8"/></svg>Ferries<em>3</em></div>
+    <div class="m-nav-row"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="2.5" width="4.4" height="4.4" rx="1"/><rect x="9.1" y="2.5" width="4.4" height="4.4" rx="1"/><rect x="2.5" y="9.1" width="4.4" height="4.4" rx="1"/><rect x="9.1" y="9.1" width="4.4" height="4.4" rx="1"/></svg>Agents<em>13</em></div>`;
+
+  const ROWS = [
+    { c: "c", l: "C", t: "Ferry Claude sessions into Codex without losing the thread", m: "Claude Code · agentferry · feat/session-ferry", on: true, tag: "FERRIED" },
+    { c: "x", l: "X", t: "Fix Windows .cmd shim resolution in the installer", m: "Codex CLI · claude-mem · fix/win-shim" },
+    { c: "c", l: "C", t: "Loss report: what actually survives a move", m: "Claude Code · agentferry · feat/loss-report" },
+    { c: "x", l: "X", t: "Codex rollout format: verify resume after native write", m: "Codex CLI · agentferry · feat/codex-writer" },
+    { c: "u", l: "Cu", t: "Composer: unify session schema across editors", m: "Cursor · atlas · main" },
+    { c: "c", l: "DS", t: "Read concatenated zstd frames in dsh sessions", m: "DeepSeek Harness · agentferry · feat/dsh" }
+  ];
+
+  const SCHEMES = [
+    {
+      id: "mint", key: "mint", label: "A", name: "薄荷白", en: "Mint Porcelain", badge: "推荐",
+      why: "最接近图标本身：冷白地面上铺一层几乎看不见的薄荷，强调色用深松绿。橙色退成 FERRIED 徽章的金棕，界面安静但不冷。",
+      note: "默认日间主题；和 01 图标同一族，对比度最稳。",
+      tokens: { bg: "#F3F7F3", panel: "#FFFFFF", line: "#DDE6DF", text: "#10201A", accent: "#0B6E5B", mint: "#57C7B4", gold: "#B7791F" },
+      sw: [["地面", "#F3F7F3"], ["卡片", "#FFFFFF"], ["线条", "#DDE6DF"], ["正文", "#10201A"], ["强调", "#0B6E5B"], ["薄荷", "#57C7B4"], ["金棕", "#B7791F"]],
+      pitch: "白天最舒服的一版"
+    },
+    {
+      id: "paper", key: "paper", label: "B", name: "纸白", en: "Paper & Ink", badge: "衬线最合拍",
+      why: "暖米色纸面 + 深青强调。和现在的大标题衬线字最合得来，像一本会话笔记；薄荷只做状态点和细边。",
+      note: "最暖、最像“本地档案”的一版；夜里换深青不会显得脏。",
+      tokens: { bg: "#F6F2E8", panel: "#FFFCF4", line: "#E4DCCB", text: "#22281F", accent: "#0E4A43", mint: "#6FBFA9", gold: "#A66A1E" },
+      sw: [["地面", "#F6F2E8"], ["卡片", "#FFFCF4"], ["线条", "#E4DCCB"], ["正文", "#22281F"], ["强调", "#0E4A43"], ["薄荷", "#6FBFA9"], ["金棕", "#A66A1E"]],
+      pitch: "有纸感，不像后台工具"
+    },
+    {
+      id: "celadon", key: "celadon", label: "C", name: "青瓷", en: "Celadon", badge: "辨识度最高",
+      why: "地面本身带一点青瓷绿，白色卡片浮起来，强调色更深。是四版里最有颜色记忆点的一版，适合想让产品一眼被认出的场景。",
+      note: "颜色最多，但正文仍是深墨绿；浅色图标在同色地面上也压得住。",
+      tokens: { bg: "#E9F4EE", panel: "#FBFEFC", line: "#D2E4DA", text: "#12241D", accent: "#0F5C4F", mint: "#35A98F", gold: "#A9781F" },
+      sw: [["地面", "#E9F4EE"], ["卡片", "#FBFEFC"], ["线条", "#D2E4DA"], ["正文", "#12241D"], ["强调", "#0F5C4F"], ["薄荷", "#35A98F"], ["金棕", "#A9781F"]],
+      pitch: "最有品牌感，也最挑显示器"
+    },
+    {
+      id: "mist", key: "mist", label: "D", name: "雾蓝", en: "Sea Mist", badge: "最克制",
+      why: "冷灰蓝地面 + 深青强调，和 04 深海那枚图标同族。颜色最少、最接近 Linear 那种冷净感，长时间看列表不累。",
+      note: "偏冷，和暖色徽章的对比最清楚；地面亮度略低于 A。",
+      tokens: { bg: "#EEF4F6", panel: "#FFFFFF", line: "#D8E3E6", text: "#0F2126", accent: "#0E5E63", mint: "#52BFB2", gold: "#AD7A22" },
+      sw: [["地面", "#EEF4F6"], ["卡片", "#FFFFFF"], ["线条", "#D8E3E6"], ["正文", "#0F2126"], ["强调", "#0E5E63"], ["薄荷", "#52BFB2"], ["金棕", "#AD7A22"]],
+      pitch: "最像开发者工具的一版"
+    }
+  ];
+
+  function rowsHTML() {
+    return ROWS.map(r => `
+      <div class="m-row${r.on ? " on" : ""}">
+        <span class="m-ico ${r.c}">${r.l}</span>
+        <span><b>${r.t}</b><small>${r.m}</small></span>
+        ${r.tag ? `<span class="m-tag">${r.tag}</span>` : ""}
+      </div>`).join("");
+  }
+
+  function mockHTML(id) {
+    return `
+    <div class="mock" data-scheme="${id}">
+      <aside class="m-rail">
+        <div class="m-brand">${ICON}<div><b>AgentFerry</b><small>会话摆渡 · local-first</small></div></div>
+        <div class="m-nav">${NAV}</div>
+        <div class="m-rail-label"><span>Agents on this machine</span><span>13</span></div>
+        <div class="m-agent on"><i></i>All agents</div>
+        <div class="m-agent"><i></i>Claude Code</div>
+        <div class="m-agent"><i></i>Codex CLI</div>
+        <div class="m-agent"><i></i>Cursor</div>
+        <div class="m-scan">Scan now</div>
+      </aside>
+      <main class="m-main">
+        <div class="m-crumb">Local session library / ferry claude sessions into codex</div>
+        <div class="m-h">Sessions</div>
+        <p class="m-sub">15 conversations from 13 agents on this machine. Original stores stay untouched.</p>
+        <div class="m-filters"><span class="on">All sessions</span><span>Ferried</span><span>With tools</span><span>Last 7 days</span></div>
+        <div class="m-list">${rowsHTML()}</div>
+      </main>
+      <aside class="m-detail">
+        <div class="m-crumb">Session</div>
+        <h3>Ferry Claude sessions into Codex without losing the thread</h3>
+        <div class="m-deta-meta">agentferry · feat/session-ferry · github.com/xiaohong/agentferry</div>
+        <div class="m-stats">
+          <div><span>Messages</span><b>6</b></div>
+          <div><span>Tool calls</span><b>3</b></div>
+          <div><span>Model</span><b>sonnet-4-5</b></div>
+        </div>
+        <div class="m-actions"><button class="m-btn">Ferry to another agent →</button><span class="m-ghost">.md</span></div>
+        <div class="m-tl">
+          <div class="m-tl-row you"><span class="m-tl-dot">U</span><div><span class="m-tl-label">User · 08:29 PM</span><p>I want a local-first tool that shows every coding-agent conversation on this machine and lets me ferry one into another agent.</p></div></div>
+          <div class="m-tl-row ai"><span class="m-tl-dot">A</span><div><span class="m-tl-label">Assistant · 08:32 PM</span><p>Split it into three layers: a canonical session model, per-agent adapters with a published capability matrix, and writers that only claim what they can verify.</p></div></div>
+          <div class="m-tl-row"><span class="m-tl-dot">→</span><div><span class="m-tl-label">Tool call · 08:34 PM</span><div class="m-code">Read src/types.ts · limit 220</div></div></div>
+        </div>
+      </aside>
+    </div>`;
+  }
+
+  function schemeHTML(s) {
+    return `
+    <section class="scheme" id="${s.id}">
+      <div class="scheme-head">
+        <div>
+          <div class="scheme-title"><span class="scheme-id">${s.label}</span><h2>${s.name} <small>${s.en}</small></h2><span class="badge">${s.badge}</span></div>
+          <p class="why">${s.why}</p>
+        </div>
+        <span class="badge quiet">${s.pitch}</span>
+      </div>
+      <div class="swatches">${s.sw.map(([k, v]) => `<span class="sw"><i style="background:${v}"></i>${k} <b>${v}</b></span>`).join("")}</div>
+      ${mockHTML(s.key)}
+      <p class="mock-foot"><b>映射</b><span>--bg ${s.tokens.bg}</span><span>--panel ${s.tokens.panel}</span><span>--line ${s.tokens.line}</span><span>--text ${s.tokens.text}</span><span>--accent ${s.tokens.accent}</span></p>
+    </section>`;
+  }
+
+  const now = {
+    label: "E", name: "现在", en: "Current", badge: "对照",
+    why: "当前界面：近黑绿地面 + 橙色强调。信息层级其实清楚，但整体太重，和浅薄荷的图标放在一起会打架。",
+    note: "",
+    pitch: "只作对照",
+    sw: [["地面", "#0A0D0C"], ["卡片", "#111715"], ["线条", "#2A332E"], ["正文", "#ECE8DC"], ["强调", "#FF6B35"], ["薄荷", "#7DE2C0"], ["金", "#F4C95D"]]
+  };
+
+  document.getElementById("schemes").innerHTML =
+    SCHEMES.map(schemeHTML).join("") +
+    `<section class="scheme" id="now">
+      <div class="scheme-head">
+        <div>
+          <div class="scheme-title"><span class="scheme-id">${now.label}</span><h2>${now.name} <small>${now.en}</small></h2><span class="badge quiet">${now.badge}</span></div>
+          <p class="why">${now.why}</p>
+        </div>
+        <span class="badge quiet">${now.pitch}</span>
+      </div>
+      <div class="swatches">${now.sw.map(([k, v]) => `<span class="sw"><i style="background:${v}"></i>${k} <b>${v}</b></span>`).join("")}</div>
+      ${mockHTML("now")}
+      <p class="mock-foot"><b>对照</b><span>同样的内容、同样的布局，只把底色和强调色换掉</span></p>
+    </section>`;
+</script>

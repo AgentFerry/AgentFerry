@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44" role="img" aria-label="AgentFerry Cabinet">
+  <rect width="44" height="44" rx="9.9" fill="#0C1411"/>
+  <rect x="6" y="8" width="28" height="30" rx="5" fill="#5EEAD4"/>
+  <rect x="6" y="17" width="28" height="2.5" fill="#0C1411"/>
+  <rect x="6" y="26" width="28" height="2.5" fill="#0C1411"/>
+  <rect x="11" y="12" width="8" height="2" rx="1" fill="#0C1411"/>
+  <rect x="11" y="32" width="8" height="2" rx="1" fill="#0C1411"/>
+  <rect x="15" y="17.5" width="29" height="11" rx="5" fill="#0C1411"/>
+  <rect x="18" y="19" width="24" height="7" rx="3" fill="#A7F3E4"/>
+  <rect x="22" y="21.5" width="12" height="2.2" rx="1.1" fill="#0C1411"/>
+</svg>

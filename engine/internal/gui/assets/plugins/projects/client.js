@@ -1,0 +1,417 @@
+// Projects: the folders the agents on this computer worked in — the scan's
+// projects, every agent's together, newest first — with the agents that ran
+// in each and its newest sessions. It is the window's first page: what
+// agentferry is about is the work the agents did here, and where it lives,
+// not the models behind them. A session opens the Sessions page on it; a
+// project's newest conversation can be carried on to another agent here, as
+// a session's row carries one. Everything comes from /api/projects.
+//
+// A page the Projects plugin adds to the window (kernel.js), its words in
+// i18n.js beside this file. Classic script, loaded before app.js: what runs
+// as it loads touches neither the page nor app.js. mount, at agentferry.start,
+// is handed the page; open loads it, and relang draws it again in a new
+// language.
+agentferry.plugin("projects", (ctx) => {
+  let page = null;
+  let data = null;      // /api/projects
+  let failed = "";
+  let query = "";
+  let shownFor = "";    // the query shown was drawn for
+  let agent = "";       // the agent whose projects are listed ("" for every agent's)
+  let open = new Set(); // the projects unfolded, by cwd
+  let drawn = 0;        // the projects of the list drawn so far
+  const SM_PAGE = 50;
+  let busy = false;
+  // the agents picked in the consent (the Sessions page's, asked here too
+  // because this is the window's first page), and whether it is being saved
+  const picked = new Set();
+  let picking = false;
+
+  // baseName is a folder's own name, as its project row shows it.
+  const baseName = (p) => p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p;
+
+  // whereOf is where a project is: the folder it is in, with the home
+  // folder as ~ (the whole path is the row's title).
+  const whereOf = (p) => {
+    const home = data?.home || "";
+    const up = p.replace(/[\\/]+$/, "");
+    const cut = Math.max(up.lastIndexOf("/"), up.lastIndexOf("\\"));
+    if (home && up === home) return "~";
+    const parent = cut < 0 ? "" : cut === 0 ? "/" : up.slice(0, cut);
+    if (!home || !parent) return parent;
+    return parent === home ? "~" : parent.startsWith(home + "/") || parent.startsWith(home + "\\") ? "~" + parent.slice(home.length) : parent;
+  };
+
+  const matches = (p, words) => {
+    const hay = [p.cwd, p.remote, baseName(p.cwd), p.latest.title, ...p.agents.map((a) => a.name), ...p.recent.map((s) => s.title)]
+      .join(" ").toLowerCase();
+    return words.every((w) => hay.includes(w));
+  };
+  // shown is the list drawn: the picked agent's projects (every agent's when
+  // none is picked), narrowed by the search words
+  const shown = () => {
+    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    let all = data?.projects || [];
+    if (agent) all = all.filter((p) => p.agents.some((a) => a.agent === agent));
+    return words.length ? all.filter((p) => matches(p, words)) : all;
+  };
+  // agentOf is a project's row of the picked agent (null when every agent's
+  // sessions are listed): its count, newest session and newest few
+  const agentOf = (p) => agent ? p.agents.find((a) => a.agent === agent) || null : null;
+  // scopeAgents is every agent that worked here, with the projects and
+  // sessions it has among them, the most sessions first: the page's chips
+  function scopeAgents() {
+    const by = new Map();
+    for (const p of data?.projects || []) {
+      for (const a of p.agents) {
+        let x = by.get(a.agent);
+        if (!x) { x = { agent: a.agent, name: a.name, icon: a.icon, projects: 0, sessions: 0 }; by.set(a.agent, x); }
+        x.projects++;
+        x.sessions += a.count;
+      }
+    }
+    return [...by.values()].sort((a, b) => b.sessions - a.sessions || a.name.localeCompare(b.name));
+  }
+
+  async function load() {
+    if (busy) return;
+    busy = true;
+    try {
+      data = await api("projects");
+      failed = "";
+      drawn = 0;
+      // an agent the consent no longer lets this page read leaves the list
+      // to every agent's
+      if (agent && !(data.projects || []).some((p) => p.agents.some((a) => a.agent === agent))) agent = "";
+      if (view === "projects") draw();
+    } catch (e) {
+      failed = e?.message || String(e);
+      if (view === "projects") draw();
+    } finally {
+      busy = false;
+    }
+  }
+
+  // consentApplies: a fresh install reads no agent's sessions until the
+  // reader says which, and this page, the window's first, asks as the
+  // Sessions page does (gateway mode reads none here whatever the choice).
+  const consentApplies = () => data?.reads && data.reads.asked === false && !data.reads.gateway;
+
+  function consentCard() {
+    const found = data.reads.found || [];
+    const card = el("div", "list sm-consent");
+    const title = el("b", "sm-consent-title", t("Show your agents' sessions?"));
+    title.id = "pjConsentTitle";
+    card.setAttribute("role", "group");
+    card.setAttribute("aria-labelledby", title.id);
+    const words = el("div", "sm-consent-words");
+    words.append(title, el("p", "sm-consent-sub", t("agentferry reads no agent's session history until you allow it. Pick the agents whose sessions this page may show; what agentferry's gateway served is counted either way. You can change this in Settings › Privacy.")));
+    card.append(words);
+    if (found.length) {
+      const list = el("div", "sm-consent-list");
+      for (const x of found) {
+        const on = picked.has(x.agent);
+        const row = el("div", "sm-consent-row");
+        const name = el("span", "sm-consent-name", x.name);
+        name.id = "pjConsent-" + x.agent;
+        const sw = el("button", "lib-switch" + (on ? " on" : ""));
+        sw.type = "button";
+        sw.setAttribute("role", "switch");
+        sw.setAttribute("aria-checked", String(on));
+        sw.setAttribute("aria-labelledby", name.id);
+        sw.disabled = picking;
+        sw.append(el("i"));
+        sw.onclick = (e) => {
+          e.stopPropagation();
+          if (picked.has(x.agent)) picked.delete(x.agent); else picked.add(x.agent);
+          const now = picked.has(x.agent);
+          sw.classList.toggle("on", now);
+          sw.setAttribute("aria-checked", String(now));
+          const some = card.querySelector(".sm-consent-some");
+          if (some) some.disabled = picking || !picked.size;
+        };
+        row.onclick = () => sw.click();
+        row.append(icon(x.icon), name, sw);
+        list.append(row);
+      }
+      words.append(list);
+    } else {
+      words.append(el("p", "sm-consent-none", t("No agent's sessions were found on this computer yet.")));
+    }
+    const acts = el("div", "sm-consent-acts");
+    const save = async (all) => {
+      picking = true;
+      draw();
+      const agents = {};
+      for (const x of found) agents[x.agent] = all || picked.has(x.agent);
+      try {
+        await api("sessions/reads", { all, agents });
+        picked.clear();
+        await load();
+      } catch (err) { status(err.message, "err"); }
+      finally { picking = false; draw(); }
+    };
+    if (found.length) {
+      const some = el("button", "text sm-consent-some", t("Allow selected"));
+      some.type = "button";
+      some.disabled = picking || !picked.size;
+      some.onclick = () => save(false);
+      acts.append(some);
+    }
+    const all = el("button", "text primary sm-consent-all", t("Allow all"));
+    all.type = "button";
+    all.disabled = picking;
+    all.onclick = () => save(true);
+    acts.append(all);
+    card.append(acts);
+    return card;
+  }
+
+  function head() {
+    const h = el("div", "usage-head sm-head");
+    const sum = el("span", "pj-sum");
+    const list = shown();
+    // nothing is read yet to count, and nothing to search
+    if (!consentApplies()) sum.textContent = t(list.length === 1 ? "{n} project" : "{n} projects", { n: list.length });
+    const q = el("input", "sess-filter sm-filter");
+    q.type = "search";
+    q.spellcheck = false;
+    q.autocomplete = "off";
+    q.placeholder = t("Search projects");
+    q.setAttribute("aria-label", t("Search projects"));
+    q.hidden = !!consentApplies();
+    q.value = query;
+    // the list is drawn again, not the field: typing keeps the caret
+    q.oninput = () => { query = q.value; drawn = Math.min(SM_PAGE, shown().length); redraw(); };
+    q.onkeydown = (e) => {
+      if (e.key === "Escape" && q.value) { e.stopPropagation(); q.value = ""; query = ""; drawn = Math.min(SM_PAGE, shown().length); redraw(); }
+    };
+    h.append(sum, q);
+    return h;
+  }
+
+  // scopeBar picks an agent, whose projects the list then shows — each
+  // agent's sessions grouped by the project they ran in, as the Sessions
+  // page does, with every agent's together one chip away. A chip counts the
+  // agent's projects and, on hover, its sessions.
+  function scopeBar() {
+    const box = el("div", "pj-scope");
+    box.setAttribute("role", "group");
+    box.setAttribute("aria-label", t("Show one agent's projects"));
+    const all = el("button", "pj-tab" + (agent ? "" : " on"));
+    all.type = "button";
+    all.setAttribute("aria-pressed", String(!agent));
+    all.append(el("span", "", t("All agents")));
+    all.onclick = () => pickAgent("");
+    box.append(all);
+    for (const a of scopeAgents()) {
+      const b = el("button", "pj-tab" + (agent === a.agent ? " on" : ""));
+      b.type = "button";
+      b.setAttribute("aria-pressed", String(agent === a.agent));
+      b.title = t(a.sessions === 1 ? "{n} session" : "{n} sessions", { n: a.sessions });
+      b.append(icon(a.icon), el("span", "", a.name), el("em", "", String(a.projects)));
+      b.onclick = () => pickAgent(a.agent);
+      box.append(b);
+    }
+    return box;
+  }
+
+  function pickAgent(id) {
+    if (agent === id) return;
+    agent = id;
+    drawn = 0;
+    const old = page.querySelector(".pj-scope");
+    if (old) old.replaceWith(scopeBar());
+    redraw();
+  }
+
+  // carryPick is a project's newest conversation carried on to another
+  // agent, as a session's own row offers it: a new session of that agent's
+  // is made from it and listed, or its own line copies.
+  function carryPick(p, s) {
+    const b = el("button", "sess-pick sess-carry pj-carry");
+    b.type = "button";
+    b.setAttribute("aria-haspopup", "menu");
+    b.setAttribute("aria-expanded", "false");
+    b.title = t("Continue this session in another agent");
+    b.append(el("span", "", t("Continue in")), svg(CHEV, 11, 1.6));
+    b.onclick = (e) => {
+      e.stopPropagation();
+      const opts = s.carry.map((c) => ({
+        v: c.agent, name: agentName(p, c.agent), note: c.convert ? t("Make a {agent} session from it", { agent: agentName(p, c.agent) }) : t("Copy the command"),
+        title: c.convert ? t("A new {agent} session is made from this conversation", { agent: agentName(p, c.agent) }) : c.command,
+      }));
+      openProtoMenu(b, opts, "", (to) => {
+        b.focus({ preventScroll: true });
+        const c = s.carry.find((x) => x.agent === to);
+        if (!c) return;
+        if (c.convert) {
+          api("sessions/carry", { agent: s.agent, id: s.id, to, open: false }).then((r) => {
+            status(t("Made a new {agent} session from this conversation", { agent: agentName(p, to) }), "ok");
+            reveal({ agent: r.agent, id: r.id }, p.cwd);
+          }, (err) => status(err.message, "err"));
+        } else copy(c.command, t("Command"));
+      }, "Continue in another agent", "sess-carry-menu", "right");
+      document.querySelectorAll(".proto-menu .pm-item").forEach((b2, i) => b2.firstChild.after(icon(lookOf(opts[i]?.v).icon)));
+    };
+    return b;
+  }
+
+  // agentName and lookOf are an agent's name and icon as its row shows
+  // them: its own sessions here name it, or the server's looks do (a carry
+  // target that worked in no folder of this computer's yet).
+  const lookOf = (id) => data?.looks?.[id] || { name: id, icon: "generic" };
+  const agentName = (p, id) => p.agents.find((a) => a.agent === id)?.name || lookOf(id).name;
+
+  function agentChips(p) {
+    const box = el("span", "pj-agents");
+    for (const a of p.agents) {
+      const c = el("span", "pj-agent");
+      c.append(icon(a.icon), el("span", "", a.name), el("em", "", String(a.count)));
+      box.append(c);
+    }
+    return box;
+  }
+
+  function row(p) {
+    // the picked agent's sessions of this project: its count, its newest
+    // session (the one carried on) and its newest few, not every agent's
+    const mine = agentOf(p);
+    const latest = mine ? mine.latest : p.latest;
+    const count = mine ? mine.count : p.sessions;
+    const recent = mine ? mine.recent : p.recent;
+    const g = el("div", "sm-group pj-group");
+    const r = el("div", "row sm-folder pj-row");
+    r.dataset.cwd = p.cwd;
+    const fold = el("button", "fold");
+    fold.type = "button";
+    fold.setAttribute("aria-expanded", String(open.has(p.cwd)));
+    const words = el("span", "sm-fwords");
+    const line = el("span", "sm-fline");
+    line.append(el("span", "name", baseName(p.cwd)), el("span", "sub sm-path", [whereOf(p.cwd), p.remote].filter(Boolean).join(" · ")));
+    words.append(line, agentChips(p));
+    fold.append(svg(CHEV_R, 10, 1.6), words);
+    fold.onclick = () => {
+      if (open.has(p.cwd)) open.delete(p.cwd); else open.add(p.cwd);
+      redraw();
+    };
+    const when = el("span", "sm-when");
+    if (latest.last) when.append(el("span", "sm-ago", ago(latest.last)));
+    when.append(el("span", "note", t(count === 1 ? "{n} session" : "{n} sessions", { n: count })));
+    r.append(fold, when);
+    if (latest.carry?.length) r.append(carryPick(p, latest));
+    r.title = p.remote ? p.cwd + " · " + p.remote : p.cwd;
+    g.append(r);
+    if (open.has(p.cwd)) {
+      for (const s of recent) g.append(sessionRow(p, s));
+      if (count > recent.length) {
+        const more = el("button", "text pj-more");
+        more.type = "button";
+        more.textContent = t("See every session in Sessions");
+        more.onclick = (e) => reveal(latest, p.cwd, e);
+        g.append(more);
+      }
+    }
+    return g;
+  }
+
+  // sessionRow opens the Sessions page on a session of the project.
+  function sessionRow(p, s) {
+    const b = el("button", "row pj-sess");
+    b.type = "button";
+    b.append(icon(p.agents.find((a) => a.agent === s.agent)?.icon || "generic"));
+    const who = el("div", "who");
+    who.append(el("div", "name", s.title || t("(no prompt)")));
+    who.append(el("div", "sub", [agentName(p, s.agent), s.last ? ago(s.last) : ""].filter(Boolean).join(" · ")));
+    b.append(who);
+    b.onclick = (e) => reveal(s, p.cwd, e);
+    return b;
+  }
+
+  // reveal opens the project's session in the Sessions page, the page's
+  // own reveal doing the rest.
+  function reveal(s, cwd, e) {
+    agentferry.call("sessions", "reveal", { agent: s.agent, id: s.id, cwd }, e);
+  }
+
+  function body() {
+    const box = el("div", "sm-body pj-body");
+    if (failed) {
+      box.append(el("div", "empty-state", failed));
+      return box;
+    }
+    if (!data) {
+      const l = el("div", "list sm-group");
+      for (let i = 0; i < 5; i++) { const r = el("div", "row"); r.append(el("span", "skeleton sk-line")); l.append(r); }
+      box.append(l);
+      return box;
+    }
+    if (consentApplies()) {
+      box.append(consentCard());
+      return box;
+    }
+    const list = shown();
+    if (!list.length) {
+      const e = el("div", "empty-state");
+      if (query) e.append(el("span", "", t("No project matches.")));
+      else if (agent) e.append(el("b", "", t("No project of {agent}'s yet", { agent: lookOf(agent).name })), el("span", "", t("Its sessions show up here by the folder they ran in.")));
+      else e.append(el("b", "", t("No projects yet")), el("span", "", t("The sessions of the agents on this computer show up here, by the folder they ran in.")));
+      box.append(e);
+      return box;
+    }
+    const tree = el("div", "list sm-folders sm-tree");
+    for (const p of list.slice(0, drawn)) tree.append(row(p));
+    if (drawn < list.length) {
+      const more = el("button", "text sess-page-more sm-more-folders");
+      more.type = "button";
+      const label = () => t("Show {n} more", { n: Math.min(SM_PAGE, list.length - drawn) });
+      more.textContent = label();
+      more.onclick = () => {
+        const next = Math.min(list.length, drawn + SM_PAGE);
+        more.before(...list.slice(drawn, next).map(row));
+        drawn = next;
+        if (drawn >= list.length) more.remove();
+        else more.textContent = label();
+      };
+      tree.append(more);
+    }
+    box.append(tree);
+    return box;
+  }
+
+  function draw() {
+    if (!page) return;
+    if (!data && !failed) {
+      page.replaceChildren(head(), body());
+      return;
+    }
+    // a new query draws the first page of the list again
+    if (shownFor !== query) {
+      shownFor = query;
+      drawn = 0;
+    }
+    if (!drawn) drawn = Math.min(SM_PAGE, shown().length);
+    const h = head();
+    h.classList.add("pj-head");
+    page.replaceChildren(h, ...(data && !consentApplies() ? [scopeBar()] : []), body());
+  }
+
+  // redraw draws the list again over the one there, leaving the filter
+  // field as it is (and what was typed in it)
+  function redraw() {
+    if (!page) return;
+    const list = shown(), sum = page.querySelector(".pj-sum");
+    if (!drawn) drawn = Math.min(SM_PAGE, list.length);
+    if (sum) sum.textContent = consentApplies() ? "" : t(list.length === 1 ? "{n} project" : "{n} projects", { n: list.length });
+    const old = page.querySelector(".pj-body"), fresh = body();
+    if (old) old.replaceWith(fresh); else page.append(fresh);
+  }
+
+  ctx.slots.add("page", {
+    key: "projects",
+    title: "Projects",
+    mount(main) { page = main; },
+    open: () => load(),
+    relang: () => { if (data) draw(); },
+  });
+});
