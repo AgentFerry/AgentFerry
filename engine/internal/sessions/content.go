@@ -31,6 +31,14 @@ type Part struct {
 	// "scheduled", "peer", "exec"... "" is a person, or a file that
 	// doesn't say (#9006)
 	By string `json:"by,omitempty"`
+	// Extra is a JSON object or block the reader did not interpret.
+	// The source file stays the raw record; this is what of it the
+	// normalized part would otherwise drop. A string, not RawMessage,
+	// so a Part stays comparable.
+	Extra string `json:"extra,omitempty"`
+	// CutBy is "agentferry" when keep trimmed the text, empty when the
+	// file itself was already short.
+	CutBy string `json:"cut_by,omitempty"`
 }
 
 // Content is what a call was given and what it said, in the order of the file.
@@ -93,6 +101,7 @@ func keep(p Part) (Part, bool) {
 	if n := utf8.RuneCountInString(p.Text); n > partMax {
 		r := []rune(p.Text)
 		p.Text, p.Cut = string(r[:partMax]), p.Cut+n-partMax
+		p.CutBy = "agentferry"
 	}
 	return p, true
 }

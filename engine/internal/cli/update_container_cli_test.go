@@ -47,7 +47,7 @@ func TestUpdateInContainerSaysPullTheImage(t *testing.T) {
 
 	updateInContainer = func() bool { return true }
 	err := updateCmd([]string{"update"})
-	if err == nil || !strings.Contains(err.Error(), "the image of 0.1.11 (docker pull ghcr.io/agentferry/agentferry:0.1.11)") {
+	if err == nil || !strings.Contains(err.Error(), "the image of 0.1.11 (docker pull ghcr.io/agentferry/agentferry:v0.1.11)") {
 		t.Fatalf("in a container: %v", err)
 	}
 

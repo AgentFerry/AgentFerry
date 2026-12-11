@@ -2114,7 +2114,7 @@ func moveContext(r *http.Request) (context.Context, context.CancelFunc) {
 // sponsorMail is where the Add sheet's "Become a sponsor" writes to, the
 // same address and subject as github.com/agentferry/agentferry's; /api/open opens this one
 // mailto: link and no other
-const sponsorMail = "mailto:1027959608@qq.com?subject=Sponsoring%20agentferry"
+const sponsorMail = "mailto:1027959608@qq.com?subject=agentferry%20%E8%B5%9E%E5%8A%A9%E5%90%88%E4%BD%9C"
 
 // appLink hands an app's import link over once something here opens it
 // (agent.OpenAppLink); tests stand in for the system's answer.

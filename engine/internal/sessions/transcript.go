@@ -437,18 +437,23 @@ func piParts(e piEntry) []Part {
 	if json.Unmarshal(m.Content, &s) == nil {
 		return []Part{textPart(role, s)}
 	}
-	var blocks []struct {
-		Type      string          `json:"type"`
-		Text      string          `json:"text"`
-		Thinking  string          `json:"thinking"`
-		Name      string          `json:"name"`
-		Arguments json.RawMessage `json:"arguments"`
-	}
-	if json.Unmarshal(m.Content, &blocks) != nil {
+	var rawBlocks []json.RawMessage
+	if json.Unmarshal(m.Content, &rawBlocks) != nil {
 		return nil
 	}
 	var parts []Part
-	for _, b := range blocks {
+	for _, raw := range rawBlocks {
+		var b struct {
+			Type      string          `json:"type"`
+			Text      string          `json:"text"`
+			Thinking  string          `json:"thinking"`
+			Name      string          `json:"name"`
+			Arguments json.RawMessage `json:"arguments"`
+		}
+		if json.Unmarshal(raw, &b) != nil {
+			parts = append(parts, Part{Role: role, Kind: "unknown", Extra: string(raw)})
+			continue
+		}
 		switch b.Type {
 		case "text":
 			parts = append(parts, textPart(role, b.Text))
@@ -457,7 +462,11 @@ func piParts(e piEntry) []Part {
 		case "toolCall":
 			parts = append(parts, Part{Role: role, Kind: "tool_use", Name: b.Name, Text: pretty(b.Arguments)})
 		case "image":
-			parts = append(parts, Part{Role: role, Kind: "image", Text: "[image]"})
+			parts = append(parts, Part{Role: role, Kind: "image", Name: b.Name, Text: "[image]", Extra: string(raw)})
+		default:
+			if b.Type != "" {
+				parts = append(parts, Part{Role: role, Kind: "unknown", Name: b.Type, Extra: string(raw)})
+			}
 		}
 	}
 	return parts

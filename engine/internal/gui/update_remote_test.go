@@ -130,7 +130,7 @@ func TestRemoteUpdateNote(t *testing.T) {
 	// update to, by its own tag: :latest may hold another release
 	// (fishmagic80 on X)
 	provider.SetRemoteUpdateForTest("office", provider.RemoteUpdate{State: "unsupported", Why: "container", Version: "0.1.4479"})
-	if j := remoteUpdateNote("office", now); j == nil || j.V != "0.1.4479" || j.Image != "ghcr.io/agentferry/agentferry:0.1.4479" || strings.Contains(j.Tip, "latest") {
+	if j := remoteUpdateNote("office", now); j == nil || j.V != "0.1.4479" || j.Image != "ghcr.io/agentferry/agentferry:v0.1.4479" || strings.Contains(j.Tip, "latest") {
 		t.Errorf("container: %+v", j)
 	}
 	provider.SetRemoteUpdateForTest("office", provider.RemoteUpdate{State: "current"})

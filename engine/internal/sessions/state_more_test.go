@@ -101,3 +101,18 @@ func TestCacheKeepsNoEmptyMore(t *testing.T) {
 		t.Fatalf("an extra was lost: %+v", m)
 	}
 }
+
+// cwd_from is part of the parse the binary cache keeps. It used to sit on
+// state itself, which that cache did not write, so a restart forgot it.
+func TestCacheKeepsCwdFrom(t *testing.T) {
+	st := &state{Agent: "gemini", ID: "s", Cwd: "/work/garden", StateMore: &StateMore{CwdFrom: "project-list"}}
+	var b bytes.Buffer
+	if err := encodeCache(&b, cacheFile{Version: cacheVersion, Zone: "z", Parsers: map[string]int{"gemini": parseVersions["gemini"]}, Files: map[string]*state{"/s": st}}); err != nil {
+		t.Fatal(err)
+	}
+	files, ok := decodeCache(b.Bytes(), "z")
+	got := files["/s"]
+	if !ok || got == nil || got.Cwd != "/work/garden" || got.more().CwdFrom != "project-list" {
+		t.Fatalf("cache dropped the attribution: ok=%v %+v", ok, got)
+	}
+}

@@ -80,10 +80,23 @@ func TestProjectsRoutes(t *testing.T) {
 	if !out.Reads.Asked || !out.Reads.All {
 		t.Errorf("reads = %+v, want the allowance this test made", out.Reads)
 	}
-	if len(out.Projects) != 2 {
-		t.Fatalf("projects = %+v, want the two real ones", out.Projects)
+	var real []projectJSON
+	var loose *projectJSON
+	for i := range out.Projects {
+		if out.Projects[i].Unattributed {
+			p := out.Projects[i]
+			loose = &p
+			continue
+		}
+		real = append(real, out.Projects[i])
 	}
-	p := out.Projects[0]
+	if loose == nil || loose.Sessions != 1 || len(loose.Recent) != 1 || loose.Recent[0].ID != "none-one" || loose.Cwd != "" {
+		t.Fatalf("unattributed = %+v, want the session that recorded no folder", loose)
+	}
+	if len(real) != 2 {
+		t.Fatalf("projects = %+v, want the two real ones", real)
+	}
+	p := real[0]
 	if p.Cwd != "/work/app" || p.Sessions != 3 {
 		t.Fatalf("first project = %+v, want /work/app with 3 sessions", p)
 	}
@@ -106,8 +119,8 @@ func TestProjectsRoutes(t *testing.T) {
 	if a := byAgent["codex"]; a.Count != 1 || a.Latest.ID != codexID || len(a.Recent) != 1 {
 		t.Errorf("codex's row = %+v, want its own session", a)
 	}
-	if out.Projects[1].Cwd != "/work/other" {
-		t.Errorf("second project = %+v, want /work/other", out.Projects[1])
+	if real[1].Cwd != "/work/other" {
+		t.Errorf("second project = %+v, want /work/other", real[1])
 	}
 	if out.Home == "" {
 		t.Error("no home folder for the page to show paths against")

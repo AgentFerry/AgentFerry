@@ -20,9 +20,9 @@ func TestSponsorMailOpensThatAddressOnly(t *testing.T) {
 	for _, link := range []string{
 		sponsorMail,
 		"mailto:someone@example.com",
-		"mailto:1027959608@qq.com",
+		"mailto:someone-else@example.com",
 		sponsorMail + "&body=hello",
-		"MAILTO:1027959608@qq.com?subject=Sponsoring%20agentferry",
+		"MAILTO:1027959608@qq.com?subject=agentferry%20%E8%B5%9E%E5%8A%A9%E5%90%88%E4%BD%9C",
 	} {
 		w.opened = ""
 		body, _ := json.Marshal(map[string]string{"url": link})
@@ -40,7 +40,7 @@ func TestSponsorMailOpensThatAddressOnly(t *testing.T) {
 	if !strings.Contains(string(app), `"`+sponsorMail+`"`) {
 		t.Errorf("app.js doesn't open %s", sponsorMail)
 	}
-	site, err := os.ReadFile("../../site/public/index.html")
+	site, err := os.ReadFile("../../../site/index.html")
 	if err != nil {
 		t.Fatal(err)
 	}

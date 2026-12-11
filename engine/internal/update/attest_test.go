@@ -63,6 +63,15 @@ func logged(t *testing.T) *bytes.Buffer {
 
 func TestAttestationOfARealBundleHolds(t *testing.T) {
 	attestServer(t, 200, attestFixture(t))
+	// The captured bundle is a real GitHub attestation for yetone/magpie-releases.
+	// AgentFerry must not install it: the certificate names that repository.
+	if err := attestation(context.Background(), Asset{SHA256: attestedSums}); err == nil {
+		t.Fatal("a Magpie release attestation was accepted as AgentFerry's")
+	}
+	old := attestID
+	t.Cleanup(func() { attestID = old })
+	attestID.SAN = `^https://github\.com/yetone/magpie-releases/\.github/workflows/release\.yml@refs/heads/main$`
+	attestID.Repo = "https://github.com/yetone/magpie-releases"
 	if err := attestation(context.Background(), Asset{SHA256: attestedSums}); err != nil {
 		t.Fatal(err)
 	}
@@ -127,8 +136,8 @@ func TestAttestationWrongIdentityRefused(t *testing.T) {
 		}
 	}
 	attestID = old
-	if err := attestation(context.Background(), Asset{SHA256: attestedSums}); err != nil {
-		t.Fatalf("the real identity: %v", err)
+	if err := attestation(context.Background(), Asset{SHA256: attestedSums}); err == nil {
+		t.Fatal("the fixture's identity is Magpie's, and the default identity accepted it")
 	}
 }
 

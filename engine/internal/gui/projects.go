@@ -68,6 +68,9 @@ type projectJSON struct {
 	// Fork is the project's newest recorded switch, which its row can put
 	// back (projectfork).
 	Fork *projectfork.ForkInfo `json:"fork,omitempty"`
+	// Unattributed: the agent recorded no folder, so the session is not
+	// filed under a project. It is shown, not guessed into one.
+	Unattributed bool `json:"unattributed,omitempty"`
 }
 
 // projectLook is an agent as a row names it, for one the page carries a
@@ -77,6 +80,46 @@ type projectLook struct {
 	Agent string `json:"agent,omitempty"`
 	Name  string `json:"name"`
 	Icon  string `json:"icon"`
+}
+
+// projectFromSessions is one row for sessions that share no folder: they
+// stay visible, and nothing invents a project path for them.
+func projectFromSessions(ss []sessions.Session, looks map[string]agent.Look) (projectJSON, bool) {
+	convs := sessions.Conversations(ss)
+	if len(convs) == 0 {
+		return projectJSON{}, false
+	}
+	p := projectJSON{Sessions: len(convs), Agents: []projectAgentJSON{}, Recent: []projectSessionJSON{}}
+	at := map[string]int{}
+	for i, s := range convs {
+		j := projectSessionJSON{Agent: s.Agent, ID: s.ID, Title: s.Title, Last: s.Last, Carry: s.Carry}
+		k, ok := at[s.Agent]
+		if !ok {
+			k = len(p.Agents)
+			at[s.Agent] = k
+			a := projectAgentJSON{Agent: s.Agent, Name: s.Agent, Icon: "generic"}
+			if l, ok := looks[s.Agent]; ok {
+				a.Name, a.Icon = l.Shared, l.Icon
+			}
+			p.Agents = append(p.Agents, a)
+		}
+		p.Agents[k].Count++
+		if s.Last.After(p.Agents[k].Last) {
+			p.Agents[k].Last = s.Last
+		}
+		if i == 0 || s.Last.After(p.Latest.Last) {
+			p.Latest = j
+		}
+	}
+	recent := slices.Clone(convs)
+	sort.SliceStable(recent, func(i, j int) bool { return recent[i].Last.After(recent[j].Last) })
+	for i, s := range recent {
+		if i == projectRecent {
+			break
+		}
+		p.Recent = append(p.Recent, projectSessionJSON{Agent: s.Agent, ID: s.ID, Title: s.Title, Last: s.Last, Carry: s.Carry})
+	}
+	return p, true
 }
 
 func projectRoutes(mux *http.ServeMux, w Windows) {
@@ -93,8 +136,10 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 		}
 		by := map[string]*projectGroup{}
 		remotes := map[string]string{}
+		var loose []sessions.Session
 		for _, s := range list {
 			if s.Cwd == "" {
+				loose = append(loose, s)
 				continue
 			}
 			remote, seen := remotes[s.Cwd]
@@ -212,6 +257,11 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 				p.Recent = append(p.Recent, projectSessionJSON{Agent: s.Agent, ID: s.ID, Title: s.Title, Last: s.Last, Carry: s.Carry})
 			}
 			out.Projects = append(out.Projects, p)
+		}
+		if looseP, ok := projectFromSessions(loose, looks); ok {
+			looseP.Unattributed = true
+			looseP.Cwd = ""
+			out.Projects = append(out.Projects, looseP)
 		}
 		sort.SliceStable(out.Projects, func(i, j int) bool {
 			a, b := out.Projects[i], out.Projects[j]

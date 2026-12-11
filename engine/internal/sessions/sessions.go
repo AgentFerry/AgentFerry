@@ -247,12 +247,10 @@ type state struct {
 	ID            string         `json:"id,omitempty"`
 	CodexIdentity *CodexIdentity `json:"codex_identity,omitempty"`
 	Cwd           string         `json:"cwd,omitempty"`
-	// CwdFrom is how Cwd was attributed (Session.CwdFrom)
-	CwdFrom string        `json:"cwd_from,omitempty"`
-	Title   string        `json:"title,omitempty"`
-	Start   time.Time     `json:"start"`
-	Last    time.Time     `json:"last"`
-	Models  named[Tokens] `json:"models,omitempty"`
+	Title         string         `json:"title,omitempty"`
+	Start         time.Time      `json:"start"`
+	Last          time.Time      `json:"last"`
+	Models        named[Tokens]  `json:"models,omitempty"`
 	// Days is Models again, split by the local date each message was
 	// written on: a session that runs past midnight counts on both days.
 	Days named[*day] `json:"days,omitempty"`
@@ -347,6 +345,10 @@ type StateMore struct {
 	MsgAt time.Time `json:"msg_at,omitzero"`
 	// Antigravity: the response ids and usage that other databases may copy.
 	AntigravityCalls []agAppUsage `json:"antigravity_calls,omitempty"`
+	// CwdFrom is how Cwd was attributed (Session.CwdFrom). It lives here, not
+	// on every state: a string on state pushed the struct out of the 416-byte
+	// size class, and most files never record one.
+	CwdFrom string `json:"cwd_from,omitempty"`
 }
 
 // noMore is what more gives for a state with none: read, never written.
@@ -384,7 +386,7 @@ func (m *StateMore) zero() bool {
 		len(m.Convs) == 0 && len(m.ResponseIDs) == 0 && len(m.SeedConvs) == 0 && len(m.TurnConvs) == 0 &&
 		m.Root == "" && m.Leaf == "" && len(m.Compacts) == 0 && m.Since.IsZero() &&
 		m.Grok == nil && m.Droid == nil && m.Kimi == nil && m.Agy == nil && m.Dsh == nil && m.Cline == nil && m.MsgAt.IsZero() &&
-		len(m.AntigravityCalls) == 0
+		len(m.AntigravityCalls) == 0 && m.CwdFrom == ""
 }
 
 // day is one local date's share of a file: tokens by model, and the time
@@ -1669,7 +1671,9 @@ func readsVersion(v int) bool { return v == cacheVersion || v == cacheBeforePeak
 // dim 1: the id the gateway keys its requests by, from its first prompt
 // (Convs, DimConv).
 // antigravity 4: the calls named by a response id, for listing-wide de-duplication.
-var parseVersions = map[string]int{"codex": 3, "zcode": 1, "dsh": 3, "antigravity": 4, "agy": 2, "pi": 1, "raft": 1, "cindy": 1, "workbuddy": 1, "workbuddy-ai": 1, "codebuddy": 1, "claude": 1, "dim": 1, "gemini": 2, "minimax-code": 1}
+// gemini 3: cwd_from is kept on the parse. A parse kept at 2 dropped it:
+// the field was on state, which the binary cache did not write.
+var parseVersions = map[string]int{"codex": 3, "zcode": 1, "dsh": 3, "antigravity": 4, "agy": 2, "pi": 1, "raft": 1, "cindy": 1, "workbuddy": 1, "workbuddy-ai": 1, "codebuddy": 1, "claude": 1, "dim": 1, "gemini": 3, "minimax-code": 1}
 
 type cacheFile struct {
 	Version int    `json:"version"`
@@ -2433,7 +2437,7 @@ func assembleListed(fs []file, price func(string) *catalog.Price, codexTitle fun
 		if f.main {
 			if s.Cwd == "" {
 				s.Cwd = st.Cwd
-				s.CwdFrom = st.CwdFrom
+				s.CwdFrom = st.more().CwdFrom
 			}
 			if s.Title == "" {
 				s.Title = st.Title

@@ -2057,8 +2057,8 @@ agentferry.plugin("sessions", (ctx) => {
     close.focus({ preventScroll: true });
     api("sessions/health").then((health) => {
       box.replaceChildren();
-      box.append(el("p", "lib-confirm", t("{files} files · {readable} read · {failed} unreadable", {
-        files: health.files || 0, readable: health.readable || 0, failed: health.failed || 0,
+      box.append(el("p", "lib-confirm", t("{files} files · {readable} read · {failed} unreadable · {unrecognized} unrecognized", {
+        files: health.files || 0, readable: health.readable || 0, failed: health.failed || 0, unrecognized: health.unrecognized || 0,
       })));
       for (const a of health.agents || []) {
         if (!a.files && !(a.roots || []).length) continue;
@@ -2070,6 +2070,7 @@ agentferry.plugin("sessions", (ctx) => {
         ];
         if (a.empty) bits.push(t("{n} empty", { n: a.empty }));
         if (a.failed) bits.push(t("{n} unreadable", { n: a.failed }));
+        if (a.unrecognized) bits.push(t("{n} unrecognized", { n: a.unrecognized }));
         if (a.subfiles) bits.push(t("{n} subagent files", { n: a.subfiles }));
         row.append(el("span", "sm-store-kind", bits.join(" · ")));
         if ((a.roots || []).length) row.append(el("code", "sm-store-path", a.roots.join(" · ")));
@@ -2105,10 +2106,14 @@ agentferry.plugin("sessions", (ctx) => {
 
     let loc = null;
     const inputs = [];
-    const kindOf = (s) => s.kind === "setting" ? t("Set here")
-      : s.kind === "variable" ? "$" + s.var
-      : s.kind === "account" ? t("Another account")
-      : s.kind === "extra" ? t("Also read") : t("Default");
+    const kindOf = (s) => {
+      const name = s.kind === "setting" ? t("Set here")
+        : s.kind === "variable" ? "$" + s.var
+        : s.kind === "account" ? t("Another account")
+        : s.kind === "extra" ? t("Also read")
+        : s.kind === "inferred" ? t("Inferred") : t("Default");
+      return s.confidence ? name + " · " + s.confidence : name;
+    };
 
     function draw() {
       box.replaceChildren();

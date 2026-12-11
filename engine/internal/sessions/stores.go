@@ -22,16 +22,30 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/agentferry/agentferry/engine/internal/agentdocs"
 	"github.com/agentferry/agentferry/engine/internal/appdir"
 	"github.com/agentferry/agentferry/engine/internal/settings"
 )
 
+// Confidence of a store source, from the chain in the product map.
+// A manual folder the user named outranks the agent's own variable,
+// which outranks the platform default. An inferred folder is only a clue.
+const (
+	ConfidenceManual   = 100
+	ConfidenceConfig   = 90
+	ConfidenceAccount  = 80
+	ConfidenceDefault  = 70
+	ConfidenceExtra    = 60
+	ConfidenceInferred = 40
+)
+
 // StoreSource is one folder an agent's sessions may be in, and why it is.
 type StoreSource struct {
-	Kind   string `json:"kind"` // setting | variable | account | extra | default
-	Var    string `json:"var,omitempty"`
-	Path   string `json:"path"`
-	Exists bool   `json:"exists"`
+	Kind       string `json:"kind"` // setting | variable | account | extra | default | inferred
+	Var        string `json:"var,omitempty"`
+	Path       string `json:"path"`
+	Exists     bool   `json:"exists"`
+	Confidence int    `json:"confidence"` // 100 manual, 90 config, 70 default, 40 inferred
 }
 
 // StoreLocation is one agent's session folders as this computer resolves
@@ -106,12 +120,31 @@ func storeOverride(agent string) []string {
 	return out
 }
 
-// storeRoots is agent's folders in effect: the user's, else def.
+// storeRoots is agent's folders in effect: the user's, else def, else a
+// folder the map only infers when nothing of the agent's own is on disk.
 func storeRoots(agent string, def []string) []string {
 	if o := storeOverride(agent); len(o) > 0 {
 		return o
 	}
+	if storeAnyExists(def) {
+		return def
+	}
+	if inf := inferredExisting(agent); len(inf) > 0 {
+		return inf
+	}
 	return def
+}
+
+// inferredExisting is the map's inferred folders that exist. Tests replace it.
+var inferredExisting = agentdocs.ExistingInferred
+
+func storeAnyExists(dirs []string) bool {
+	for _, d := range dirs {
+		if isStoreDir(d) {
+			return true
+		}
+	}
+	return false
 }
 
 // storeRoot is a single-folder agent's folder in effect.
@@ -200,7 +233,7 @@ func StoreLocations() []StoreLocation {
 				}
 				seen[d] = true
 				loc.Roots = append(loc.Roots, d)
-				loc.Sources = append(loc.Sources, StoreSource{Kind: "setting", Path: d, Exists: isStoreDir(d)})
+				loc.Sources = append(loc.Sources, StoreSource{Kind: "setting", Path: d, Exists: isStoreDir(d), Confidence: ConfidenceManual})
 			}
 			// the chain the agent would resolve on its own, still told so the
 			// pages can name what a named folder replaces
@@ -213,9 +246,21 @@ func StoreLocations() []StoreLocation {
 			out = append(out, loc)
 			continue
 		}
-		for _, d := range loc.Defaults {
-			loc.Roots = append(loc.Roots, d)
-			loc.Sources = append(loc.Sources, storeSource(d, first, names, s.accounts))
+		if !storeAnyExists(loc.Defaults) {
+			for _, d := range inferredExisting(s.agent) {
+				if seen[d] {
+					continue
+				}
+				seen[d] = true
+				loc.Roots = append(loc.Roots, d)
+				loc.Sources = append(loc.Sources, StoreSource{Kind: "inferred", Path: d, Exists: true, Confidence: ConfidenceInferred})
+			}
+		}
+		if len(loc.Roots) == 0 {
+			for _, d := range loc.Defaults {
+				loc.Roots = append(loc.Roots, d)
+				loc.Sources = append(loc.Sources, storeSource(d, first, names, s.accounts))
+			}
 		}
 		out = append(out, loc)
 	}
@@ -226,14 +271,14 @@ func StoreLocations() []StoreLocation {
 // named it, another account's home (accounts), another folder the agent reads
 // (extra), or the platform's default.
 func storeSource(d, first string, names map[string]string, accounts bool) StoreSource {
-	src := StoreSource{Kind: "default", Path: d, Exists: isStoreDir(d)}
+	src := StoreSource{Kind: "default", Path: d, Exists: isStoreDir(d), Confidence: ConfidenceDefault}
 	if v, ok := names[d]; ok {
-		src.Kind, src.Var = "variable", v
+		src.Kind, src.Var, src.Confidence = "variable", v, ConfidenceConfig
 	} else if d != first {
 		if accounts {
-			src.Kind = "account"
+			src.Kind, src.Confidence = "account", ConfidenceAccount
 		} else {
-			src.Kind = "extra"
+			src.Kind, src.Confidence = "extra", ConfidenceExtra
 		}
 	}
 	return src

@@ -167,12 +167,28 @@ agentferry.plugin("projects", (ctx) => {
     return card;
   }
 
+  function projectSummary(list) {
+    let sessions = 0;
+    const agents = new Set();
+    let projects = 0;
+    let loose = 0;
+    for (const p of list) {
+      sessions += p.sessions || 0;
+      for (const a of p.agents || []) agents.add(a.agent);
+      if (p.unattributed) loose += p.sessions || 0;
+      else projects++;
+    }
+    let text = t("{projects} projects · {sessions} sessions · {agents} agents", { projects, sessions, agents: agents.size });
+    if (loose) text += " · " + t("{n} not attributed", { n: loose });
+    return text;
+  }
+
   function head() {
     const h = el("div", "usage-head sm-head");
     const sum = el("span", "pj-sum");
     const list = shown();
     // nothing is read yet to count, and nothing to search
-    if (!consentApplies()) sum.textContent = t(list.length === 1 ? "{n} project" : "{n} projects", { n: list.length });
+    if (!consentApplies()) sum.textContent = projectSummary(list);
     const q = el("input", "sess-filter sm-filter");
     q.type = "search";
     q.spellcheck = false;
@@ -269,6 +285,7 @@ agentferry.plugin("projects", (ctx) => {
   // every agent found on this computer that can take a project; what the
   // target already has is named in the preview and kept.
   function switchPick(p) {
+    if (p.unattributed || !p.cwd) return null;
     const from = p.latest.agent;
     const targets = (data?.targets || []).filter((a) => a.agent && a.agent !== from);
     if (!targets.length) return null;
@@ -448,7 +465,9 @@ agentferry.plugin("projects", (ctx) => {
     fold.setAttribute("aria-expanded", String(open.has(p.cwd)));
     const words = el("span", "sm-fwords");
     const line = el("span", "sm-fline");
-    line.append(el("span", "name", p.name || baseName(p.cwd)), el("span", "sub sm-path", [whereOf(p.cwd), p.remote].filter(Boolean).join(" · ")));
+    const title = p.unattributed ? t("Not attributed") : (p.name || baseName(p.cwd));
+    const sub = p.unattributed ? t("No folder was recorded, so these sessions are not filed under a project") : [whereOf(p.cwd), p.remote].filter(Boolean).join(" · ");
+    line.append(el("span", "name", title), el("span", "sub sm-path", sub));
     words.append(line, agentChips(p));
     fold.append(svg(CHEV_R, 10, 1.6), words);
     fold.onclick = () => {
@@ -459,7 +478,7 @@ agentferry.plugin("projects", (ctx) => {
     if (latest.last) when.append(el("span", "sm-ago", ago(latest.last)));
     when.append(el("span", "note", t(count === 1 ? "{n} session" : "{n} sessions", { n: count })));
     r.append(fold, when);
-    if (latest.carry?.length) r.append(carryPick(p, latest));
+    if (latest.carry?.length && !p.unattributed) r.append(carryPick(p, latest));
     const sw = switchPick(p);
     if (sw) r.append(sw);
     if (p.fork) r.append(undoPick(p));
@@ -565,7 +584,7 @@ agentferry.plugin("projects", (ctx) => {
     if (!page) return;
     const list = shown(), sum = page.querySelector(".pj-sum");
     if (!drawn) drawn = Math.min(SM_PAGE, list.length);
-    if (sum) sum.textContent = consentApplies() ? "" : t(list.length === 1 ? "{n} project" : "{n} projects", { n: list.length });
+    if (sum) sum.textContent = consentApplies() ? "" : projectSummary(list);
     const old = page.querySelector(".pj-body"), fresh = body();
     if (old) old.replaceWith(fresh); else page.append(fresh);
   }

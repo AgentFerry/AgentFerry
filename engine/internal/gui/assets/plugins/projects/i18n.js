@@ -14,6 +14,10 @@ agentferry.strings({
     "Its sessions show up here by the folder they ran in.": "它的会话会按运行所在的文件夹显示在这里。",
     "Make a {agent} session from it": "从此对话新建一个 {agent} 会话",
     "Made a new {agent} session from this conversation": "已从此对话新建了 {agent} 会话",
+    "{projects} projects · {sessions} sessions · {agents} agents": "{projects} 个项目 · {sessions} 条会话 · {agents} 个智能体",
+    "{n} not attributed": "{n} 条未归属",
+    "Not attributed": "未归属",
+    "No folder was recorded, so these sessions are not filed under a project": "没有记录文件夹，这些会话不归到某个项目下",
   },
   "zh-TW": {
     "Search projects": "搜尋專案",
@@ -28,6 +32,10 @@ agentferry.strings({
     "Its sessions show up here by the folder they ran in.": "它的會話會依執行所在的資料夾顯示在這裡。",
     "Make a {agent} session from it": "從此對話新建一個 {agent} 會話",
     "Made a new {agent} session from this conversation": "已從此對話新建了 {agent} 會話",
+    "{projects} projects · {sessions} sessions · {agents} agents": "{projects} 個專案 · {sessions} 則會話 · {agents} 個智慧體",
+    "{n} not attributed": "{n} 則未歸屬",
+    "Not attributed": "未歸屬",
+    "No folder was recorded, so these sessions are not filed under a project": "沒有記錄資料夾，這些會話不歸到某個專案下",
   },
   ja: {
     "Search projects": "プロジェクトを検索",
@@ -42,6 +50,10 @@ agentferry.strings({
     "Its sessions show up here by the folder they ran in.": "そのセッションは実行したフォルダーごとにここに表示されます。",
     "Make a {agent} session from it": "この会話から {agent} セッションを作る",
     "Made a new {agent} session from this conversation": "この会話から新しい {agent} セッションを作りました",
+    "{projects} projects · {sessions} sessions · {agents} agents": "プロジェクト {projects} · セッション {sessions} · エージェント {agents}",
+    "{n} not attributed": "未所属 {n}",
+    "Not attributed": "未所属",
+    "No folder was recorded, so these sessions are not filed under a project": "フォルダーが記録されていないため、これらのセッションはプロジェクトに入っていません",
   },
   de: {
     "Search projects": "Projekte durchsuchen",
@@ -56,6 +68,10 @@ agentferry.strings({
     "Its sessions show up here by the folder they ran in.": "Ihre Sitzungen erscheinen hier nach dem Ordner, in dem sie liefen.",
     "Make a {agent} session from it": "Eine {agent}-Sitzung daraus machen",
     "Made a new {agent} session from this conversation": "Eine neue {agent}-Sitzung aus diesem Gespräch gemacht",
+    "{projects} projects · {sessions} sessions · {agents} agents": "{projects} Projekte · {sessions} Sitzungen · {agents} Agenten",
+    "{n} not attributed": "{n} ohne Zuordnung",
+    "Not attributed": "Ohne Zuordnung",
+    "No folder was recorded, so these sessions are not filed under a project": "Es wurde kein Ordner aufgezeichnet, daher liegen diese Sitzungen unter keinem Projekt",
   },
 });
 

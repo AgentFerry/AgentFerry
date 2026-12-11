@@ -125,8 +125,12 @@ func TestUnsignedEraNeedsNoSignature(t *testing.T) {
 	}
 }
 
-// The embedded key is the one release CI signs with: a sample signed by
-// the private key (UPDATE_SIGNING_KEY) with openssl, as the workflow does.
+// The embedded key is the one release CI signs with. The sample message
+// is the exact bytes that were signed: they still say "magpie release"
+// because that is what the signature covers. Rebranding the message
+// without a new signature from UPDATE_SIGNING_KEY makes this fail, which
+// is the point. Live releases are checked as "agentferry release …"
+// (verify, TestSignedReleaseAccepted).
 func TestEmbeddedKeyVerifiesCIsSignature(t *testing.T) {
 	pub, _ := base64.StdEncoding.DecodeString(signingKey)
 	msg, err := os.ReadFile("testdata/signed-sample.msg")

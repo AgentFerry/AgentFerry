@@ -1,0 +1,153 @@
+# Where each agent keeps sessions. The scanner embeds this file.
+# vars must match storeSpecs in engine/internal/sessions/stores.go.
+# inferred is used only when the agent's own config and the platform
+# default are not on disk. Do not invent a path: a wrong folder is a
+# session that is not the user's.
+agents:
+  - id: claude
+    format: jsonl
+    native_id: the file name, which is the session uuid the record also stores
+    attribution: cwd on the record; empty means not attributed
+    vars: [CLAUDE_CONFIG_DIR]
+    non_session: [settings.json, settings.local.json, history.jsonl, .claude.json]
+  - id: codex
+    format: rollout jsonl
+    native_id: the thread id in the file name and the record
+    attribution: the session's cwd when the file records one
+    vars: [CODEX_HOME]
+    non_session: [config.toml, auth.json, session_index.jsonl]
+  - id: dsh
+    format: jsonl
+    native_id: the session id in the file
+    attribution: cwd on the record
+    vars: [DSH_HOME]
+  - id: opencode
+    format: json or sqlite, by version
+    native_id: the session id the file names
+    attribution: the project directory the store is filed under
+    vars: [XDG_DATA_HOME]
+  - id: pi
+    format: jsonl
+    native_id: the entry id in the file
+    attribution: the working directory the session recorded
+    vars: [PI_CODING_AGENT_DIR, PI_CODING_AGENT_SESSION_DIR]
+  - id: omp
+    format: jsonl
+    native_id: the session id in the file
+    attribution: the working directory the session recorded
+    vars: [OMP_PROFILE, XDG_DATA_HOME]
+  - id: grok
+    format: jsonl
+    native_id: the session id in the file
+    attribution: the working directory the session recorded
+    vars: [GROK_HOME]
+  - id: kimi
+    format: jsonl
+    native_id: the session id in the file
+    attribution: the working directory the session recorded
+    vars: [KIMI_CODE_HOME, KIMI_SHARE_DIR]
+  - id: hermes
+    format: jsonl
+    native_id: the session id in the file
+    attribution: the working directory the session recorded
+    vars: [HERMES_HOME]
+  - id: zcode
+    format: sqlite
+    native_id: the thread id in the database
+    attribution: the project path the row stores
+    vars: [USERPROFILE, HOME]
+  - id: cursor
+    format: jsonl under agent-transcripts, or the editor database
+    native_id: the transcript id, which is the folder name
+    attribution: the project folder the transcript is stored under
+    vars: [CURSOR_DATA_DIR]
+  - id: raft
+    format: pi-compatible jsonl
+    native_id: the entry id in the file
+    attribution: the working directory the session recorded
+    vars: [SLOCK_HOME]
+  - id: cindy
+    format: the host agent's own files
+    native_id: the host session id
+    attribution: the host session's cwd
+  - id: stepcode
+    format: pi-compatible jsonl
+    native_id: the entry id in the file
+    attribution: the working directory the session recorded
+    vars: [STEP_CODING_AGENT_DIR, STEPCODE_CONFIG_DIR, STEP_CODING_AGENT_SESSION_DIR]
+  - id: cline
+    format: json
+    native_id: the task id
+    attribution: the workspace the task recorded
+    vars: [CLINE_SESSION_DATA_DIR, CLINE_DATA_DIR, CLINE_DIR]
+  - id: qoder
+    format: jsonl
+    native_id: the session uuid in the file name
+    attribution: the project directory encoded in the parent folder name
+    vars: [QODER_CONFIG_DIR]
+  - id: qoder-cn
+    format: jsonl
+    native_id: the session uuid in the file name
+    attribution: the project directory encoded in the parent folder name
+    vars: [QODERCN_CONFIG_DIR]
+  - id: workbuddy
+    format: jsonl
+    native_id: the session uuid in the file name
+    attribution: the project directory encoded in the parent folder name
+    vars: [WORKBUDDY_CONFIG_DIR]
+  - id: workbuddy-ai
+    format: jsonl
+    native_id: the session uuid in the file name
+    attribution: the project directory encoded in the parent folder name
+  - id: codebuddy
+    format: jsonl
+    native_id: the session uuid in the file name
+    attribution: the project directory encoded in the parent folder name
+    vars: [CODEBUDDY_CONFIG_DIR]
+  - id: droid
+    format: jsonl
+    native_id: the session id in the file
+    attribution: the working directory the session recorded
+    vars: [FACTORY_HOME_OVERRIDE]
+  - id: alma
+    format: json
+    native_id: the session id the file names
+    attribution: the project the record stores
+  - id: openmausbot
+    format: json
+    native_id: the session id the file names
+    attribution: the project the record stores
+    vars: [OMB_DATA_DIR]
+  - id: catpaw
+    format: json
+    native_id: the session id the file names
+    attribution: the project the record stores
+  - id: dim
+    format: jsonl
+    native_id: the id the gateway and the file share
+    attribution: the working directory the session recorded
+    vars: [DIMCODE_HOME, USERPROFILE, HOME]
+  - id: liveagent
+    format: json
+    native_id: the session id the file names
+    attribution: the project the record stores
+    vars: [LIVEAGENT_HOME, K_BRAIN_HOME]
+  - id: minimax-code
+    format: jsonl
+    native_id: the session id in the directory name
+    attribution: the working directory the session recorded
+    vars: [MINIMAX_DATA_DIR, MAVIS_DATA_DIR]
+  - id: agy
+    format: sqlite plus a transcript
+    native_id: the conversation id in the database
+    attribution: the workspace the row stores
+  - id: devin
+    format: jsonl
+    native_id: the session id in the file
+    attribution: the working directory the session recorded
+    vars: [DEVIN_SESSIONS_DIR]
+  - id: gemini
+    format: session json snapshot, or append-only jsonl
+    native_id: sessionId in the file
+    attribution: projects.json names the folder (project-list); a hash directory with no name is hashed-dir, which is not a path
+    vars: []

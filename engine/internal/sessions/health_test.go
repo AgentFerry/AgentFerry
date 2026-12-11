@@ -35,8 +35,21 @@ func TestScanHealth(t *testing.T) {
 	if gemini == nil {
 		t.Fatalf("the scan has no gemini: %+v", h.Agents)
 	}
-	if gemini.Files != 2 || gemini.Readable != 1 || gemini.Failed != 1 {
+	if gemini.Files != 2 || gemini.Readable != 1 || gemini.Failed != 1 || gemini.Parseable != 1 || gemini.Unrecognized < 1 {
 		t.Fatalf("gemini health = %+v", *gemini)
+	}
+	note := filepath.Join(dir, "settings.json")
+	if err := os.WriteFile(note, []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h = ScanHealth()
+	for i := range h.Agents {
+		if h.Agents[i].Agent == "gemini" {
+			gemini = &h.Agents[i]
+		}
+	}
+	if gemini.NonSession < 1 {
+		t.Fatalf("a settings file was not counted outside the session files: %+v", *gemini)
 	}
 	if h.Failed != 1 || h.Files < 2 {
 		t.Fatalf("health = %+v", h)

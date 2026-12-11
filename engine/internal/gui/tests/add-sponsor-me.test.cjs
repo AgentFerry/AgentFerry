@@ -11,7 +11,7 @@ const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(__dirname, "../assets");
-const MAIL = "mailto:1027959608@qq.com?subject=Sponsoring%20agentferry";
+const MAIL = "mailto:1027959608@qq.com?subject=agentferry%20%E8%B5%9E%E5%8A%A9%E5%90%88%E4%BD%9C";
 const partners = [
   { id: "acme", name: "Acme AI", icon: "generic", kind: "partner", sponsored: true, chat: "https://api.acme.example.com/v1" },
   { id: "beta", name: "Beta Relay", icon: "generic", kind: "partner", sponsored: true, chat: "https://api.beta.example.com/v1" },

@@ -31,6 +31,18 @@ func gitRemote(dir string) string {
 					return ""
 				}
 			}
+			// a linked worktree's git dir has no remotes; commondir names
+			// the main git dir, which does. A submodule has no commondir,
+			// so its own origin is the project, not the parent's.
+			if b, err := os.ReadFile(filepath.Join(config, "commondir")); err == nil {
+				common := strings.TrimSpace(string(b))
+				if common != "" {
+					if !filepath.IsAbs(common) {
+						common = filepath.Join(config, common)
+					}
+					config = common
+				}
+			}
 			return normalizeGitURL(originURL(filepath.Join(config, "config")))
 		}
 		parent := filepath.Dir(dir)

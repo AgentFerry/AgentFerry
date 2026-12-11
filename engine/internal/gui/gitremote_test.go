@@ -75,6 +75,50 @@ func TestGitRemoteWorktree(t *testing.T) {
 	}
 }
 
+// A real linked worktree's git dir is .git/worktrees/<name>, which has
+// no origin. The main git dir, named by commondir, does. A submodule's
+// git dir is its own and keeps its own origin.
+func TestGitRemoteWorktreeFollowsCommondirAndSubmoduleStays(t *testing.T) {
+	root := t.TempDir()
+	main := filepath.Join(root, "main")
+	writeGitConfig(t, main, "[remote \"origin\"]\n\turl = git@github.com:owner/repo.git\n")
+	wtGit := filepath.Join(main, ".git", "worktrees", "feature")
+	if err := os.MkdirAll(wtGit, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wtGit, "commondir"), []byte("../..\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wt := filepath.Join(root, "feature")
+	if err := os.MkdirAll(wt, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wt, ".git"), []byte("gitdir: "+filepath.Join(main, ".git", "worktrees", "feature")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := gitRemote(wt); got != "github.com/owner/repo" {
+		t.Fatalf("worktree remote = %q", got)
+	}
+
+	subGit := filepath.Join(main, ".git", "modules", "vendor")
+	if err := os.MkdirAll(subGit, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(subGit, "config"), []byte("[remote \"origin\"]\n\turl = https://github.com/other/lib.git\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sub := filepath.Join(main, "vendor")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sub, ".git"), []byte("gitdir: "+subGit+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := gitRemote(sub); got != "github.com/other/lib" {
+		t.Fatalf("submodule remote = %q, want its own origin", got)
+	}
+}
+
 func TestGitRemoteWithoutARepository(t *testing.T) {
 	if got := gitRemote(t.TempDir()); got != "" {
 		t.Fatalf("a plain folder has remote %q", got)

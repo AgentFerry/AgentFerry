@@ -9,15 +9,15 @@ import (
 
 func TestRemoteKey(t *testing.T) {
 	for in, want := range map[string]string{
-		"https://github.com/agentferry/agentferry.git":        "github.com/agentferry/agentferry",
-		"https://GitHub.com/agentferry/agentferry/":           "github.com/agentferry/agentferry",
-		"git@github.com:agentferry/agentferry.git":            "github.com/agentferry/agentferry",
-		"ssh://git@github.com:22/agentferry/agentferry":       "github.com/agentferry/agentferry",
-		"https://user:tok@gitlab.example.com/g/sub/r": "gitlab.example.com/g/sub/r",
-		"file:///srv/repos/x.git":                     "",
-		"/srv/repos/x.git":                            "",
-		`C:\repos\x`:                                  "",
-		"":                                            "",
+		"https://github.com/agentferry/agentferry.git":  "github.com/agentferry/agentferry",
+		"https://GitHub.com/agentferry/agentferry/":     "github.com/agentferry/agentferry",
+		"git@github.com:agentferry/agentferry.git":      "github.com/agentferry/agentferry",
+		"ssh://git@github.com:22/agentferry/agentferry": "github.com/agentferry/agentferry",
+		"https://user:tok@gitlab.example.com/g/sub/r":   "gitlab.example.com/g/sub/r",
+		"file:///srv/repos/x.git":                       "",
+		"/srv/repos/x.git":                              "",
+		`C:\repos\x`:                                    "",
+		"":                                              "",
 	} {
 		if got := RemoteKey(in); got != want {
 			t.Errorf("RemoteKey(%q) = %q, want %q", in, got, want)
@@ -83,6 +83,32 @@ func TestProjectOfIsTheRepository(t *testing.T) {
 	}
 	if ProjectOf("") != nil || ProjectOf("relative/x") != nil || ScopeOf(nil) != "" {
 		t.Fatal("no folder made a project")
+	}
+}
+
+// A submodule is its own project. Its .git file names a git dir with its
+// own origin, not the parent's, and that dir has no commondir back to the
+// parent the way a linked worktree does.
+func TestProjectOfSubmoduleIsItsOwnRemote(t *testing.T) {
+	d := t.TempDir()
+	parent := filepath.Join(d, "app")
+	gitInit(t, filepath.Join(parent, ".git"))
+	put(t, filepath.Join(parent, ".git", "config"), "[remote \"origin\"]\n\turl = https://github.com/agentferry/app.git\n")
+	mod := filepath.Join(parent, ".git", "modules", "lib")
+	gitInit(t, mod)
+	put(t, filepath.Join(mod, "config"), "[remote \"origin\"]\n\turl = https://github.com/other/lib.git\n")
+	sub := filepath.Join(parent, "lib")
+	put(t, filepath.Join(sub, ".git"), "gitdir: "+mod+"\n")
+	inner := filepath.Join(sub, "pkg")
+	if err := os.MkdirAll(inner, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p := ProjectOf(inner)
+	if p == nil || p.Key != "github.com/other/lib" {
+		t.Fatalf("submodule project = %+v, want its own remote", p)
+	}
+	if parentP := ProjectOf(parent); parentP == nil || parentP.Key != "github.com/agentferry/app" {
+		t.Fatalf("parent project = %+v", parentP)
 	}
 }
 

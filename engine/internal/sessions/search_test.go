@@ -69,7 +69,8 @@ func TestSearchSessionCutsALongPart(t *testing.T) {
 }
 
 func TestSearchSessionWithoutATranscript(t *testing.T) {
-	if _, _, err := SearchSession(context.Background(), Session{Agent: "minimax-code", Path: "x"}, "a"); err != ErrNoTranscript {
+	// minimax-code's conversations are read now; droid's are not.
+	if _, _, err := SearchSession(context.Background(), Session{Agent: "droid", Path: "x"}, "a"); err != ErrNoTranscript {
 		t.Fatalf("err = %v", err)
 	}
 }

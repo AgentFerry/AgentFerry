@@ -280,9 +280,9 @@ func parseGemini(f file) *state {
 	}
 	s.Cwd = geminiCwd(projectDir)
 	if s.Cwd != "" {
-		s.CwdFrom = "project-list"
+		s.own().CwdFrom = "project-list"
 	} else if geminiHashDir(projectDir) {
-		s.CwdFrom = "hashed-dir"
+		s.own().CwdFrom = "hashed-dir"
 	}
 	return s
 }

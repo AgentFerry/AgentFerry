@@ -6,32 +6,46 @@ package sessions
 // not be read — instead of the Sessions page quietly listing less.
 
 import (
+	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
+
+	"github.com/agentferry/agentferry/engine/internal/agentdocs"
 )
 
 // AgentHealth is one agent's session store as a scan found it.
 type AgentHealth struct {
 	Agent    string   `json:"agent"`
 	Roots    []string `json:"roots,omitempty"`
-	Files    int      `json:"files"`    // main session files found
+	Files    int      `json:"files"`    // main session files the parsers found
 	Subfiles int      `json:"subfiles"` // subagents' files, counted apart
 	Readable int      `json:"readable"` // files whose parser read them
 	Empty    int      `json:"empty"`    // read, but with nothing said in them
 	Failed   int      `json:"failed"`   // the parser could not read them
+	// The denominator is every file the store walk saw, in four classes.
+	// Parseable + Incomplete + Unrecognized + NonSession.
+	Parseable    int `json:"parseable"`
+	Incomplete   int `json:"incomplete"`
+	Unrecognized int `json:"unrecognized"`
+	NonSession   int `json:"non_session"`
 }
 
 // Health is a scan of every agent's session store: how many files were
 // found, how many were read, and how many could not be.
 type Health struct {
-	Agents   []AgentHealth `json:"agents"`
-	Files    int           `json:"files"`
-	Subfiles int           `json:"subfiles"`
-	Readable int           `json:"readable"`
-	Empty    int           `json:"empty"`
-	Failed   int           `json:"failed"`
-	Seconds  float64       `json:"seconds"`
+	Agents       []AgentHealth `json:"agents"`
+	Files        int           `json:"files"`
+	Subfiles     int           `json:"subfiles"`
+	Readable     int           `json:"readable"`
+	Empty        int           `json:"empty"`
+	Failed       int           `json:"failed"`
+	Parseable    int           `json:"parseable"`
+	Incomplete   int           `json:"incomplete"`
+	Unrecognized int           `json:"unrecognized"`
+	NonSession   int           `json:"non_session"`
+	Seconds      float64       `json:"seconds"`
 	// ScannedAt is when this pass read the files.
 	ScannedAt time.Time `json:"scanned_at"`
 }
@@ -86,11 +100,27 @@ func ScanHealth() Health {
 		switch {
 		case st == nil:
 			h.Failed++
+			h.Unrecognized++
 		case st.Title == "" && st.Cwd == "" && len(st.Models) == 0 && st.MsgUse.zero():
 			h.Empty++
+			h.Incomplete++
 		default:
 			h.Readable++
+			h.Parseable++
 		}
+	}
+	known := map[string]bool{}
+	dirs := map[string]string{}
+	for _, f := range allFiles() {
+		known[filepath.Clean(f.path)] = true
+		dirs[filepath.Dir(f.path)] = f.agent
+	}
+	for dir, agent := range dirs {
+		a, _ := agentdocs.ByID(agent)
+		u, n := siblingsUnclaimed(dir, known, a.NonSession)
+		h := get(agent)
+		h.Unrecognized += u
+		h.NonSession += n
 	}
 	for _, h := range per {
 		if h.Roots == nil {
@@ -102,6 +132,10 @@ func ScanHealth() Health {
 		out.Readable += h.Readable
 		out.Empty += h.Empty
 		out.Failed += h.Failed
+		out.Parseable += h.Parseable
+		out.Incomplete += h.Incomplete
+		out.Unrecognized += h.Unrecognized
+		out.NonSession += h.NonSession
 	}
 	sort.Slice(out.Agents, func(i, j int) bool {
 		a, b := out.Agents[i], out.Agents[j]
@@ -115,4 +149,52 @@ func ScanHealth() Health {
 	})
 	out.Seconds = time.Since(start).Seconds()
 	return out
+}
+
+// siblingsUnclaimed counts files beside the sessions in dir that the
+// parsers did not claim. The denominator of a store is these files plus
+// the ones the parsers found, not the parsers' successes alone. A name
+// the map calls non-session is that. A file that looks like a transcript
+// and was not claimed is unrecognized. A directory that cannot be read
+// adds nothing: a failed read is not an empty store.
+func siblingsUnclaimed(dir string, known map[string]bool, nonSession []string) (unrecognized, other int) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0, 0
+	}
+	skip := map[string]bool{}
+	for _, n := range nonSession {
+		skip[strings.ToLower(n)] = true
+	}
+	for _, d := range entries {
+		if d.IsDir() {
+			continue
+		}
+		path := filepath.Clean(filepath.Join(dir, d.Name()))
+		if known[path] {
+			continue
+		}
+		base := strings.ToLower(d.Name())
+		if skip[base] {
+			other++
+			continue
+		}
+		if looksLikeSession(base) {
+			unrecognized++
+			continue
+		}
+		other++
+	}
+	return unrecognized, other
+}
+
+func looksLikeSession(name string) bool {
+	switch {
+	case strings.HasSuffix(name, ".jsonl"), strings.HasSuffix(name, ".sqlite"), strings.HasSuffix(name, ".db"):
+		return true
+	case strings.Contains(name, "session") && strings.HasSuffix(name, ".json"):
+		return true
+	default:
+		return false
+	}
 }
