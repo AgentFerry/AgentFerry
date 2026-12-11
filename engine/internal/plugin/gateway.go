@@ -41,7 +41,7 @@ func Gateway(target string) string {
 		} `json:"magpie"`
 	}
 	b, err := readAt(target, filepath.Join(target, "package.json"))
-	if err != nil || json.Unmarshal(b, &pkg) != nil || strings.TrimSpace(pkg.AgentFerry.Hooks) == "" {
+	if err != nil || json.Unmarshal(withMagpieKey(b), &pkg) != nil || strings.TrimSpace(pkg.AgentFerry.Hooks) == "" {
 		return ""
 	}
 	return filepath.Join(target, filepath.FromSlash(strings.TrimSpace(pkg.AgentFerry.Hooks)))

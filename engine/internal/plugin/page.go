@@ -166,9 +166,9 @@ func Window(target string) (w *WindowSpec, only bool) {
 		KeepAlive json.RawMessage `json:"keepAlive"`
 	}
 	var pkg struct {
-		Main    string          `json:"main"`
-		Exports json.RawMessage `json:"exports"`
-		AgentFerry  struct {
+		Main       string          `json:"main"`
+		Exports    json.RawMessage `json:"exports"`
+		AgentFerry struct {
 			Page *part `json:"page"`
 			// Hooks is read here only so a manifest whose hooks aren't a
 			// path is unknown, never a page that runs nothing; whether it
@@ -179,7 +179,7 @@ func Window(target string) (w *WindowSpec, only bool) {
 			Permissions []string `json:"permissions"`
 		} `json:"magpie"`
 	}
-	if json.Unmarshal(b, &pkg) != nil {
+	if json.Unmarshal(withMagpieKey(b), &pkg) != nil {
 		return nil, false
 	}
 	w = &WindowSpec{Hooks: Gateway(target) != ""}
@@ -263,7 +263,7 @@ func SaysPage(target string) bool {
 	var pkg struct {
 		Keywords any `json:"keywords"`
 	}
-	return json.Unmarshal(b, &pkg) == nil && keyword(pkg.Keywords, pageKeyword)
+	return json.Unmarshal(b, &pkg) == nil && saysPageKeyword(pkg.Keywords)
 }
 
 // service is a page's agentferry.page.service, or nil when it names none or

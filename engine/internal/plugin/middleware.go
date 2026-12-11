@@ -30,14 +30,14 @@ func Middleware(target string) (file string, only bool) {
 		return "", false
 	}
 	var pkg struct {
-		Main    string          `json:"main"`
-		Exports json.RawMessage `json:"exports"`
-		AgentFerry  struct {
+		Main       string          `json:"main"`
+		Exports    json.RawMessage `json:"exports"`
+		AgentFerry struct {
 			Middleware string `json:"middleware"`
 			Gateway    string `json:"gateway"`
 		} `json:"magpie"`
 	}
-	if json.Unmarshal(b, &pkg) != nil {
+	if json.Unmarshal(withMagpieKey(b), &pkg) != nil {
 		return "", false
 	}
 	name := strings.TrimSpace(pkg.AgentFerry.Middleware)
@@ -67,7 +67,7 @@ func OptionsExample(target string) map[string]any {
 			Options map[string]any `json:"options"`
 		} `json:"magpie"`
 	}
-	if json.Unmarshal(b, &pkg) != nil {
+	if json.Unmarshal(withMagpieKey(b), &pkg) != nil {
 		return nil
 	}
 	return pkg.AgentFerry.Options

@@ -3044,7 +3044,7 @@ function iconOf(a) {
   const own = ok(a.auth.icon)
   if (own || !a.target) return own
   const dir = fs.statSync(a.target, { throwIfNoEntry: false })?.isDirectory() ? a.target : path.dirname(a.target)
-  return ok(readJSON(path.join(dir, "package.json"))?.magpie?.icon)
+  return ok(pluginBlock(readJSON(path.join(dir, "package.json")))?.icon)
 }
 
 // websiteOf is the provider's site a plugin gives agentferry to show on its card.
@@ -3075,6 +3075,15 @@ function atOnceOf(a) {
   return declared(a, "maxAccounts")
 }
 
+// pluginBlock is package.json's plugin manifest. Magpie packages use
+// magpie. A package that uses agentferry for the same object is read too.
+// magpie wins when both are present.
+function pluginBlock(pkg) {
+  if (pkg && pkg.magpie && typeof pkg.magpie === "object") return pkg.magpie
+  if (pkg && pkg.agentferry && typeof pkg.agentferry === "object") return pkg.agentferry
+  return undefined
+}
+
 // declared is a whole number over 0 the plugin declares under key, on its
 // auth hook or else in its package.json's magpie, at most 1000; else 0.
 function declared(a, key) {
@@ -3082,7 +3091,7 @@ function declared(a, key) {
   const own = ok(a.auth[key])
   if (own || !a.target) return own
   const dir = fs.statSync(a.target, { throwIfNoEntry: false })?.isDirectory() ? a.target : path.dirname(a.target)
-  return ok(readJSON(path.join(dir, "package.json"))?.magpie?.[key])
+  return ok(pluginBlock(readJSON(path.join(dir, "package.json")))?.[key])
 }
 
 // rateOf reads a model's credit rate as a plugin gives it: a number (0.5)

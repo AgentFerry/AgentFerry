@@ -507,8 +507,8 @@ func readTagged(pc context.Context, t Tagged, branch string) (Tagged, bool, bool
 		Exports json.RawMessage `json:"exports"`
 		License any             `json:"license"`
 		// npm's keywords, any shape: a list that isn't one names none
-		Keywords any `json:"keywords"`
-		AgentFerry   struct {
+		Keywords   any `json:"keywords"`
+		AgentFerry struct {
 			Middleware string `json:"middleware"`
 			Agent      string `json:"agent"`
 			Hooks      string `json:"hooks"`
@@ -521,7 +521,7 @@ func readTagged(pc context.Context, t Tagged, branch string) (Tagged, bool, bool
 			} `json:"page"`
 		} `json:"magpie"`
 	}
-	if json.Unmarshal(pb, &pj) != nil || !pkgName.MatchString(pj.Name) {
+	if json.Unmarshal(withMagpieKey(pb), &pj) != nil || !pkgName.MatchString(pj.Name) {
 		return t, false, true, nil
 	}
 	t.Package, t.Version = pj.Name, pj.Version
@@ -554,7 +554,7 @@ func readTagged(pc context.Context, t Tagged, branch string) (Tagged, bool, bool
 	// keywords, as every page in the plugins repository does; a
 	// provider or middleware with a page of settings beside it says
 	// "magpie-page" nowhere and stays what it is (plugins#1226)
-	case strings.TrimSpace(pj.AgentFerry.Page.File) != "" && (!runs || keyword(pj.Keywords, pageKeyword)):
+	case strings.TrimSpace(pj.AgentFerry.Page.File) != "" && (!runs || saysPageKeyword(pj.Keywords)):
 		t.Kind = "page"
 	// gateway hooks alone (agentferry.hooks) need no entry of their
 	// own, as the host loads them: the hooks file is the one to

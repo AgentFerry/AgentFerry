@@ -37,7 +37,7 @@ func Agent(target string) (file string, only bool) {
 			Agent string `json:"agent"`
 		} `json:"magpie"`
 	}
-	if json.Unmarshal(b, &pkg) != nil {
+	if json.Unmarshal(withMagpieKey(b), &pkg) != nil {
 		return "", false
 	}
 	agent := strings.TrimSpace(pkg.AgentFerry.Agent)

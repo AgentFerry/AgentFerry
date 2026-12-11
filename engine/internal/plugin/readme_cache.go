@@ -18,6 +18,7 @@ import (
 // readmeBases is where a README's copy is asked, in order; moved by tests.
 // A %s is the package's key (readmeKey), url-escaped as the site wants it.
 var readmeBases = []string{
+	"https://useagentferry.com/plugins/readmes/%s.md",
 	"https://raw.githubusercontent.com/magpie-community/plugins/dist/readmes/%s.md",
 }
 

@@ -182,6 +182,13 @@ func lockAuth() func() {
 	}
 }
 
+// listPath is this install's plugins.json. It lives under agentferry's own
+// config directory on every system (~/.config/agentferry, or
+// $XDG_CONFIG_HOME/agentferry). A Magpie install beside it keeps
+// plugins.json under magpie (~/.config/magpie, and on macOS also
+// ~/Library/Application Support/magpie, on Windows also %APPDATA%\magpie).
+// Those files are not read or written here: sharing one would change the
+// other install's plugin list.
 func listPath() string { return filepath.Join(settings.Dir(), "plugins.json") }
 
 // ListPath is plugins.json's path.

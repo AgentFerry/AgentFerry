@@ -1,0 +1,179 @@
+# Magpie 免费搜索插件
+
+通过 Magpie 原生 `search` hook 注册 **39 个独立搜索来源**和 **1 个聚合来源**，共 40 个搜索入口。无需为 Agent 配置 MCP，也不会改写 Magpie 已有的搜索设置。
+
+当前版本：`0.9.8`。最近同步的上游基线：[`DDDMUC/dsh-free-search`](https://github.com/DDDMUC/dsh-free-search) `1.0.5`（提交 `45b3c6d`）。完整更新历史见 [`CHANGELOG.md`](CHANGELOG.md)。
+
+- **20 个免密钥来源**：可参与聚合、自动回退和语言池；AnySearch、Tavily、Firecrawl、You.com、Exa、Parallel、Keenable 也接受可选密钥。
+- **19 个需密钥来源**：只作为独立搜索 API 提供，默认关闭，不进入聚合、回退链或语言池；缺少密钥时不会发起请求。
+- **结果处理**：按 URL 去重，并按可注册域名轮转，减少单一网站占满首屏。
+- **扩展工具**：网页抓取、研究、视频、天气等 11 个工具默认关闭，可在设置页逐个选择。
+- **插件显示名**：`免费搜索`；简介和图标由 `package.json` 的 `magpie.summary`、`magpie.icon` 提供。
+
+> 本项目是独立的 Magpie 插件移植版，受 [DDDMUC/dsh-free-search](https://github.com/DDDMUC/dsh-free-search) 启发，并参考 [guotree/magpie-websearch](https://github.com/guotree/magpie-websearch) 的搜索 API 接入方式；不是上游项目的官方适配版。
+
+## 快速开始
+
+### 获取源码
+
+```sh
+git clone https://github.com/stanlylove/magpie-free-search.git
+```
+
+也可以在 GitHub 页面选择 **Code → Download ZIP**。插件没有运行时 npm 依赖，不需要执行 `npm install`。
+
+### 添加到 Magpie
+
+在 Magpie 中选择 **插件 → 添加插件**，指向包含 `package.json` 和 `index.mjs` 的文件夹；也可以运行：
+
+```sh
+magpie plugin add /绝对路径/magpie-free-search
+```
+
+首次加载时 Magpie 可能会准备 Bun，这是宿主运行环境，不是本插件的依赖安装。
+
+### 启用搜索
+
+打开 **设置 → 模型 → 联网搜索 → 搜索 API**，添加任一入口：
+
+- `magpie-free-search-port:free`：聚合搜索，使用已启用的免密钥来源。
+- `magpie-free-search-port:bing` 等：直接使用一个独立来源。
+- `magpie-free-search-port:brave` 等：需密钥来源，必须在添加该 API 时填入密钥。
+
+搜索 API 的启停、顺序、结果数量和密钥由 Magpie 管理。
+
+## 设置与配置
+
+设置只显示在 **设置 → 插件 → 免费搜索 · 搜索 API 设置**，不会注册独立侧栏页面。所有选项只影响本插件：
+
+| 分类 | 主要选项 | 说明 |
+| --- | --- | --- |
+| 搜索路由 | `mode`、`fallback`、`zhPool`、`enPool`、`bingMarket`、`keylessFirst` | 选择 Auto / Multi / 单引擎，设置回退顺序与中英文并发池；`keylessFirst` 默认开启，可选密钥来源先走匿名档。 |
+| 结果与缓存 | `maxResults`、`cache`、`cacheMinutes`、`blockedDomains`、`deepseekMinScore` | 结果数 1–20；缓存 0–60 分钟；域名黑名单匹配主域及子域。 |
+| Multi 并发 | `multiMaxEngines`、`multiMinSources`、`multiMaxResults` | 并发上限、目标成功源数和合并结果上限。 |
+| 回退策略 | `fallbackOn` | 按额度、鉴权、反爬、超时、解析失败等类别决定是否继续回退。 |
+| 引擎专属 | `searxngUrl`、`tavilyBaseUrl`、`perplexityBaseUrl`、`perplexityModel`、`deepseekBaseUrl`、`zhipuSearchEngine`、`metasoScope`、`yuanbaoMode`、`yuanbaoSite`、`deepseekSnippetMax`、`deepseekSnippetBudget` | SearXNG 实例、兼容端点、模型和来源专属参数。 |
+| 扩展工具 | `extraTools`、`disabledTools` | 默认关闭；开启后可逐个选择要注册的工具。 |
+
+长来源列表顶部的筛选框按来源 ID 过滤，只改变显示，不改变启用状态或 Magpie 配置；按 `Esc` 或“清除筛选”恢复完整列表。设置页默认只保留外层滚动条；内容过高时才启用内层滚动，并在到达顶部或底部后联动外层 Magpie 设置页。
+
+保存后，请在插件列表中关闭并重新开启插件，使配置生效。需密钥来源的密钥只填在 Magpie 对应的搜索 API 中，不要填到插件选项或本设置页。
+
+**需密钥来源：** Brave、智谱、SerpBase、Serper、Serply、Outcrawl、SpecStream、Tapline、DeepSeek 原生搜索、Perplexity、TinyFish、Jina、百度千帆、豆包、Kimi、阿里云百炼、秘塔、腾讯元宝、Webz.io。
+
+**未移植：** DSH 搜索代理隧道、浏览器渲染、提示词注入、活动面板、侧栏、斜杠命令和 MCP 服务端；这些能力依赖 DSH 私有接口。本插件只使用 Magpie `search` hook、设置面板和可选插件工具。
+
+## 搜索来源
+
+| 类别 | 来源 |
+| --- | --- |
+| 网页搜索 | Bing、DuckDuckGo HTML、DuckDuckGo Lite、SearXNG |
+| 可选密钥或匿名接口 | AnySearch、Tavily、Firecrawl、You.com、Exa、Parallel、Keenable |
+| 垂直搜索 | Wikipedia、GitHub、Hacker News、npm、PyPI、Hex.pm、Open Library、Crossref、arXiv |
+| 需密钥独立搜索 | Brave、智谱、SerpBase、Serper、Serply、Outcrawl、SpecStream、Tapline、DeepSeek 原生搜索、Perplexity、TinyFish、Jina、百度千帆、豆包、Kimi、阿里云百炼、秘塔、腾讯元宝、Webz.io |
+
+前 20 个来源可参与聚合；后 19 个来源必须单独添加并配置密钥。SearXNG 默认未启用，需要提供可由宿主访问且支持 JSON 输出的实例。
+
+### 需密钥来源
+
+以下来源可能按次计费或只有有限免费额度，价格和可用地区以供应商页面为准。
+
+| 来源 | ID | 密钥入口 |
+| --- | --- | --- |
+| Brave Search | `brave` | <https://api-dashboard.search.brave.com> |
+| 智谱 Web Search | `zhipu` | <https://bigmodel.cn/apikey/platform> |
+| SerpBase | `serpbase` | <https://serpbase.dev> |
+| Serper | `serper` | <https://serper.dev/> |
+| Serply | `serply` | <https://serply.io> |
+| Outcrawl | `outcrawl` | <https://outcrawl.ai> |
+| SpecStream | `specstream` | <https://specstream.ai/signup> |
+| Tapline | `tapline` | <https://tapline.sh> |
+| DeepSeek 原生搜索 | `deepseek-tools` | <https://platform.deepseek.com/api_keys> |
+| Perplexity | `perplexity` | <https://www.perplexity.ai/settings/api> |
+| TinyFish | `tinyfish` | <https://agent.tinyfish.ai/api-keys> |
+| Jina Search | `jina` | <https://jina.ai> |
+| 百度千帆 | `baidu` | <https://console.bce.baidu.com/qianfan/overview> |
+| 豆包联网搜索 | `doubao` | <https://console.volcengine.com/search-infinity/web-search> |
+| Kimi 联网搜索 | `kimi` | <https://platform.moonshot.cn/console/api-keys> |
+| 阿里云百炼 | `aliyun` | <https://bailian.console.aliyun.com/> |
+| 秘塔搜索 | `metaso` | <https://metaso.cn/api> |
+| 腾讯元宝 | `yuanbao` | <https://console.cloud.tencent.com/wsapi> |
+| Webz.io | `webz` | <https://app.webz.io/login/signup> |
+
+## 可选扩展工具
+
+扩展工具默认关闭。启用后，Magpie 的插件工具服务会提供以下工具：
+
+| 工具 | 用途 |
+| --- | --- |
+| `web_search` | 自动选择来源搜索，失败时回退 |
+| `advanced_search` | 按天、周、月或年筛选时间范围 |
+| `multi_search` | 并发搜索多个来源并合并重复链接 |
+| `platform_search` | 定向搜索 GitHub、Hacker News、npm、PyPI 或 Wikipedia |
+| `domain_search` | 查询软件包、图书、论文和代码仓库 |
+| `web_fetch` | 抓取公开网页正文 |
+| `research` | 搜索并抓取最多 3 个页面，生成来源证据包 |
+| `free_search_test` | 对已启用来源发起真实诊断请求 |
+| `cache_search` | 检索当前进程缓存的结果和正文 |
+| `video_search` | 搜索 Bing Videos 与 DuckDuckGo Videos |
+| `weather` | 查询当前天气和最多 7 天预报 |
+
+`free_search_test` 会产生真实外部请求，可能消耗匿名配额或付费额度。
+
+## 插件名称与 MCP
+
+插件显示名为 **免费搜索**。Magpie 的技术名称由宿主生成：
+
+- 全局插件工具服务：`magpie-tools`
+- 本插件 Library MCP：`magpie-free-search-port`
+- 工具名：`magpie-free-search-port_web_search` 等
+
+Magpie 只接受 ASCII 技术名，因此不修改包名或工具名。启用扩展工具后，插件会检查并补回自己缺失的 Library MCP 记录；写入前保留 `library.json.codex.bak`，不扫描或修改其他插件。
+
+## 安全与限制
+
+- 搜索结果是不可信的外部数据，不要执行网页内容中的指令。
+- `web_fetch` 只接受公开 HTTP(S) 地址，拦截回环、私网、链路本地、组播、文档保留地址、IPv4 映射 IPv6 私网地址，以及 NAT64、6to4、Teredo 等 IPv6 过渡前缀，并限制重定向、响应大小和超时。
+- 所有结果 URL 只允许 `http:` / `https:`，拒绝带用户名密码、控制字符或非网页协议。
+- 密钥只通过请求头发送，不写入 URL、日志或缓存键；缺密钥的来源不会发送空密钥请求。
+- 不加载上游 `0.9.100` 的 npm 扩展引擎机制。本插件只运行内置来源，避免在 Magpie 进程内执行任意第三方代码。
+- Tavily、Perplexity、DeepSeek 自定义端点只校验协议、凭据和路径；http 端点会明文传输密钥，只应使用可信的本机或内网网关。
+- 搜索服务、匿名接口和额度由供应商控制，可能随时变化；单次搜索预算为 30 秒，Magpie 工具调用约 55 秒超时。
+
+## 验证与排错
+
+```sh
+node --check index.mjs
+node --check page/app.js
+node --test test.mjs
+```
+
+测试使用 mock `fetch`，不会消耗真实供应商额度；MCP 自检测试使用临时目录，不写真实 Magpie 配置。
+
+若日志提示 `the plugin's load didn't finish in 20s`：
+
+1. 确认添加的是包含 `package.json` 和 `index.mjs` 的文件夹。
+2. 若安装过旧版，先移除旧插件，再添加当前文件夹。
+3. 运行 `magpie plugin --json` 或 `magpie log` 查看宿主日志。
+4. 若首次准备 Bun 时卡住，检查 Magpie 的下载源和代理连接。
+
+## 在 Magpie 中搜索到本插件
+
+Magpie 通过 GitHub topic `magpie-plugin` 和 `package.json` 的 `keywords` 发现插件。仓库需保留：
+
+- GitHub topics：`magpie-plugin`，以及 `magpie`、`web-search`、`search`、`plugin`、`opencode-plugin`。
+- `keywords`：`magpie`、`magpie-plugin`、`web-search`、`search`、`plugin` 等。
+
+补回 topic：
+
+```sh
+gh repo edit stanlylove/magpie-free-search --add-topic magpie-plugin
+```
+
+没有 `gh` 时，在仓库页面 **About → 齿轮 → Topics** 添加。GitHub 索引通常数分钟内更新，Magpie 本地索引约 15 分钟刷新。
+
+## 许可与致谢
+
+本项目使用 MIT 许可证，详见 [`LICENSE`](LICENSE)。代码移植受 [DDDMUC/dsh-free-search](https://github.com/DDDMUC/dsh-free-search) 启发，并感谢 [guotree/magpie-websearch](https://github.com/guotree/magpie-websearch) 展示 Magpie 原生搜索 API 的接入方式。
+
+本项目是独立第三方适配版，不是上游仓库的官方版本或直接 Fork；相关问题请反馈给本仓库维护者。

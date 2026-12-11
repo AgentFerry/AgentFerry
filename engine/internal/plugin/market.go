@@ -40,9 +40,27 @@ var builtinParsed = sync.OnceValue(func() []Listing {
 	return l
 })
 
-// MarketURL is where the list is kept; AGENTFERRY_PLUGIN_MARKET moves it, and
-// "off" keeps to the built-in copy.
-const MarketURL = "https://raw.githubusercontent.com/magpie-community/plugins/main/registry.json"
+// MarketURL is the Magpie community list. siteMarketURL is this project's
+// own copy, served from site/plugins/registry.json. AGENTFERRY_PLUGIN_MARKET
+// moves the list, and "off" keeps to the built-in copy.
+const (
+	siteMarketURL = "https://useagentferry.com/plugins/registry.json"
+	MarketURL     = "https://raw.githubusercontent.com/magpie-community/plugins/main/registry.json"
+)
+
+// marketSources are the lists to ask, in order. The site is first. The
+// community list is next, then the caller keeps the built-in copy. An
+// explicit AGENTFERRY_PLUGIN_MARKET replaces both. Tests replace it.
+var marketSources = func() []string {
+	switch src := os.Getenv("AGENTFERRY_PLUGIN_MARKET"); src {
+	case "off":
+		return nil
+	case "":
+		return []string{siteMarketURL, MarketURL}
+	default:
+		return []string{src}
+	}
+}
 
 // Listing is a plugin the market suggests. One not Community is an
 // author's own package the list names, published from their repository
@@ -343,17 +361,20 @@ var errMarketOff = errors.New("the list is off (AGENTFERRY_PLUGIN_MARKET=off)")
 // stays, else the copy on disk, else the one built in. ctx gives it
 // values only, not its time.
 func readMarket(ctx context.Context, done chan struct{}) {
-	src := os.Getenv("AGENTFERRY_PLUGIN_MARKET")
-	if src == "" {
-		src = MarketURL
-	}
+	off := os.Getenv("AGENTFERRY_PLUGIN_MARKET") == "off"
 	var l []Listing
 	var b []byte
 	err := errMarketOff
-	if src != "off" {
-		c, cancel := context.WithTimeout(ctx, 6*time.Second)
-		l, b, err = fetchMarket(c, src)
-		cancel()
+	if !off {
+		err = errors.New("the list was not read")
+		for _, src := range marketSources() {
+			c, cancel := context.WithTimeout(ctx, 6*time.Second)
+			l, b, err = fetchMarket(c, src)
+			cancel()
+			if err == nil {
+				break
+			}
+		}
 	}
 	marketMu.Lock()
 	defer func() {
@@ -369,7 +390,7 @@ func readMarket(ctx context.Context, done chan struct{}) {
 	}
 	// tried again in a minute, not marketKeep
 	again := time.Now().Add(-marketKeep + time.Minute)
-	if src != "off" {
+	if !off {
 		if marketList == nil {
 			if b, rerr := os.ReadFile(marketCache()); rerr == nil {
 				marketList, _ = parseMarket(b)
@@ -657,8 +678,8 @@ type npmLatest struct {
 	} `json:"_npmUser"`
 	// Engines is read apart (engineAgentFerry): an old package's engines may
 	// be a list, which mustn't fail reading the rest
-	Engines json.RawMessage `json:"engines"`
-	AgentFerry  struct {
+	Engines    json.RawMessage `json:"engines"`
+	AgentFerry struct {
 		Icon    string          `json:"icon"`
 		Name    string          `json:"name"`
 		Summary json.RawMessage `json:"summary"`
@@ -720,7 +741,7 @@ func npmAskOf(ctx context.Context, name string, askWeekly bool) (NPM, error) {
 			return
 		}
 		var l npmLatest
-		if err := json.Unmarshal(b, &l); err != nil {
+		if err := json.Unmarshal(withMagpieKey(b), &l); err != nil {
 			latestErr = err
 			return
 		}
@@ -1175,7 +1196,7 @@ func installedOwn(spec string) (own struct {
 	var p struct {
 		AgentFerry json.RawMessage `json:"magpie"`
 	}
-	if json.Unmarshal(b, &p) != nil || json.Unmarshal(p.AgentFerry, &own) != nil {
+	if json.Unmarshal(withMagpieKey(b), &p) != nil || json.Unmarshal(p.AgentFerry, &own) != nil {
 		own.Icon, own.Name = "", ""
 	}
 	return own

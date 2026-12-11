@@ -20,17 +20,17 @@ type PrivacyLauncher struct {
 // PrivacyModels reads a plugin's launcher and whether it has no host entry.
 func PrivacyModels(target string) (*PrivacyLauncher, bool) {
 	type manifest struct {
-		Main    string          `json:"main"`
-		Exports json.RawMessage `json:"exports"`
-		Version string          `json:"version"`
-		AgentFerry  struct {
+		Main       string          `json:"main"`
+		Exports    json.RawMessage `json:"exports"`
+		Version    string          `json:"version"`
+		AgentFerry struct {
 			Privacy *PrivacyLauncher `json:"privacyModels"`
 		} `json:"magpie"`
 	}
 	pkg, err := onPath(target, "privacy-models", func() (manifest, error) {
 		return filememo.Read("privacy-models", filepath.Join(target, "package.json"), func(data []byte) (manifest, error) {
 			var m manifest
-			err := json.Unmarshal(data, &m)
+			err := json.Unmarshal(withMagpieKey(data), &m)
 			return m, err
 		})
 	})

@@ -49,10 +49,14 @@ func needsOf(engine string) string {
 // names none or isn't an object of strings.
 func engineAgentFerry(raw json.RawMessage) string {
 	var e struct {
-		AgentFerry string `json:"magpie"`
+		Magpie     string `json:"magpie"`
+		AgentFerry string `json:"agentferry"`
 	}
 	if json.Unmarshal(raw, &e) != nil {
 		return ""
+	}
+	if e.Magpie != "" {
+		return e.Magpie
 	}
 	return e.AgentFerry
 }
