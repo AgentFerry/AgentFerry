@@ -635,7 +635,9 @@ type ScanPrefs struct {
 func scanPrefsPath() string { return filepath.Join(settings.Dir(), "scan.json") }
 
 func LoadScanPrefs() ScanPrefs {
-	p := ScanPrefs{Fidelity: LevelFull}
+	// Privacy starts on: an attachment is addressed by hash until this
+	// computer turns that off. A saved file can turn it off.
+	p := ScanPrefs{Fidelity: LevelFull, Privacy: true}
 	b, err := os.ReadFile(scanPrefsPath())
 	if err != nil {
 		return p

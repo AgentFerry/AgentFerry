@@ -367,6 +367,14 @@ func TestSyncFingerprintIsStable(t *testing.T) {
 	}
 }
 
+func TestScanPrefsStartPrivate(t *testing.T) {
+	setup(t)
+	p := LoadScanPrefs()
+	if !p.Privacy || p.Fidelity != LevelFull {
+		t.Fatalf("%+v", p)
+	}
+}
+
 func TestFidelityHidesToolsWhenAsked(t *testing.T) {
 	setup(t)
 	if err := SaveScanPrefs(ScanPrefs{Fidelity: LevelText}); err != nil {

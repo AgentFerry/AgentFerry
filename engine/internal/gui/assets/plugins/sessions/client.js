@@ -1761,7 +1761,7 @@ agentferry.plugin("sessions", (ctx) => {
     if (n.tagName === "DETAILS") return n;
     n.querySelector(":scope > .cx-more")?.remove();
     n.classList.remove("clamp");
-    const text = it.p.text || "";
+    const text = (typeof it.p.raw === "string" && it.p.raw.trim()) || it.p.text || "";
     if (text.length <= 240 && text.split("\n").length <= 3 && !it.p.cut) return n;
     n.classList.add("brief");
     const whole = (on) => {
@@ -1845,6 +1845,11 @@ agentferry.plugin("sessions", (ctx) => {
       out.push(el("p", "cx-none", t("{messages} messages · {tools} tool calls · {images} images · {unknown} unknown", {
         messages: r.messages || 0, tools: r.tool_calls || 0, images: r.images || 0, unknown: r.unknown || 0,
       })));
+      if (r.source_cuts || r.file_refs || r.failed) {
+        out.push(el("p", "cx-none", t("{cuts} cut by the source · {files} file references · {failed} unreadable parts", {
+          cuts: r.source_cuts || 0, files: r.file_refs || 0, failed: r.failed || 0,
+        })));
+      }
     }
     if (!parts.length) out.push(el("p", "cx-none", t(got.tr?.source === "gateway" ? "No saved gateway content for this session" : "Nothing was said here")));
     // each reply names its model once, at its first part, and again
@@ -1876,8 +1881,9 @@ agentferry.plugin("sessions", (ctx) => {
     // every word in one part, a said one first, else a tool's call or
     // answer, as the server's search finds it
     const terms = find ? termsOf(find) : [];
-    const hit = find ? parts.find((p) => (!p.kind || p.kind === "text" || p.kind === "context") && holds(p.text, terms))
-      || parts.find((p) => (p.kind === "tool_use" || p.kind === "tool_result") && holds(p.text, terms)) || null : null;
+    const saidOf = (p) => (typeof p.raw === "string" && p.raw.trim()) || p.text || "";
+    const hit = find ? parts.find((p) => (!p.kind || p.kind === "text" || p.kind === "context") && holds(saidOf(p), terms))
+      || parts.find((p) => (p.kind === "tool_use" || p.kind === "tool_result") && holds(saidOf(p), terms)) || null : null;
     let found = null;
     const node = (it, n) => {
       if (it.words) n.dataset.turn = "1";
@@ -2133,15 +2139,32 @@ agentferry.plugin("sessions", (ctx) => {
     };
     const priv = el("button", "text", t("Attachment privacy"));
     priv.type = "button";
+    const fid = el("button", "text", t("Fidelity {n}", { n: 2 }));
+    fid.type = "button";
+    const paintPrefs = (cur) => {
+      priv.textContent = cur?.privacy ? t("Attachment privacy on") : t("Attachment privacy off");
+      fid.textContent = t("Fidelity {n}", { n: cur?.fidelity ?? 2 });
+    };
     priv.onclick = () => {
       api("sessions/scan-prefs").then((cur) => {
         const next = { fidelity: cur?.fidelity ?? 2, privacy: !cur?.privacy, archive: cur?.archive };
         return api("sessions/scan-prefs", next);
       }).then((saved) => {
+        paintPrefs(saved);
         status(saved?.privacy ? t("Attachment privacy on") : t("Attachment privacy off"), "ok");
       }, (err) => status(err.message, "err"));
     };
-    bar.append(el("span", "grow"), priv, dl, close);
+    fid.onclick = () => {
+      api("sessions/scan-prefs").then((cur) => {
+        const nextLevel = ((cur?.fidelity ?? 2) + 1) % 4;
+        return api("sessions/scan-prefs", { fidelity: nextLevel, privacy: !!cur?.privacy, archive: cur?.archive });
+      }).then((saved) => {
+        paintPrefs(saved);
+        status(t("Fidelity {n}", { n: saved?.fidelity ?? 2 }), "ok");
+      }, (err) => status(err.message, "err"));
+    };
+    api("sessions/scan-prefs").then(paintPrefs, () => {});
+    bar.append(el("span", "grow"), fid, priv, dl, close);
     ed.append(bar);
     openModal(ed);
     $("#modal").classList.add("lib");
