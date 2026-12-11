@@ -205,6 +205,9 @@ func readFolderProject(r Request) (*Official, string, error) {
 			if body == "" {
 				body = "# " + filepath.Base(r.Dir)
 			}
+			if note := sessions.FerryNote(r.From); !strings.Contains(body, note) {
+				body = note + "\n\n" + body
+			}
 			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 				return nil, "", err
 			}
@@ -218,15 +221,17 @@ func readFolderProject(r Request) (*Official, string, error) {
 		}
 		return &Official{Agent: r.To, Path: r.Dir, Name: filepath.Base(r.Dir), How: "folder"}, "", nil
 	}
+	// A project MCP file that is already there is the one the agent opens.
+	// A missing or empty file means this project has no servers: that must
+	// not stop the ferry, and the file is not invented over the user's text.
 	if rel = library.ProjectMCPFile(r.To); rel != "" {
-		b, err := os.ReadFile(filepath.Join(r.Dir, filepath.FromSlash(rel)))
-		if err != nil || len(strings.TrimSpace(string(b))) == 0 {
-			return nil, "this agent reads " + rel + " in the project folder, and that file could not be read back", nil
+		path := projectRelPath(r.Dir, rel)
+		if b, err := os.ReadFile(path); err == nil && len(strings.TrimSpace(string(b))) > 0 {
+			return &Official{Agent: r.To, Path: r.Dir, Name: filepath.Base(r.Dir), How: "folder"}, "", nil
 		}
-		return &Official{Agent: r.To, Path: r.Dir, Name: filepath.Base(r.Dir), How: "folder"}, "", nil
 	}
 	if rel = library.ProjectSkillsDir(r.To); rel != "" {
-		path := filepath.Join(r.Dir, filepath.FromSlash(rel))
+		path := projectRelPath(r.Dir, rel)
 		if err := os.MkdirAll(path, 0o755); err != nil {
 			return nil, "", err
 		}
@@ -236,7 +241,81 @@ func readFolderProject(r Request) (*Official, string, error) {
 		}
 		return &Official{Agent: r.To, Path: r.Dir, Name: filepath.Base(r.Dir), How: "folder"}, "", nil
 	}
+	if rel = library.ProjectMCPFile(r.To); rel != "" {
+		return writeEmptyProjectMCP(r, rel)
+	}
 	return nil, ProjectFerry(r.To, false).Why, nil
+}
+
+// projectRelPath joins a project folder and a slash-separated relative
+// path with this operating system's separator.
+func projectRelPath(dir, rel string) string {
+	return filepath.Join(dir, filepath.FromSlash(rel))
+}
+
+// writeEmptyProjectMCP writes a server list with no entries when the
+// agent has no other project file to open, then reads that file back.
+// An existing file is left as it is. Nothing in the new file is a secret.
+func writeEmptyProjectMCP(r Request, rel string) (*Official, string, error) {
+	path := projectRelPath(r.Dir, rel)
+	if b, err := os.ReadFile(path); err == nil && len(strings.TrimSpace(string(b))) > 0 {
+		return &Official{Agent: r.To, Path: r.Dir, Name: filepath.Base(r.Dir), How: "folder"}, "", nil
+	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, "", err
+	}
+	body := emptyProjectMCP(r.To)
+	if body == "" {
+		return nil, "this agent reads " + rel + " in the project folder, and that file could not be read back", nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, "", err
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		return nil, "", err
+	}
+	b, err := os.ReadFile(path)
+	if err != nil || strings.TrimSpace(string(b)) != strings.TrimSpace(body) {
+		return nil, "this agent reads " + rel + " in the project folder, and that file could not be read back", nil
+	}
+	if !emptyMCPReads(path, r.To) {
+		return nil, "this agent reads " + rel + " in the project folder, and that file could not be read back", nil
+	}
+	return &Official{Agent: r.To, Path: r.Dir, Name: filepath.Base(r.Dir), How: "folder"}, "", nil
+}
+
+// emptyProjectMCP is a project MCP file with no servers and no secrets.
+// "" when this package does not know a shape the agent will open.
+func emptyProjectMCP(agent string) string {
+	switch agent {
+	case "zcode":
+		return "{\n  \"mcp\": {\"servers\": {}}\n}\n"
+	case "agy", "antigravity", "omp", "trae-cn", "pi", "claude", "codebuddy", "droid", "cursor", "gemini", "qwen", "qoder", "qoder-cn":
+		return "{\n  \"mcpServers\": {}\n}\n"
+	default:
+		return ""
+	}
+}
+
+// emptyMCPReads says the written file is a server list this agent's
+// project reader accepts, and that the list is empty.
+func emptyMCPReads(path, agent string) bool {
+	switch agent {
+	case "zcode":
+		var root struct {
+			MCP struct {
+				Servers map[string]json.RawMessage `json:"servers"`
+			} `json:"mcp"`
+		}
+		b, err := os.ReadFile(path)
+		return err == nil && json.Unmarshal(b, &root) == nil && root.MCP.Servers != nil && len(root.MCP.Servers) == 0
+	default:
+		shape := mcpShapes[agent]
+		if shape == "" || shape == "unsupported" {
+			return false
+		}
+		got, err := readMCP(path, shape)
+		return err == nil && len(got) == 0
+	}
 }
 
 func officialHas(list []Official, dir string) bool {

@@ -330,11 +330,12 @@ func writeCarryItems(items []carryItem, cwd, title, from, to string) (CarryResul
 	if !saysSomething(items) {
 		return CarryResult{}, errors.New("nothing was said in the session")
 	}
+	title = FerryTitle(from, title)
 	var r CarryResult
 	var err error
 	switch to {
 	case "claude", "claude-desktop":
-		r, err = writeClaudeCarry(cwd, items, time.Now())
+		r, err = writeClaudeCarry(cwd, title, items, time.Now())
 		if err == nil && to == "claude-desktop" {
 			if _, werr := WriteDesktopProject(cwd, title, r.ID); werr != nil {
 				err = werr
@@ -355,9 +356,9 @@ func writeCarryItems(items []carryItem, cwd, title, from, to string) (CarryResul
 	case "qwen":
 		r, err = writeQwenCarry(cwd, items, time.Now())
 	case "droid":
-		r, err = writeDroidCarry(cwd, items, time.Now())
+		r, err = writeDroidCarry(cwd, title, items, time.Now())
 	case "cline":
-		r, err = writeClineCarry(cwd, items, time.Now())
+		r, err = writeClineCarry(cwd, title, items, time.Now())
 	default:
 		return CarryResult{}, fmt.Errorf("a conversation can't be carried into %s", to)
 	}
@@ -1448,7 +1449,7 @@ func qwenRecord(session string, parent any, cwd string, at time.Time, it carryIt
 // sessions/<project>/<id>.jsonl, and the project folder is the same slug
 // Claude Code uses for the working directory. The new file is the only
 // one touched.
-func writeDroidCarry(cwd string, items []carryItem, now time.Time) (CarryResult, error) {
+func writeDroidCarry(cwd, title string, items []carryItem, now time.Time) (CarryResult, error) {
 	abs := geminiAbs(cwd)
 	if abs == "" {
 		return CarryResult{}, errors.New("the conversation has no folder to carry into")
@@ -1463,11 +1464,13 @@ func writeDroidCarry(cwd string, items []carryItem, now time.Time) (CarryResult,
 		return CarryResult{}, err
 	}
 	path := filepath.Join(dir, id+".jsonl")
-	title := "carried conversation"
-	for _, it := range items {
-		if it.Kind == "user" && strings.TrimSpace(it.Text) != "" {
-			title = titleOf(it.Text)
-			break
+	if strings.TrimSpace(title) == "" {
+		title = "carried conversation"
+		for _, it := range items {
+			if it.Kind == "user" && strings.TrimSpace(it.Text) != "" {
+				title = titleOf(it.Text)
+				break
+			}
 		}
 	}
 	var buf bytes.Buffer
@@ -1488,7 +1491,7 @@ func writeDroidCarry(cwd string, items []carryItem, now time.Time) (CarryResult,
 // writeClineCarry writes a new Cline session: <id>/<id>.json and
 // <id>/<id>.messages.json, the two files cline --id reads. No other
 // session folder is changed.
-func writeClineCarry(cwd string, items []carryItem, now time.Time) (CarryResult, error) {
+func writeClineCarry(cwd, title string, items []carryItem, now time.Time) (CarryResult, error) {
 	abs := geminiAbs(cwd)
 	if abs == "" {
 		return CarryResult{}, errors.New("the conversation has no folder to carry into")
@@ -1505,12 +1508,15 @@ func writeClineCarry(cwd string, items []carryItem, now time.Time) (CarryResult,
 			break
 		}
 	}
+	if strings.TrimSpace(title) == "" {
+		title = titleOf(prompt)
+	}
 	manifest := map[string]any{
 		"session_id": id,
 		"started_at": now.UTC().Format(time.RFC3339Nano),
 		"cwd":        abs,
 		"prompt":     prompt,
-		"metadata":   map[string]any{"title": titleOf(prompt)},
+		"metadata":   map[string]any{"title": title},
 	}
 	b, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
@@ -1616,7 +1622,7 @@ func titleOf(s string) string {
 // cwd: <claude dir>/projects/<cwd as Claude names it>/<uuid>.jsonl, each
 // line naming the one before it as its parent, its fields in Claude Code's
 // order.
-func writeClaudeCarry(cwd string, items []carryItem, now time.Time) (CarryResult, error) {
+func writeClaudeCarry(cwd, title string, items []carryItem, now time.Time) (CarryResult, error) {
 	name, err := claudeProjectName(cwd)
 	if err != nil {
 		return CarryResult{}, err
@@ -1688,6 +1694,9 @@ func writeClaudeCarry(cwd string, items []carryItem, now time.Time) (CarryResult
 				"toolUseResult", o("stdout", out, "stderr", "", "interrupted", false, "isImage", false),
 				"sourceToolAssistantUUID", by)
 		}
+	}
+	if strings.TrimSpace(title) != "" {
+		lines = append(lines, jsonLine(o("type", "custom-title", "customTitle", title, "sessionId", id)))
 	}
 	if err := writeNew(path, lines); err != nil {
 		return CarryResult{}, err

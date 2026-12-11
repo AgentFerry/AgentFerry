@@ -39,8 +39,14 @@ func TestCopyAndUnboundLeaveTheSource(t *testing.T) {
 	if unbound.Dir == dir || unbound.Dir == copied.Dir {
 		t.Fatalf("unbound dir %s", unbound.Dir)
 	}
-	if !strings.Contains(unbound.Dir, "unbound") {
+	if !strings.Contains(unbound.Dir, "unbound") || !strings.Contains(filepath.Base(unbound.Dir), "from-claude") {
 		t.Fatal(unbound.Dir)
+	}
+	if !strings.Contains(filepath.Base(copied.Dir), "from-claude") {
+		t.Fatal(copied.Dir)
+	}
+	if filepath.Base(dir) != "app" {
+		t.Fatal("share name changed")
 	}
 	again, _ := os.ReadFile(src)
 	if string(again) != original {

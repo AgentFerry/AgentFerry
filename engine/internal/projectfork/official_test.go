@@ -187,6 +187,209 @@ func TestSkillsFolderIsTheProjectDshOpens(t *testing.T) {
 	}
 }
 
+func TestAntigravityFerryWithoutMCP(t *testing.T) {
+	home := emptyHome(t)
+	for _, agent := range []string{"antigravity", "agy", "omp", "trae-cn"} {
+		t.Run(agent, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "Work App")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "CLAUDE.md"), []byte("# rules\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			got, err := Apply(Request{Dir: dir, From: "claude-desktop", To: agent, Home: home, Project: true}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Official == nil || got.Official.How != "folder" {
+				t.Fatalf("official %+v note %q", got.Official, ferryNote(got.Items))
+			}
+			skills := projectRelPath(dir, skillsRel(agent))
+			st, err := os.Stat(skills)
+			if err != nil || !st.IsDir() {
+				t.Fatalf("skills %s: %v", skills, err)
+			}
+			if skills != filepath.Join(dir, filepath.FromSlash(skillsRel(agent))) {
+				t.Fatalf("skills path %s", skills)
+			}
+			mcp := projectRelPath(dir, mcpRel(agent))
+			if _, err := os.Stat(mcp); !os.IsNotExist(err) {
+				t.Fatalf("mcp file was written with no servers: %v", err)
+			}
+		})
+	}
+}
+
+func TestExistingMCPFileIsNotRewritten(t *testing.T) {
+	home := emptyHome(t)
+	dir := filepath.Join(t.TempDir(), "app")
+	if err := os.MkdirAll(filepath.Join(dir, ".agents"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	body := "{\n  \"mcpServers\": {\"team\": {\"serverUrl\": \"https://mcp.example/mcp\"}}\n}\n"
+	mcp := projectRelPath(dir, ".agents/mcp_config.json")
+	if err := os.WriteFile(mcp, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Apply(Request{Dir: dir, From: "claude-desktop", To: "antigravity", Home: home, Project: true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Official == nil || got.Official.How != "folder" {
+		t.Fatalf("official %+v", got.Official)
+	}
+	b, err := os.ReadFile(mcp)
+	if err != nil || string(b) != body {
+		t.Fatalf("mcp file changed: %q", b)
+	}
+}
+
+func TestZCodeFerryWritesAnEmptyServerList(t *testing.T) {
+	home := emptyHome(t)
+	dir := filepath.Join(t.TempDir(), "app")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Apply(Request{Dir: dir, From: "claude", To: "zcode", Home: home, Project: true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Official == nil || got.Official.How != "folder" {
+		t.Fatalf("official %+v note %q", got.Official, ferryNote(got.Items))
+	}
+	path := projectRelPath(dir, ".zcode/config.json")
+	if !emptyMCPReads(path, "zcode") {
+		b, _ := os.ReadFile(path)
+		t.Fatalf("zcode config %s", b)
+	}
+	kept := "{\n  \"model\": \"glm-5.3\"\n}\n"
+	if err := os.WriteFile(path, []byte(kept), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dir2 := filepath.Join(t.TempDir(), "kept")
+	if err := os.MkdirAll(filepath.Join(dir2, ".zcode"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	keptPath := projectRelPath(dir2, ".zcode/config.json")
+	if err := os.WriteFile(keptPath, []byte(kept), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Apply(Request{Dir: dir2, From: "claude", To: "zcode", Home: home, Project: true}, nil); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(keptPath)
+	if err != nil || string(b) != kept {
+		t.Fatalf("existing config changed: %q", b)
+	}
+}
+
+func skillsRel(agent string) string {
+	switch agent {
+	case "omp":
+		return ".omp/skills"
+	case "trae-cn":
+		return ".trae/skills"
+	default:
+		return ".agents/skills"
+	}
+}
+
+func mcpRel(agent string) string {
+	switch agent {
+	case "omp":
+		return ".omp/mcp.json"
+	case "trae-cn":
+		return ".trae/mcp.json"
+	default:
+		return ".agents/mcp_config.json"
+	}
+}
+
+func ferryNote(items []Item) string {
+	for _, it := range items {
+		if it.Note != "" {
+			return it.Note
+		}
+	}
+	return ""
+}
+
+func TestFerryNoteShowsTheSourceOnce(t *testing.T) {
+	home := emptyHome(t)
+	dir := filepath.Join(t.TempDir(), "app")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "CLAUDE.md"), []byte("# rules\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	req := Request{Dir: dir, From: "claude-desktop", To: "kimi", Home: home, Project: true}
+	if _, err := Apply(req, nil); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "AGENTS.md")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(string(b), "Ferried from Claude Desktop.") != 1 || !strings.Contains(string(b), "agentferry-ferry") {
+		t.Fatalf("note:\n%s", b)
+	}
+	if _, err := Apply(req, nil); err != nil {
+		t.Fatal(err)
+	}
+	b, err = os.ReadFile(path)
+	if err != nil || strings.Count(string(b), "Ferried from Claude Desktop.") != 1 {
+		t.Fatalf("second ferry:\n%s %v", b, err)
+	}
+	if filepath.Base(dir) != "app" {
+		t.Fatal(dir)
+	}
+}
+
+func TestEveryOfferedProjectFerryReadsBack(t *testing.T) {
+	home := emptyHome(t)
+	seedDesktopAccount(t, home, "linux")
+	// Every agent the project page can offer. A receiver must read back.
+	// An agent left out of CanReceiveProject is not offered a project ferry.
+	ids := []string{
+		"claude", "claude-desktop", "codex", "pi", "opencode", "gemini", "qwen",
+		"qoder", "qoder-cn", "codebuddy", "cursor", "copilot", "kimi", "droid",
+		"crush", "grok", "cline", "commandcode", "goose", "dim", "bub",
+		"omp", "agy", "antigravity", "dsh", "ds-bot", "trae-cn", "zcode",
+		"hermes", "devin", "alma", "minimax-code", "openmausbot", "catpaw",
+		"liveagent", "workbuddy", "zed", "raft", "cindy",
+	}
+	for _, from := range []string{"claude", "claude-desktop"} {
+		for _, to := range ids {
+			if from == to || !CanReceiveProject(to) {
+				continue
+			}
+			t.Run(from+"-"+to, func(t *testing.T) {
+				dir := filepath.Join(t.TempDir(), "Work App")
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, "CLAUDE.md"), []byte("# rules\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				got, err := Apply(Request{Dir: dir, From: from, To: to, Home: home, Project: true}, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got.Official == nil {
+					t.Fatalf("no read-back: %s", ferryNote(got.Items))
+				}
+			})
+		}
+	}
+	win := projectRelPath(`C:\work\app`, ".agents/skills")
+	if win != filepath.Join(`C:\work\app`, ".agents", "skills") {
+		t.Fatalf("windows-style join %s", win)
+	}
+}
+
 func TestFolderAgentProjectIsTheFileItOpens(t *testing.T) {
 	home := emptyHome(t)
 	for _, agent := range []string{"opencode", "kimi", "cursor", "grok", "pi", "codebuddy", "qoder"} {

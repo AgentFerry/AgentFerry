@@ -333,7 +333,7 @@ func TestCarryImagesAndCompaction(t *testing.T) {
 		t.Fatalf("compacted %+v %v", got, err)
 	}
 	t.Setenv("CLAUDE_CONFIG_DIR", dir)
-	r, err = writeClaudeCarry("/w", got, time.Now())
+	r, err = writeClaudeCarry("/w", "", got, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -417,6 +417,85 @@ func TestAgentThereAnswersForItsOwnFolder(t *testing.T) {
 	Reset()
 	if !agentThere("pi") {
 		t.Error("pi's folder made before a new start: the answer before it kept")
+	}
+}
+
+func TestEveryCarryTargetReadsBack(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
+	t.Setenv("QWEN_HOME", filepath.Join(home, ".qwen"))
+	t.Setenv("FACTORY_HOME_OVERRIDE", home)
+	t.Setenv("CLINE_DIR", filepath.Join(home, ".cline"))
+	acct := filepath.Join(home, ".config", "Claude", "claude-code-sessions", "acct", "org")
+	if err := os.MkdirAll(acct, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(acct, "local_existing.json"), []byte(`{"sessionId":"local_existing","cliSessionId":"existing","cwd":"/tmp/old","originCwd":"/tmp/old","createdAt":1,"lastActivityAt":1,"isArchived":false,"title":"Old"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	old := agentThere
+	agentThere = func(string) bool { return true }
+	t.Cleanup(func() { agentThere = old })
+	oldImport := importOpenCode
+	t.Cleanup(func() { importOpenCode = oldImport })
+	var exported []byte
+	importOpenCode = func(_, file string) (string, error) {
+		b, err := os.ReadFile(file)
+		exported = b
+		var e struct {
+			Info struct{ ID string } `json:"info"`
+		}
+		if err == nil {
+			err = json.Unmarshal(b, &e)
+		}
+		return e.Info.ID, err
+	}
+	parts := []Part{{Role: "user", Kind: "text", Text: "hello from the ferry"}, {Role: "assistant", Kind: "text", Text: "on it"}}
+	for _, from := range []string{"claude", "claude-desktop", "cursor"} {
+		for _, to := range carryWriteTargets {
+			if from == to {
+				continue
+			}
+			t.Run(from+"-"+to, func(t *testing.T) {
+				cwd := filepath.Join(t.TempDir(), "app")
+				if err := os.MkdirAll(cwd, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				r, err := CarryArchive(from, parts, cwd, "Hello", to)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if to == "opencode" {
+					if !strings.Contains(string(exported), "hello from the ferry") || !strings.Contains(string(exported), "on it") {
+						t.Fatalf("OpenCode export %s", exported)
+					}
+					return
+				}
+				Reset()
+				agent := to
+				if to == "claude-desktop" {
+					agent = "claude"
+				}
+				s, ok := Find(agent, r.ID)
+				if !ok {
+					t.Fatalf("%s did not list %s", to, r.ID)
+				}
+				tr, err := TranscriptOf(s)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var text string
+				for _, p := range tr.Parts {
+					text += p.Text + "\n"
+				}
+				if !strings.Contains(text, "hello from the ferry") || !strings.Contains(text, "on it") {
+					t.Fatalf("transcript %q", text)
+				}
+			})
+		}
 	}
 }
 
@@ -599,11 +678,11 @@ func TestQwenDroidClineCarryReadBack(t *testing.T) {
 	if filepath.Dir(q1.Path) != filepath.Dir(q2.Path) {
 		t.Fatalf("qwen dirs %s and %s", q1.Path, q2.Path)
 	}
-	d, err := writeDroidCarry(cwd, items, now)
+	d, err := writeDroidCarry(cwd, "", items, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := writeClineCarry(cwd, items, now)
+	c, err := writeClineCarry(cwd, "", items, now)
 	if err != nil {
 		t.Fatal(err)
 	}
