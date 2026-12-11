@@ -57,6 +57,7 @@ var skillsCounted = map[string]struct {
 	"minimax-code": {none: "calls only: no Sessions summaries"},
 	"devin":        {none: "tools are counted by name; how a skill reaches Devin CLI was not seen in a real session (testdata/devin has none)"},
 	"gemini":       {none: "calls only: no Sessions summaries"},
+	"qwen":         {none: "Qwen Code's functionCall is read, but how a skill is brought in was not seen in a real session (no Qwen transcript with a skill)"},
 }
 
 // foundAgents reads the agent names Found() adds, from access.go's source,

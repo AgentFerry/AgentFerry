@@ -1163,12 +1163,18 @@ func geminiProjectSlug(abs string) (string, error) {
 		return "", err
 	}
 	if slug, ok := geminiMappedSlug(projects, abs); ok {
-		if err := geminiWriteRootMarker(slug, geminiMarkerPath(projects, abs)); err != nil {
-			return "", err
-		}
+		// The mapping is the directory current Gemini lists. Leave that
+		// folder alone apart from the new session file.
 		return slug, nil
 	}
 	if slug, ok := geminiSlugFromMarkers(abs); ok {
+		return slug, nil
+	}
+	// Older Gemini CLI keeps chats in tmp/<sha256(project root)>/chats and
+	// may have no projects.json entry. A directory of that name is this
+	// project's, so the carry goes there instead of a new slug that CLI
+	// does not list.
+	if slug, ok := geminiLegacyHashDir(abs); ok {
 		return slug, nil
 	}
 	slug := geminiClaimSlug(projects, abs)
@@ -1221,13 +1227,16 @@ func geminiMappedSlug(projects map[string]string, abs string) (string, bool) {
 	return "", false
 }
 
-func geminiMarkerPath(projects map[string]string, abs string) string {
-	for k := range projects {
-		if geminiSamePath(k, abs) {
-			return strings.TrimSpace(k)
-		}
+func geminiLegacyHashDir(abs string) (string, bool) {
+	hash := geminiProjectHash(abs)
+	st, err := os.Stat(filepath.Join(geminiTmpDir(), hash))
+	if err != nil || !st.IsDir() {
+		return "", false
 	}
-	return geminiRegistryKey(abs)
+	if owner, ok := geminiMarkerOwner(hash); ok && !geminiSamePath(owner, abs) {
+		return "", false
+	}
+	return hash, true
 }
 
 func geminiSlugFromMarkers(abs string) (string, bool) {

@@ -478,12 +478,8 @@ func TestGeminiCarryReadsBack(t *testing.T) {
 		if meta.Kind != "main" || meta.SessionID != r.ID || meta.ProjectHash != geminiProjectHash(abs) {
 			t.Fatalf("%s meta %+v hash %s", cwd, meta, geminiProjectHash(abs))
 		}
-		marker, err := os.ReadFile(filepath.Join(home, ".gemini", "tmp", slug, ".project_root"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !geminiSamePath(string(marker), abs) {
-			t.Fatalf("marker %q for %s", marker, abs)
+		if _, err := os.Stat(filepath.Join(home, ".gemini", "tmp", slug, ".project_root")); !os.IsNotExist(err) {
+			t.Fatalf("%s wrote a marker into the existing project: %v", cwd, err)
 		}
 	}
 	again, err := writeGeminiCarry("/home/me/linux-app", items, now.Add(time.Minute))
@@ -518,6 +514,62 @@ func TestGeminiCarryReadsBack(t *testing.T) {
 	}
 	if strings.Join(parts, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("transcript %q", parts)
+	}
+}
+
+func TestGeminiCarryLegacyHashDir(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	now := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+	items := []carryItem{{Kind: "user", Text: "hello gemini"}, {Kind: "assistant", Text: "hi there"}}
+	for _, cwd := range []string{"/home/me/linux-app", "/Users/me/mac-app", `C:\work\garden`, `C:/work/garden`} {
+		abs := geminiAbs(cwd)
+		hash := geminiProjectHash(abs)
+		hashDir := filepath.Join(home, ".gemini", "tmp", hash)
+		if err := os.MkdirAll(hashDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		r, err := writeGeminiCarry(cwd, items, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if filepath.Dir(r.Path) != filepath.Join(hashDir, "chats") {
+			t.Fatalf("%s landed in %s, want the hash dir", cwd, r.Path)
+		}
+		slug := geminiSlugify(filepath.Base(abs))
+		if _, err := os.Stat(filepath.Join(home, ".gemini", "tmp", slug)); !os.IsNotExist(err) {
+			t.Fatalf("%s also created slug %s: %v", cwd, slug, err)
+		}
+		if _, err := os.Stat(filepath.Join(home, ".gemini", "projects.json")); !os.IsNotExist(err) {
+			t.Fatalf("%s wrote projects.json: %v", cwd, err)
+		}
+		if _, err := os.Stat(filepath.Join(hashDir, ".project_root")); !os.IsNotExist(err) {
+			t.Fatalf("%s wrote a marker into the hash dir: %v", cwd, err)
+		}
+		if err := os.RemoveAll(filepath.Join(home, ".gemini")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cwd := filepath.Join(home, "Fresh App")
+	r, err := writeGeminiCarry(cwd, items, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slug := geminiSlugify(filepath.Base(geminiAbs(cwd)))
+	if filepath.Base(filepath.Dir(filepath.Dir(r.Path))) != slug {
+		t.Fatalf("new project landed in %s, want slug %s", r.Path, slug)
+	}
+	marker, err := os.ReadFile(filepath.Join(home, ".gemini", "tmp", slug, ".project_root"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(string(marker)) != geminiAbs(cwd) {
+		t.Fatalf("marker %q", marker)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".gemini", "projects.json")); err != nil {
+		t.Fatal(err)
 	}
 }
 
