@@ -1185,6 +1185,11 @@ func rollback(dir string, m *manifest) error {
 	for i := len(m.MadeDirs) - 1; i >= 0; i-- {
 		_ = os.Remove(filepath.Join(dir, filepath.FromSlash(m.MadeDirs[i])))
 	}
+	if m.Relay != nil && m.Relay.Path != "" {
+		if fi, err := os.Stat(m.Relay.Path); err == nil && !fi.IsDir() {
+			_ = os.Remove(m.Relay.Path)
+		}
+	}
 	_ = os.RemoveAll(filepath.Join(dir, filepath.FromSlash(backupDir), m.ID))
 	return nil
 }
