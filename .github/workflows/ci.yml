@@ -89,6 +89,10 @@ jobs:
           AGENTFERRY_DATA_DIR: /tmp/agentferry-ci-data
           AGENTFERRY_ADMIN_USER: ci-admin
           AGENTFERRY_ADMIN_PASSWORD: ci-admin-password
+          # The server tests above leave an administrator in this database, so
+          # EnsureAdmin will not make ci-admin; let the link test register its
+          # own unique account instead.
+          AGENTFERRY_REGISTRATION: "on"
         run: |
           /tmp/agentferry-server &
           for i in $(seq 1 30); do
