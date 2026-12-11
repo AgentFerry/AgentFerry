@@ -27,16 +27,27 @@ func Agent(target string) (file string, only bool) {
 		return "", false
 	}
 	var pkg struct {
-		Main    string          `json:"main"`
-		Exports json.RawMessage `json:"exports"`
-		AgentFerry  struct {
+		Main       string          `json:"main"`
+		Exports    json.RawMessage `json:"exports"`
+		AgentFerry struct {
+			Agent string `json:"agent"`
+		} `json:"agentferry"`
+		// Older modules named the same block magpie.
+		Magpie struct {
 			Agent string `json:"agent"`
 		} `json:"magpie"`
 	}
-	if json.Unmarshal(b, &pkg) != nil || strings.TrimSpace(pkg.AgentFerry.Agent) == "" {
+	if json.Unmarshal(b, &pkg) != nil {
 		return "", false
 	}
-	file = filepath.Join(target, filepath.FromSlash(strings.TrimSpace(pkg.AgentFerry.Agent)))
+	agent := strings.TrimSpace(pkg.AgentFerry.Agent)
+	if agent == "" {
+		agent = strings.TrimSpace(pkg.Magpie.Agent)
+	}
+	if agent == "" {
+		return "", false
+	}
+	file = filepath.Join(target, filepath.FromSlash(agent))
 	return file, pkg.Main == "" && len(pkg.Exports) == 0
 }
 

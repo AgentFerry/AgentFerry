@@ -549,8 +549,15 @@ func readShared() (*file, error) {
 		names[name] = true
 		var m *Memory
 		var h string
-		if en := x.Files[name]; en != nil && en.Memory != nil && en.Size == info.Size() && en.Mod.Equal(info.ModTime()) {
+		// Size and mtime can stay put across a rewrite (a coarse clock,
+		// a file whose new text is the same length). The hash meta.json
+		// recorded is the one that was written; an index entry that
+		// names another hash is a stale cache, not a hand edit.
+		if en := x.Files[name]; en != nil && en.Memory != nil && en.Size == info.Size() && en.Mod.Equal(info.ModTime()) && (f.written[id] == "" || f.written[id] == en.Hash) {
 			c := *en.Memory
+			c.Tags = slices.Clone(en.Memory.Tags)
+			c.Sources = slices.Clone(en.Memory.Sources)
+			c.Reinforced = slices.Clone(en.Memory.Reinforced)
 			m, h = &c, en.Hash
 		} else {
 			data, err := os.ReadFile(filepath.Join(dir, name))

@@ -24,6 +24,8 @@ type AgentHealth struct {
 	Readable int      `json:"readable"` // files whose parser read them
 	Empty    int      `json:"empty"`    // read, but with nothing said in them
 	Failed   int      `json:"failed"`   // the parser could not read them
+	// Samples are short redacted prefixes of files that did not parse.
+	Samples []string `json:"samples,omitempty"`
 	// The denominator is every file the store walk saw, in four classes.
 	// Parseable + Incomplete + Unrecognized + NonSession.
 	Parseable    int `json:"parseable"`
@@ -101,6 +103,13 @@ func ScanHealth() Health {
 		case st == nil:
 			h.Failed++
 			h.Unrecognized++
+			if len(h.Samples) < 3 {
+				if b, err := os.ReadFile(f.path); err == nil && len(b) > 0 {
+					if s := RedactSnippet(b); s != "" {
+						h.Samples = append(h.Samples, s)
+					}
+				}
+			}
 		case st.Title == "" && st.Cwd == "" && len(st.Models) == 0 && st.MsgUse.zero():
 			h.Empty++
 			h.Incomplete++

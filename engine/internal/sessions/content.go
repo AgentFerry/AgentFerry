@@ -36,9 +36,25 @@ type Part struct {
 	// normalized part would otherwise drop. A string, not RawMessage,
 	// so a Part stays comparable.
 	Extra string `json:"extra,omitempty"`
-	// CutBy is "agentferry" when keep trimmed the text, empty when the
-	// file itself was already short.
+	// CutBy is "agentferry" when keep trimmed the text, "source" when the
+	// file already said the text was short. Both can apply: SourceCut is
+	// the file's own cut, Cut is what this read left off.
 	CutBy string `json:"cut_by,omitempty"`
+	// SourceCut is characters the file itself said were missing, before
+	// this read trimmed anything.
+	SourceCut int `json:"source_cut,omitempty"`
+	// Args is a tool call's full input. Text may be shortened for display;
+	// Args is not.
+	Args string `json:"args,omitempty"`
+	// Raw is what the user typed when the file also kept the text the
+	// model was sent (Text). Search reads Raw first.
+	Raw string `json:"raw,omitempty"`
+	// Hash is the content address of an image's bytes, when the file
+	// kept them.
+	Hash string `json:"hash,omitempty"`
+	// Placeholder is set when an image's file names a picture but does
+	// not keep its bytes.
+	Placeholder bool `json:"placeholder,omitempty"`
 }
 
 // Content is what a call was given and what it said, in the order of the file.
@@ -95,15 +111,22 @@ func keepAs(p Part, whole bool) (Part, bool) {
 // keep is a part trimmed and cut to what one may be, unless it says nothing.
 func keep(p Part) (Part, bool) {
 	p.Text = strings.TrimSpace(p.Text)
-	if p.Text == "" {
+	if p.Cut > 0 && p.SourceCut == 0 && p.CutBy == "" {
+		p.SourceCut = p.Cut
+		p.CutBy = "source"
+	}
+	if p.Text == "" && p.Kind != "image" && p.Kind != "unknown" {
 		return p, false
 	}
 	if n := utf8.RuneCountInString(p.Text); n > partMax {
+		if p.Kind == "tool_use" && p.Args == "" {
+			p.Args = p.Text
+		}
 		r := []rune(p.Text)
 		p.Text, p.Cut = string(r[:partMax]), p.Cut+n-partMax
 		p.CutBy = "agentferry"
 	}
-	return p, true
+	return p, p.Text != "" || p.Kind == "image" || p.Kind == "unknown"
 }
 
 // ContentOf reads what was said in a call from its file.
@@ -234,24 +257,37 @@ func claudeParts(raw json.RawMessage, role string) []Part {
 	if json.Unmarshal(raw, &text) == nil {
 		return []Part{textPart(role, text)}
 	}
-	var blocks []ccBlock
-	if json.Unmarshal(raw, &blocks) != nil {
+	var raws []json.RawMessage
+	if json.Unmarshal(raw, &raws) != nil {
 		return nil
 	}
 	var parts []Part
-	for _, b := range blocks {
+	for _, rawb := range raws {
+		var b ccBlock
+		if json.Unmarshal(rawb, &b) != nil || b.Type == "" {
+			parts = append(parts, Part{Role: role, Kind: "unknown", Extra: string(rawb)})
+			continue
+		}
+		extra := unknownKeys(rawb, "type", "text", "thinking", "name", "input", "content", "id", "cache_control")
+		var p Part
 		switch b.Type {
 		case "text":
-			parts = append(parts, textPart(role, b.Text))
+			p = textPart(role, b.Text)
 		case "thinking":
-			parts = append(parts, Part{Role: role, Kind: "thinking", Text: b.Thinking})
+			p = Part{Role: role, Kind: "thinking", Text: b.Thinking}
 		case "tool_use":
-			parts = append(parts, Part{Role: role, Kind: "tool_use", Name: b.Name, Text: pretty(b.Input)})
+			p = Part{Role: role, Kind: "tool_use", Name: b.Name, Text: pretty(b.Input)}
 		case "tool_result":
-			parts = append(parts, Part{Role: "tool", Kind: "tool_result", Text: resultText(b.Content)})
+			p = Part{Role: "tool", Kind: "tool_result", Text: resultText(b.Content)}
 		case "image":
-			parts = append(parts, Part{Role: role, Kind: "image", Text: "[image]"})
+			p = noteImage(rawb, Part{Role: role, Kind: "image", Text: "[image]"})
+		default:
+			p = Part{Role: role, Kind: "unknown", Name: b.Type, Extra: string(rawb)}
 		}
+		if extra != "" && p.Extra == "" {
+			p.Extra = extra
+		}
+		parts = append(parts, p)
 	}
 	return parts
 }

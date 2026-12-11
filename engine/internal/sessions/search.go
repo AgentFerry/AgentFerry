@@ -195,10 +195,11 @@ func urlUnescaped(text string) (string, bool) {
 // (needleTerms) somewhere in the part, its spaces taken as one, and cuts
 // the snippet round the match (matchText).
 func hitIn(p Part, needle string) (Hit, bool) {
-	if needle == "" || p.Text == "" {
+	body := searchText(p)
+	if needle == "" || body == "" {
 		return Hit{}, false
 	}
-	text, at, n, ok := matchText([]rune(strings.Join(strings.Fields(p.Text), " ")), needleTerms(needle))
+	text, at, n, ok := matchText([]rune(strings.Join(strings.Fields(body), " ")), needleTerms(needle))
 	if !ok {
 		return Hit{}, false
 	}
@@ -653,7 +654,7 @@ func firstAsked(parts []Part) string {
 		if p.Role != "user" || p.Kind != "text" {
 			continue
 		}
-		s := strings.TrimSpace(p.Text)
+		s := strings.TrimSpace(searchText(p))
 		if typed, _, ok := wbTyped(s); ok && strings.HasPrefix(s, "<") {
 			// WorkBuddy's context and the user's words in one block
 			s = typed

@@ -592,6 +592,12 @@ func fitLine(line, out []byte, paged bool) ([]byte, bool) {
 		}
 		return out, true
 	}
+	// A plain rollout does not keep places by byte, so a shorter line is
+	// the line. Padding it would make moving a provider back a different
+	// file from the one that was moved.
+	if !paged {
+		return out, true
+	}
 	fit := make([]byte, 0, len(line))
 	fit = append(fit, nb...)
 	fit = append(fit, bytes.Repeat([]byte{' '}, len(body)-len(nb))...)

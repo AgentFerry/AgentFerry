@@ -185,7 +185,7 @@ func TestBuddyCallsRecheckGatewayOnAppend(t *testing.T) {
 				if got := read(); len(got) != 0 {
 					t.Fatalf("gateway call counted locally: %+v", got)
 				}
-				if err := os.WriteFile(models, []byte(`[{"id":"relay/hy3","vendor":"openai"}]`), 0o600); err != nil {
+				if err := os.WriteFile(models, []byte(`[{"id":"relay/hy3","vendor":"otherhostx"}]`), 0o600); err != nil {
 					t.Fatal(err)
 				}
 				if err := os.Chtimes(models, pin, pin); err != nil {

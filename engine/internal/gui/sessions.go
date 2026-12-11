@@ -160,6 +160,7 @@ func sessionRoutes(mux *http.ServeMux, w Windows) {
 				return false
 			}
 			codex = codex || s.Agent == "codex"
+			s.NoteOrigin()
 			out.Sessions = append(out.Sessions, sessionJSON{Session: *s})
 			return true
 		})
@@ -280,6 +281,7 @@ func sessionRoutes(mux *http.ServeMux, w Windows) {
 		if s.Agent == "codex" {
 			addCodexModelEffort(&s, usage.CodexModelEffort(usage.All))
 		}
+		s.NoteOrigin()
 		j := sessionJSON{Session: s, Name: s.Agent, Icon: "generic"}
 		for _, a := range looksAll() {
 			if a.ID == cmp.Or(s.App, s.Agent) {

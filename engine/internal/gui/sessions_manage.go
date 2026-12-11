@@ -167,6 +167,13 @@ func sessionManageRoutes(mux *http.ServeMux, w Windows) {
 		defer sessions.OneListing()()
 		writeJSON(rw, sessions.ScanHealth())
 	})
+	// export is the same scan with paths hashed and no session text, so it
+	// can be handed to someone who is counting files and not reading them.
+	mux.HandleFunc("GET /api/sessions/health/export", func(rw http.ResponseWriter, r *http.Request) {
+		defer sessions.OneListing()()
+		rw.Header().Set("Content-Disposition", `attachment; filename="scan-report.json"`)
+		writeJSON(rw, sessions.ExportHealth(sessions.ScanHealth()))
+	})
 	// manage is the agents with sessions, and every session of ?agent=
 	// (the one with the most when none is named), and the trash.
 	mux.HandleFunc("GET /api/sessions/manage", func(rw http.ResponseWriter, r *http.Request) {

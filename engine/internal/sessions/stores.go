@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/agentferry/agentferry/engine/internal/agentdocs"
 	"github.com/agentferry/agentferry/engine/internal/appdir"
@@ -41,11 +42,13 @@ const (
 
 // StoreSource is one folder an agent's sessions may be in, and why it is.
 type StoreSource struct {
-	Kind       string `json:"kind"` // setting | variable | account | extra | default | inferred
-	Var        string `json:"var,omitempty"`
-	Path       string `json:"path"`
-	Exists     bool   `json:"exists"`
-	Confidence int    `json:"confidence"` // 100 manual, 90 config, 70 default, 40 inferred
+	Kind       string    `json:"kind"` // setting | variable | account | extra | default | inferred
+	Var        string    `json:"var,omitempty"`
+	Path       string    `json:"path"`
+	Exists     bool      `json:"exists"`
+	Confidence int       `json:"confidence"` // 100 manual, 90 config, 70 default, 40 inferred
+	VerifiedAt time.Time `json:"verified_at,omitempty"`
+	ExpiresAt  time.Time `json:"expires_at,omitempty"`
 }
 
 // StoreLocation is one agent's session folders as this computer resolves
@@ -233,7 +236,7 @@ func StoreLocations() []StoreLocation {
 				}
 				seen[d] = true
 				loc.Roots = append(loc.Roots, d)
-				loc.Sources = append(loc.Sources, StoreSource{Kind: "setting", Path: d, Exists: isStoreDir(d), Confidence: ConfidenceManual})
+				loc.Sources = append(loc.Sources, stampProbe(StoreSource{Kind: "setting", Path: d, Exists: isStoreDir(d), Confidence: ConfidenceManual}, time.Now()))
 			}
 			// the chain the agent would resolve on its own, still told so the
 			// pages can name what a named folder replaces
@@ -253,7 +256,7 @@ func StoreLocations() []StoreLocation {
 				}
 				seen[d] = true
 				loc.Roots = append(loc.Roots, d)
-				loc.Sources = append(loc.Sources, StoreSource{Kind: "inferred", Path: d, Exists: true, Confidence: ConfidenceInferred})
+				loc.Sources = append(loc.Sources, stampProbe(StoreSource{Kind: "inferred", Path: d, Exists: true, Confidence: ConfidenceInferred}, time.Now()))
 			}
 		}
 		if len(loc.Roots) == 0 {
@@ -281,7 +284,7 @@ func storeSource(d, first string, names map[string]string, accounts bool) StoreS
 			src.Kind, src.Confidence = "extra", ConfidenceExtra
 		}
 	}
-	return src
+	return stampProbe(src, time.Now())
 }
 
 // isStoreDir says whether dir holds something: an agent's store can be a

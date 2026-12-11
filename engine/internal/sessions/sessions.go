@@ -121,10 +121,14 @@ type Session struct {
 	ReadOnly bool `json:"read_only,omitempty"`
 	// Gateway: seen only through agentferry's gateway, with no file of the
 	// agent's on this computer (external.go)
-	Gateway bool   `json:"gateway,omitempty"`
-	Agent   string `json:"agent"` // agentferry agent id: claude, codex, opencode, pi, omp, zcode, dsh, cline, qoder, qoder-cn, grok, workbuddy, workbuddy-ai, codebuddy, droid, cursor, hermes, alma, openmausbot, catpaw, liveagent, kimi, agy, dim, devin
-	ID      string `json:"id"`
-	Cwd     string `json:"cwd"`
+	Gateway bool `json:"gateway,omitempty"`
+	// Origin is "native" when the session was read from an agent's own
+	// store, and "hosted" when a server asked for it and this computer
+	// has no file of the agent's (a gateway session).
+	Origin string `json:"origin,omitempty"`
+	Agent  string `json:"agent"` // agentferry agent id: claude, codex, opencode, pi, omp, zcode, dsh, cline, qoder, qoder-cn, grok, workbuddy, workbuddy-ai, codebuddy, droid, cursor, hermes, alma, openmausbot, catpaw, liveagent, kimi, agy, dim, devin
+	ID     string `json:"id"`
+	Cwd    string `json:"cwd"`
 	// CwdFrom says how Cwd was attributed to a project, where the agent's
 	// format makes that worth saying: "project-list" (Gemini's projects.json
 	// named the folder), "hashed-dir" (Gemini keeps no folder, only its hash),

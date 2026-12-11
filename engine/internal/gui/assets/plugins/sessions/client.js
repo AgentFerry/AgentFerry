@@ -2050,7 +2050,20 @@ agentferry.plugin("sessions", (ctx) => {
     const close = el("button", "text", t("Close"));
     close.type = "button";
     close.onclick = () => closeModal();
-    bar.append(el("span", "grow"), close);
+    const dl = el("button", "text", t("Download scan report"));
+    dl.type = "button";
+    dl.onclick = () => {
+      api("sessions/health/export").then((rep) => {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([JSON.stringify(rep, null, 2)], { type: "application/json" }));
+        a.download = "scan-report.json";
+        a.click();
+        URL.revokeObjectURL(a.href);
+      }).catch((e) => {
+        box.replaceChildren(el("p", "lib-confirm", t("Couldn't scan: {error}", { error: e?.message || String(e) })));
+      });
+    };
+    bar.append(el("span", "grow"), dl, close);
     ed.append(bar);
     openModal(ed);
     $("#modal").classList.add("lib");

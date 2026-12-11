@@ -1141,7 +1141,7 @@ func moveCodexThread(path, id, to string) (bool, error) {
 // sessions. It says the ids it moved and the first error it met,
 // having gone on past it.
 func RelabelCodexThreads(home, from, to string) ([]string, error) {
-	if !codexProviderRe.MatchString(from) || !codexProviderRe.MatchString(to) || from == to || len(from) != len(to) {
+	if !codexProviderRe.MatchString(from) || !codexProviderRe.MatchString(to) || from == to {
 		return nil, fmt.Errorf("can't relabel Codex's threads from %q to %q", from, to)
 	}
 	type row struct{ db, id, path string }
@@ -1240,6 +1240,10 @@ func relabelHead(path, from, to string, mod time.Time) (bool, error) {
 		}
 		return false, err
 	}
+	// The reader buffers past the newline. A later read of the file
+	// would start there and drop the buffered tail, so the remainder
+	// is taken from the newline itself.
+	lineLen := int64(len(line))
 	end := len(line) - 1
 	line = line[:end]
 	if gjson.GetBytes(line, "type").String() != "session_meta" {
@@ -1269,11 +1273,51 @@ func relabelHead(path, from, to string, mod time.Time) (bool, error) {
 		return false, nil
 	}
 	val, _ := json.Marshal(to)
-	if _, err := f.WriteAt(val, int64(r.Index)); err != nil {
+	if len(val) == len(r.Raw) {
+		if _, err := f.WriteAt(val, int64(r.Index)); err != nil {
+			f.Close()
+			return false, err
+		}
+		if err := f.Close(); err != nil {
+			return false, err
+		}
+		return true, os.Chtimes(path, mod, mod)
+	}
+	// The names differ in length, so the rest of the file has to move.
+	// A file that names no provider never reaches here.
+	if _, err := f.Seek(lineLen, io.SeekStart); err != nil {
+		f.Close()
+		return false, err
+	}
+	rest, err := io.ReadAll(f)
+	if err != nil {
 		f.Close()
 		return false, err
 	}
 	if err := f.Close(); err != nil {
+		return false, err
+	}
+	var buf bytes.Buffer
+	buf.Write(line[:r.Index])
+	buf.Write(val)
+	buf.Write(line[r.Index+len(r.Raw):])
+	buf.WriteByte('\n')
+	buf.Write(rest)
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".agentferry-relabel-*")
+	if err != nil {
+		return false, err
+	}
+	if _, err := tmp.Write(buf.Bytes()); err != nil {
+		tmp.Close()
+		os.Remove(tmp.Name())
+		return false, err
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(tmp.Name())
+		return false, err
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		os.Remove(tmp.Name())
 		return false, err
 	}
 	return true, os.Chtimes(path, mod, mod)

@@ -62,7 +62,24 @@ func cursorBaseDir() string {
 
 // cursorDataDir is where Cursor keeps its projects' files, the chats'
 // transcripts among them: the user's, $CURSOR_DATA_DIR, else ~/.cursor.
-func cursorDataDir() string { return storeRoot("cursor", cursorBaseDir()) }
+// cursorDataDir is the editor's project files. A folder the user named
+// for the store wins, then CURSOR_DATA_DIR, then ~/.cursor. The CLI's
+// config folder (CURSOR_CONFIG_DIR, XDG) is not this one: transcripts
+// stay under the data dir even when config lives somewhere else, and a
+// '#' in that path is part of the name.
+func cursorDataDir() string {
+	if o := storeOverride("cursor"); len(o) > 0 {
+		return o[0]
+	}
+	if d := strings.TrimSpace(appdir.Getenv("CURSOR_DATA_DIR")); d != "" {
+		return cleanStoreDir(d)
+	}
+	home, _ := os.UserHomeDir()
+	if home != "" {
+		return filepath.Join(home, ".cursor")
+	}
+	return cursorBaseDir()
+}
 
 var cursorSlugBad = lazyre.New(`[^a-zA-Z0-9]+`)
 
