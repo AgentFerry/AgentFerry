@@ -924,6 +924,10 @@ type manifest struct {
 	MadeDirs []string   `json:"madeDirs,omitempty"`
 	Relay    *relayRec  `json:"relay,omitempty"`
 	Carried  []relayRec `json:"carried,omitempty"`
+	// ListFile is the target agent's own project list, and ListDir the
+	// folder written into it. Undo takes that entry back out.
+	ListFile string `json:"listFile,omitempty"`
+	ListDir  string `json:"listDir,omitempty"`
 }
 
 // Apply makes a switch: the plan's additions and changes are written, the
@@ -1066,6 +1070,11 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 	official, listNote, err := registerOfficial(r)
 	if err != nil {
 		return fail(err)
+	}
+	if official != nil {
+		if p, ok := officialPath(r.Home, r.To); ok {
+			m.ListFile, m.ListDir = p, r.Dir
+		}
 	}
 	if err := writeManifest(r.Dir, m); err != nil {
 		return fail(err)
@@ -1354,6 +1363,9 @@ func Undo(dir, id string) (UndoResult, error) {
 			}
 		}
 	}
+	if m.ListFile != "" && m.ListDir != "" {
+		_ = dropOfficial(m.To, m.ListFile, m.ListDir)
+	}
 	if err := os.Remove(filepath.Join(dir, filepath.FromSlash(forksDir), m.ID+".json")); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return res, err
 	}
@@ -1392,6 +1404,9 @@ func rollback(dir string, m *manifest) error {
 		if fi, err := os.Stat(c.Path); err == nil && !fi.IsDir() {
 			_ = os.Remove(c.Path)
 		}
+	}
+	if m.ListFile != "" && m.ListDir != "" {
+		_ = dropOfficial(m.To, m.ListFile, m.ListDir)
 	}
 	_ = os.RemoveAll(filepath.Join(dir, filepath.FromSlash(backupDir), m.ID))
 	return nil

@@ -14,12 +14,13 @@ func emptyHome(t *testing.T) string {
 	t.Setenv("HOME", h)
 	t.Setenv("USERPROFILE", h)
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(h, ".claude"))
+	t.Setenv("CODEX_HOME", filepath.Join(h, ".codex"))
 	return h
 }
 
 func TestOfficialListIsReadBack(t *testing.T) {
 	home := emptyHome(t)
-	for _, agent := range []string{"claude", "gemini"} {
+	for _, agent := range []string{"claude", "gemini", "codex"} {
 		t.Run(agent, func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "app")
 			if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -28,6 +29,14 @@ func TestOfficialListIsReadBack(t *testing.T) {
 			src := filepath.Join(dir, "CLAUDE.md")
 			if err := os.WriteFile(src, []byte("# rules\n\nUse pnpm.\n"), 0o644); err != nil {
 				t.Fatal(err)
+			}
+			if agent == "codex" {
+				if err := os.MkdirAll(filepath.Join(home, ".codex"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(home, ".codex", "config.toml"), []byte("model = \"keep\"\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
 			}
 			when := time.Date(2024, 3, 2, 4, 5, 6, 0, time.UTC)
 			req := Request{
@@ -66,10 +75,7 @@ func TestOfficialListIsReadBack(t *testing.T) {
 			if !officialHas(listed, dir) {
 				t.Fatalf("official list = %+v, want %s", listed, dir)
 			}
-			names := []string{"GEMINI.md", "CLAUDE.md"}
-			if agent == "claude" {
-				names = []string{"CLAUDE.md"}
-			}
+			names := []string{"AGENTS.md", "GEMINI.md", "CLAUDE.md"}
 			var body []byte
 			for _, n := range names {
 				b, err := os.ReadFile(filepath.Join(dir, n))
@@ -85,6 +91,19 @@ func TestOfficialListIsReadBack(t *testing.T) {
 			lb, _ := os.ReadFile(listPath)
 			if !Marked(string(lb)) {
 				t.Fatalf("list %s", lb)
+			}
+			if agent == "codex" && !strings.Contains(string(lb), "model = \"keep\"") {
+				t.Fatalf("codex config lost its own key: %s", lb)
+			}
+			if _, err := Undo(dir, ""); err != nil {
+				t.Fatal(err)
+			}
+			after, err := ReadOfficial(home, agent)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if officialHas(after, dir) {
+				t.Fatalf("undo left %s in the official list", dir)
 			}
 		})
 	}
@@ -148,7 +167,7 @@ func TestProjectFerryRefusesAnAgentWithoutAList(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "CLAUDE.md"), []byte("rules\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	got, err := Apply(Request{Dir: dir, From: "claude", To: "codex", Home: home}, nil)
+	got, err := Apply(Request{Dir: dir, From: "claude", To: "kimi", Home: home}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

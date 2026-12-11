@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -50,6 +51,14 @@ func officialPath(home, agent string) (string, bool) {
 			return "", false
 		}
 		return filepath.Join(home, ".gemini", "projects.json"), true
+	case "codex":
+		if d := os.Getenv("CODEX_HOME"); d != "" {
+			return filepath.Join(d, "config.toml"), true
+		}
+		if home == "" {
+			return "", false
+		}
+		return filepath.Join(home, ".codex", "config.toml"), true
 	default:
 		return "", false
 	}
@@ -98,6 +107,8 @@ func ReadOfficial(home, agent string) ([]Official, error) {
 			out = append(out, Official{Agent: agent, Path: p, Name: name})
 		}
 		return out, nil
+	case "codex":
+		return codexProjects(b), nil
 	default:
 		return nil, fmt.Errorf("%s", ProjectFerry(agent, false).Why)
 	}
@@ -149,6 +160,9 @@ func writeOfficial(home, agent, dir string) error {
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
+	}
+	if agent == "codex" {
+		return writeCodexList(path, dir)
 	}
 	root := map[string]json.RawMessage{}
 	if b, err := os.ReadFile(path); err == nil && len(strings.TrimSpace(string(b))) > 0 {
@@ -214,6 +228,130 @@ func writeOfficial(home, agent, dir string) error {
 func strconvQuote(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)
+}
+
+// writeCodexList adds one [projects."dir"] table to Codex's config.toml.
+// A key already in the file stays. The table carries the loop mark as a comment.
+func writeCodexList(path, dir string) error {
+	b, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	text := string(b)
+	header := "[projects." + strconv.Quote(dir) + "]"
+	if !strings.Contains(text, header) {
+		if text != "" && !strings.HasSuffix(text, "\n") {
+			text += "\n"
+		}
+		if text != "" && !strings.HasSuffix(text, "\n\n") {
+			text += "\n"
+		}
+		text += header + "\ntrust_level = \"trusted\"\n# " + LoopMark + "\n"
+	} else if !Marked(text) {
+		text = strings.Replace(text, header+"\n", header+"\n# "+LoopMark+"\n", 1)
+	}
+	if !Marked(text) {
+		return errors.New("the project list was written without the loop mark")
+	}
+	return os.WriteFile(path, []byte(text), 0o600)
+}
+
+func codexProjects(b []byte) []Official {
+	var cur string
+	var trusted bool
+	var out []Official
+	flush := func() {
+		if cur != "" && trusted {
+			out = append(out, Official{Agent: "codex", Path: cur})
+		}
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		t := strings.TrimSpace(line)
+		if strings.HasPrefix(t, "[") && strings.HasSuffix(t, "]") {
+			flush()
+			cur, trusted = "", false
+			if rest, ok := strings.CutPrefix(t, "[projects."); ok {
+				q := strings.TrimSuffix(rest, "]")
+				if p, err := strconv.Unquote(q); err == nil {
+					cur = p
+				}
+			}
+			continue
+		}
+		if cur != "" && strings.HasPrefix(t, "trust_level") && strings.Contains(t, `"trusted"`) {
+			trusted = true
+		}
+	}
+	flush()
+	return out
+}
+
+// dropOfficial removes the folder this ferry wrote into the agent's list.
+// Other entries and other keys stay.
+func dropOfficial(agent, path, dir string) error {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	if agent == "codex" {
+		return os.WriteFile(path, []byte(dropCodexTable(string(b), dir)), 0o600)
+	}
+	var root map[string]json.RawMessage
+	if json.Unmarshal(b, &root) != nil || root["projects"] == nil {
+		return nil
+	}
+	switch agent {
+	case "claude":
+		projects := map[string]json.RawMessage{}
+		if json.Unmarshal(root["projects"], &projects) != nil {
+			return nil
+		}
+		delete(projects, dir)
+		pb, err := json.Marshal(projects)
+		if err != nil {
+			return err
+		}
+		root["projects"] = pb
+	case "gemini":
+		projects := map[string]string{}
+		if json.Unmarshal(root["projects"], &projects) != nil {
+			return nil
+		}
+		delete(projects, dir)
+		pb, err := json.Marshal(projects)
+		if err != nil {
+			return err
+		}
+		root["projects"] = pb
+	default:
+		return nil
+	}
+	out, err := json.MarshalIndent(root, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(out, '\n'), 0o600)
+}
+
+func dropCodexTable(text, dir string) string {
+	header := "[projects." + strconv.Quote(dir) + "]"
+	lines := strings.Split(text, "\n")
+	var out []string
+	skip := false
+	for _, line := range lines {
+		t := strings.TrimSpace(line)
+		if strings.HasPrefix(t, "[") && strings.HasSuffix(t, "]") {
+			skip = t == header
+		}
+		if skip {
+			continue
+		}
+		out = append(out, line)
+	}
+	return strings.Join(out, "\n")
 }
 
 func handoffText(ss []FerrySession) string {
