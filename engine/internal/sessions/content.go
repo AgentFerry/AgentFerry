@@ -95,6 +95,39 @@ func atTime(t time.Time) string {
 	return t.UTC().Format(time.RFC3339Nano)
 }
 
+// linesBefore is how many lines end before off. A read that starts at off
+// continues the file's own line numbers instead of starting again at 1.
+func linesBefore(path string, off int64) int {
+	if off <= 0 || path == "" {
+		return 0
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return 0
+	}
+	defer f.Close()
+	buf := make([]byte, 32<<10)
+	var n int
+	var read int64
+	for read < off {
+		want := int64(len(buf))
+		if left := off - read; want > left {
+			want = left
+		}
+		k, err := f.Read(buf[:want])
+		for _, c := range buf[:k] {
+			if c == '\n' {
+				n++
+			}
+		}
+		read += int64(k)
+		if err != nil || k == 0 {
+			break
+		}
+	}
+	return n
+}
+
 // withSeq copies a sequence the source recorded. 0 is not a sequence:
 // the brief uses 0 for a part the file did not number.
 func withSeq(parts []Part, seq int) []Part {
@@ -272,8 +305,9 @@ func claudeContent(c Call, add func(input bool, p Part) bool) error {
 // claudeContentOf is claudeContent reading only the lines keep (when given)
 // says yes to: a search's cheap test of a line's bytes before it is decoded.
 func claudeContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part) bool) error {
-	// The file has no seq. The line index is the order it recorded.
-	line := 0
+	// The file has no seq. The line index is the order it recorded,
+	// counted from the start of the file even when this read begins later.
+	line := linesBefore(c.File, c.From)
 	say := add
 	add = func(input bool, p Part) bool {
 		if p.Seq == 0 && line > 0 {
@@ -464,7 +498,7 @@ func codexContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part)
 	// and what wrote the user's turns, as its session_meta line says
 	// (cxBy)
 	model, by, stamp, say := "", "", "", add
-	line := 0
+	line := linesBefore(path, c.From)
 	add = func(input bool, p Part) bool {
 		switch p.Role {
 		case "assistant":

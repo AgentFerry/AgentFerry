@@ -231,3 +231,130 @@ func TestProjectListNamesTheFolder(t *testing.T) {
 		t.Fatal("the session file was rewritten")
 	}
 }
+
+func plantClaude(t *testing.T, claude, dir, id, title string) string {
+	t.Helper()
+	f := filepath.Join(claude, "projects", "-t", id+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	line := fmt.Sprintf(`{"type":"user","timestamp":"2026-09-20T12:00:00Z","message":{"role":"user","content":"work here"},"cwd":%q,"sessionId":%q}`+"\n", dir, id)
+	if title != "" {
+		line += fmt.Sprintf(`{"type":"custom-title","customTitle":%q,"sessionId":%q}`+"\n", title, id)
+	}
+	if err := os.WriteFile(f, []byte(line), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func TestDifferentIDsDoNotShareATitle(t *testing.T) {
+	h := sandboxHome(t)
+	claude := filepath.Join(h, ".claude")
+	t.Setenv("CLAUDE_CONFIG_DIR", claude)
+	dir := filepath.Join("/workspace", "af-ids")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	fa := plantClaude(t, claude, dir, "id-a", "Earlier")
+	fb := plantClaude(t, claude, dir, "id-b", "Later")
+	sessionsReset(t)
+	list := sessions.List(sessions.All)
+	mine := projectSessions(list, dir, "claude")
+	if len(mine) != 2 {
+		t.Fatalf("%+v", mine)
+	}
+	var a, b projectfork.FerrySession
+	for _, s := range mine {
+		switch s.ID {
+		case "id-a":
+			a = s
+		case "id-b":
+			b = s
+		}
+	}
+	if a.ID == "" || b.ID == "" || a.Rev == "" || a.Rev != b.Rev {
+		t.Fatalf("pair %+v %+v", a, b)
+	}
+	when := a.At
+	a.Title, b.Title = "Earlier", "Later"
+	b.At = when.Add(time.Hour)
+	if err := projectfork.SaveLinkForTest(dir, projectfork.Link{
+		From: "claude", To: "kimi", Bidirectional: true,
+		Source: projectfork.Side{Hash: "old-a", Items: []projectfork.SideItem{{ID: a.ID, Title: "One", Rev: a.Rev, At: when}}},
+		Target: projectfork.Side{Hash: "old-b", Items: []projectfork.SideItem{{ID: b.ID, Title: "One", Rev: b.Rev, At: when}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// A carried copy's uuid is not the source id. Meta only matches an id
+	// that is already on both sides, so neither file is renamed.
+	if _, err := projectfork.Apply(projectfork.Request{
+		Dir: dir, From: "claude", To: "kimi", Bidirectional: true,
+		Sessions: []projectfork.FerrySession{a}, Other: []projectfork.FerrySession{b},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{fa, fb} {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Count(string(b), `"custom-title"`) != 1 {
+			t.Fatalf("a title crossed ids:\n%s", b)
+		}
+	}
+}
+
+func TestWinningTitleUndoAndBodyRev(t *testing.T) {
+	h := sandboxHome(t)
+	claude := filepath.Join(h, ".claude")
+	t.Setenv("CLAUDE_CONFIG_DIR", claude)
+	dir := filepath.Join("/workspace", "af-title")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	id := "same-1"
+	f := plantClaude(t, claude, dir, id, "")
+	sessionsReset(t)
+	list := sessions.List(sessions.All)
+	mine := projectSessions(list, dir, "claude")
+	if len(mine) != 1 || mine[0].ID != id || mine[0].Rev == "" {
+		t.Fatalf("%+v", mine)
+	}
+	rev := mine[0].Rev
+	when := mine[0].At
+	if err := projectfork.SaveLinkForTest(dir, projectfork.Link{
+		From: "claude", To: "kimi", Bidirectional: true,
+		Source: projectfork.Side{Hash: "old-a", Items: []projectfork.SideItem{{ID: id, Title: "One", Rev: rev, At: when}}},
+		Target: projectfork.Side{Hash: "old-b", Items: []projectfork.SideItem{{ID: id, Title: "One", Rev: rev, At: when}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	earlier, later := mine[0], mine[0]
+	earlier.Title, earlier.At = "Earlier", when.Add(time.Hour)
+	later.Title, later.At = "Later", when.Add(2*time.Hour)
+	if _, err := projectfork.Apply(projectfork.Request{
+		Dir: dir, From: "claude", To: "kimi", Bidirectional: true,
+		Sessions: []projectfork.FerrySession{earlier}, Other: []projectfork.FerrySession{later},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(f)
+	if err != nil || !strings.Contains(string(raw), `"customTitle":"Later"`) || !strings.Contains(string(raw), `"sessionId":"`+id+`"`) {
+		t.Fatalf("%s %v", raw, err)
+	}
+	sessions.Reset()
+	again := projectSessions(sessions.List(sessions.All), dir, "claude")
+	if len(again) != 1 || again[0].Rev != rev {
+		t.Fatalf("rev %q want %q (%+v)", again[0].Rev, rev, again)
+	}
+	if _, err := projectfork.Undo(dir, ""); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.ReadFile(f)
+	if err != nil || strings.Contains(string(after), "custom-title") || !strings.Contains(string(after), "work here") {
+		t.Fatalf("undo left %s %v", after, err)
+	}
+}
