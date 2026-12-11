@@ -93,9 +93,11 @@ jobs:
             flag: --windows
             artifacts: |
               release/*.exe
-          # macos-13 was retired in December 2025; this is the last Intel image.
+          # macos-13 was retired in December 2025. The Intel image must have
+          # Xcode 26: macOS 26's AppIcon.icon (Icon Composer) cannot be
+          # compiled by the older actool on macos-15-intel.
           - name: macos-x64
-            os: macos-15-intel
+            os: macos-26-intel
             flag: --macos
             artifacts: |
               release/*.zip
