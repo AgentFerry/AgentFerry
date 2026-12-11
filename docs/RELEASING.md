@@ -130,8 +130,10 @@ for the "install without a security warning" experience:
   SmartScreen "Windows protected your PC" prompt. Sign with `signtool` after
   packaging if you have one.
 - **macOS**: a Developer ID certificate plus notarization removes the
-  Gatekeeper prompt. Without it, users must right-click → Open or clear the
-  quarantine attribute.
+  Gatekeeper prompt. Without it, macOS reports the app as "damaged"; users
+  clear the quarantine attribute once with
+  `xattr -dr com.apple.quarantine /Applications/AgentFerry.app`
+  (right-click → Open does not bypass the "damaged" dialog).
 - **Linux**: the tarball is not signed by default. Publish `SHA256SUMS.txt` (the
   workflow does).
 

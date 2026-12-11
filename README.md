@@ -32,6 +32,18 @@ Every `v*` tag and every push to `main` builds and publishes on [Releases](https
 
 `main-latest` is a rolling prerelease rebuilt from the latest commit; version tags are stable. `SHA256SUMS.txt` is attached to every release. Release builds are unsigned, so Windows SmartScreen or macOS Gatekeeper may ask you to confirm — build from source if you prefer.
 
+### macOS: “AgentFerry is damaged and can’t be opened”
+
+The macOS builds are not signed with an Apple Developer ID and are not notarized, so Gatekeeper quarantines the download and may report the app as damaged. The zip is intact: the message means macOS refused to open an unsigned app, not that the file is corrupt.
+
+After unzipping and moving **AgentFerry.app** to Applications, clear the quarantine flag once:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/AgentFerry.app
+```
+
+Then open the app normally. Right-click → Open handles an “unidentified developer” prompt, but not the “damaged” one. To rule out a bad download first, run `shasum -a 256 agentferry-macos-arm64.zip` (or `agentferry-macos-amd64.zip`) and compare it with `SHA256SUMS.txt` from the same release. Signing and notarizing removes this step; see [docs/RELEASING.md](docs/RELEASING.md#code-signing).
+
 ### Docker / NAS
 
 ```sh

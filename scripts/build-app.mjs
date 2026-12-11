@@ -100,10 +100,41 @@ if (result.error) {
 }
 if (result.status !== 0) process.exit(result.status ?? 1);
 
+// macOS 26 draws the app icon from Assets.car, which Xcode's actool compiles
+// from AppIcon.icon. Recompile it for every bundle: the copy kept in the tree
+// is only for builds made on machines without Xcode, and goes stale as soon
+// as the mark changes.
+function compileAssetsCar() {
+  const icons = path.join(engineDir, "build", "darwin");
+  const staging = path.join(icons, "actool");
+  rmSync(staging, { recursive: true, force: true });
+  mkdirSync(staging, { recursive: true });
+  const result = spawnSync(
+    "xcrun",
+    [
+      "actool",
+      path.join(icons, "AppIcon.icon"),
+      "--compile", staging,
+      "--platform", "macosx",
+      "--minimum-deployment-target", "11.0",
+      "--app-icon", "AppIcon",
+      "--output-partial-info-plist", path.join(staging, "partial.plist"),
+    ],
+    { cwd: engineDir, stdio: "inherit" },
+  );
+  if (result.error || result.status !== 0) {
+    console.error("Could not compile the macOS app icon (xcrun actool; install Xcode command line tools).");
+    process.exit(result.status ?? 1);
+  }
+  cpSync(path.join(staging, "Assets.car"), path.join(icons, "Assets.car"));
+  rmSync(staging, { recursive: true, force: true });
+}
+
 // macOS draws an app's icon from its .app bundle (Info.plist, .icns and, on
 // macOS 26, Assets.car), not from the bare Mach-O: the window shown here is
 // the bundle, with the same binary inside (engine/Makefile app does this too).
 if (process.platform === "darwin" && !headless) {
+  compileAssetsCar();
   const app = path.join(outDir, "AgentFerry.app");
   const macOSDir = path.join(app, "Contents", "MacOS");
   const resources = path.join(app, "Contents", "Resources");

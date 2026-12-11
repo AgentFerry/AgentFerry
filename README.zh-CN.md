@@ -35,6 +35,24 @@ AgentFerry 是一个 Go 程序，窗口由 Wails 驱动 —— 与 [Magpie](http
 `SHA256SUMS.txt`。发布包未签名，Windows SmartScreen 或 macOS Gatekeeper
 可能要求你确认；也可以直接从源码构建。
 
+### macOS 提示「AgentFerry 已损坏，无法打开」
+
+macOS 版本没有使用 Apple Developer ID 签名，也没有经过公证（notarization），
+所以 Gatekeeper 会给下载的文件加上隔离标记，并可能提示应用「已损坏」。
+这表示 macOS 拒绝运行未签名的应用，而不是 zip 包真的损坏了。
+
+解压并把 **AgentFerry.app** 移到「应用程序」后，执行一次下面的命令去掉隔离标记：
+
+```sh
+xattr -dr com.apple.quarantine /Applications/AgentFerry.app
+```
+
+然后正常打开应用即可。右键 →「打开」可以处理「无法验证开发者」的提示，
+但对「已损坏」无效。要排除下载损坏，可以先执行
+`shasum -a 256 agentferry-macos-arm64.zip`（Intel 版用 `agentferry-macos-amd64.zip`），
+与同一个 release 附带的 `SHA256SUMS.txt` 对比。签名并公证后就不再需要这一步，
+见 [docs/RELEASING.md](docs/RELEASING.md#code-signing)。
+
 ### Docker / NAS
 
 ```sh
