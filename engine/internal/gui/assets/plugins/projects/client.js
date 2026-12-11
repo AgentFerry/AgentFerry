@@ -512,24 +512,16 @@ agentferry.plugin("projects", (ctx) => {
     return row;
   }
 
-  // projectView opens the conversation. A session that cannot be read
-  // still has the button, disabled, and says why.
+  // projectView opens the conversation on this page. The row's own click
+  // still opens Sessions; this button does not.
   function projectView(p, s) {
     const b = el("button", "text sess-view");
     b.type = "button";
     b.textContent = t("Show conversation");
-    if (!s.transcript) {
-      const why = t("This agent's conversation cannot be read yet");
-      b.disabled = true;
-      b.title = why;
-      b.setAttribute("aria-label", t("Show conversation") + ": " + why);
-      b.onclick = (e) => e.stopPropagation();
-      return b;
-    }
-    b.title = t("Show this conversation");
+    b.title = s.transcript ? t("Show this conversation") : t("This agent's conversation cannot be read yet");
     b.onclick = (e) => {
       e.stopPropagation();
-      agentferry.call("sessions", "view", { agent: s.agent, id: s.id, cwd: p.cwd }, e);
+      agentferry.call("sessions", "view", { agent: s.agent, id: s.id, title: s.title, transcript: !!s.transcript });
     };
     return b;
   }

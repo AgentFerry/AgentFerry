@@ -262,19 +262,13 @@ agentferry.plugin("sessions", (ctx) => {
     show("sessions");
   }
 
-  // view opens the conversation itself, after the Sessions page has the
-  // session. Projects asks for this; the row's own button calls talkSheet.
-  let pendingView = null;
-  function view(s, e) {
-    pendingView = s && s.id ? { agent: s.agent, id: s.id } : null;
-    reveal(s, e);
-  }
-  function openPending() {
-    if (!pendingView || pendingView.agent !== data?.agent || !data.sessions) return;
-    const want = pendingView;
-    pendingView = null;
-    const s = data.sessions.find((x) => x.id === want.id);
-    if (s?.transcript) talkSheet(s);
+  // view opens the conversation sheet on the page the reader is already
+  // on. It does not call show("sessions"): that hid Projects, then
+  // talkSheet ran while the Sessions list was still empty and a throw in
+  // the sheet left a blank page.
+  function view(s) {
+    if (!s || !s.id) return;
+    talkSheet({ agent: s.agent, id: s.id, title: s.title || s.id, transcript: s.transcript });
   }
 
   // bring the session asked for into sight, once its row is drawn
@@ -1136,7 +1130,6 @@ agentferry.plugin("sessions", (ctx) => {
     if (!list.length) {
       if (!search()?.busy) tree.append(el("div", "empty-state", query ? t("No session matches.") : t("No sessions yet")));
       if (others) tree.append(others);
-      openPending();
       return;
     }
     const q = query.trim();
@@ -1156,7 +1149,6 @@ agentferry.plugin("sessions", (ctx) => {
     if (rest.length) tree.append(othersBox(rest, q));
     if (others) tree.append(others);
     toFocus();
-    openPending();
   }
 
   // folderList draws into box a page of folders, or as many as were drawn
@@ -1796,6 +1788,11 @@ agentferry.plugin("sessions", (ctx) => {
   function drawTalk(box, s, sub = "", find = "") {
     const k = s.agent + "/" + s.id + (sub ? "/" + sub : "") + (find ? "?" + find : "");
     const got = talks.get(k);
+    if (s.transcript === false) {
+      box.replaceChildren(el("p", "cx-none", t("This agent's conversation cannot be read yet")));
+      box.dispatchEvent(new Event("talkdrawn"));
+      return;
+    }
     if (!got) {
       box.replaceChildren(el("p", "cx-none", t("Reading…")));
       const pending = { busy: true };
@@ -1947,8 +1944,15 @@ agentferry.plugin("sessions", (ctx) => {
     ed.append(head, box, bar);
     confirmAsk = ed;
     openModal(ed);
-    $("#modal").classList.add("lib");
+    $("#modal")?.classList.add("lib");
     const body = ed.querySelector(":scope > .ebody");
+    // frame() puts the conversation in .ebody. Without it, reading
+    // body.scrollTop throws after the page has already changed, which is
+    // a blank window. Stay in the sheet and say why.
+    if (!body) {
+      box.replaceChildren(el("p", "cx-none", t("This agent's conversation cannot be read yet")));
+      return;
+    }
     const turns = () => [...box.querySelectorAll("[data-turn]")];
     const at = (n) => n.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop;
     const SLACK = 8;
