@@ -16,8 +16,11 @@ import (
 
 // Part is one thing said in a call.
 type Part struct {
-	Role string `json:"role"`           // user, assistant or tool
-	Kind string `json:"kind"`           // text, thinking, tool_use, tool_result, context or image
+	Role string `json:"role"` // user, assistant or tool
+	Kind string `json:"kind"` // text, thinking, tool_use, tool_result, context or image
+	// Seq is the sequence the agent's own record gave this part. 0 means
+	// that record did not number it. It is not the count of parts kept.
+	Seq  int    `json:"seq,omitempty"`
 	Name string `json:"name,omitempty"` // the tool's, of its call
 	Text string `json:"text"`
 	Cut  int    `json:"cut,omitempty"` // the characters left off its end

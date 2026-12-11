@@ -1480,7 +1480,40 @@ func unchanged(conf *Conf, all bool, f found) bool {
 
 func syncBrief(f found) sessions.Fingerprint {
 	n := len(f.a.Parts)
-	return sessions.Fingerprint{MessageCount: n, LastSeq: n, LastUUID: lastPartID(f.a.Parts), ContentHash: f.hash, MetaVersion: 1}
+	return sessions.Fingerprint{
+		MessageCount: n,
+		LastSeq:      recordedSeq(f.a.Parts),
+		LastUUID:     lastPartID(f.a.Parts),
+		ContentHash:  f.hash,
+		MetaVersion:  metaVersion(f),
+	}
+}
+
+// recordedSeq is the sequence on the last part. 0 means that source did
+// not number its parts; the count of parts is MessageCount, not a sequence.
+func recordedSeq(parts []sessions.Part) int {
+	if len(parts) == 0 {
+		return 0
+	}
+	return parts[len(parts)-1].Seq
+}
+
+// metaVersion changes when the title or the other metadata changes, and
+// stays put when only the conversation body changes. 0 is reserved for a
+// mark written before this field existed.
+func metaVersion(f found) int {
+	h := sha256.Sum256([]byte(strings.Join([]string{
+		f.a.Title,
+		f.a.Cwd,
+		f.s.Nickname,
+		f.a.Start.UTC().Format(time.RFC3339Nano),
+		f.a.Last.UTC().Format(time.RFC3339Nano),
+	}, "\n")))
+	n := int(h[0])<<16 | int(h[1])<<8 | int(h[2])
+	if n == 0 {
+		n = 1
+	}
+	return n
 }
 
 func markBrief(m PartMark) sessions.Fingerprint {
@@ -1491,7 +1524,7 @@ func partMark(f found) PartMark {
 	sum := sha256.Sum256([]byte(f.s.Agent + "\n" + f.s.ID + "\n" + f.hash))
 	return PartMark{
 		Count: len(f.a.Parts), Hash: partsDigest(f.a.Parts, len(f.a.Parts)),
-		MessageCount: len(f.a.Parts), LastSeq: len(f.a.Parts), LastUUID: lastPartID(f.a.Parts), ContentHash: f.hash, MetaVersion: 1,
+		MessageCount: len(f.a.Parts), LastSeq: recordedSeq(f.a.Parts), LastUUID: lastPartID(f.a.Parts), ContentHash: f.hash, MetaVersion: metaVersion(f),
 		Idempotency: hex.EncodeToString(sum[:]),
 	}
 }

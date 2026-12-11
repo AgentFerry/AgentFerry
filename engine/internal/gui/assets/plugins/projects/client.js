@@ -800,7 +800,7 @@ agentferry.plugin("projects", (ctx) => {
   function levelPick(p) {
     const b = el("button", "text pj-level", "L" + (p.fidelity ?? 2) + " · " + bytesOf(p.bytes || 0));
     b.type = "button";
-    b.title = t("Fidelity for this project");
+    b.title = t("Estimated size at this fidelity");
     b.onclick = async (e) => {
       e.stopPropagation();
       b.disabled = true;

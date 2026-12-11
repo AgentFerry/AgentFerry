@@ -139,12 +139,17 @@ test("project row stops syncing both ways", async (t) => {
   const errors = [];
   const posts = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  const marked = { ...session, arrow: "out" };
+  const out = { ...session, arrow: "out" };
+  const inn = { agent: "kimi", id: "k-1", title: "Copied", last, transcript: true, arrow: "in" };
   const both = {
     ...project,
+    sessions: 2,
     fidelity: 2, bytes: 2048,
-    latest: marked, recent: [marked],
-    agents: [{ agent: "claude", name: "Claude", icon: "claude", count: 1, latest: marked, recent: [marked] }],
+    latest: out, recent: [out, inn],
+    agents: [
+      { agent: "claude", name: "Claude", icon: "claude", count: 1, latest: out, recent: [out] },
+      { agent: "kimi", name: "Kimi", icon: "generic", count: 1, latest: inn, recent: [inn] },
+    ],
     fork: { id: "m1", from: "claude", to: "kimi", bidirectional: true, at: last },
   };
   await page.route("**/*", (route) => {
@@ -173,7 +178,11 @@ test("project row stops syncing both ways", async (t) => {
   await page.getByRole("button", { name: /L2/ }).waitFor();
   await page.locator(".pj-row .fold").click();
   await page.locator(".pj-arrow", { hasText: "→" }).waitFor();
-  assert.match(await page.locator(".pj-arrow").getAttribute("title"), /Synced to Kimi/);
+  await page.locator(".pj-arrow", { hasText: "←" }).waitFor();
+  const titles = await page.locator(".pj-arrow").evaluateAll((els) => els.map((e) => e.getAttribute("title")));
+  assert.ok(titles.some((t) => /Synced to Kimi/.test(t)), titles.join(" | "));
+  assert.ok(titles.some((t) => /Came from Claude/.test(t)), titles.join(" | "));
+  assert.match(await page.locator(".pj-level").getAttribute("title"), /Estimated size/);
   await page.getByRole("button", { name: "Stop syncing both ways" }).click();
   assert.equal(posts.length, 1);
   assert.equal(posts[0].leave, true);

@@ -87,10 +87,24 @@ func TestProjectListShowsSyncArrows(t *testing.T) {
 	if err := os.WriteFile(f, []byte(line+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	kimiHome := filepath.Join(h, ".kimi-code")
+	t.Setenv("KIMI_CODE_HOME", kimiHome)
+	kid := "kimi-arrow"
+	wire := filepath.Join(kimiHome, "sessions", "slug", kid, "agents", "main", "wire.jsonl")
+	if err := os.MkdirAll(filepath.Dir(wire), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(wire, []byte(`{"type":"turn.prompt","time":1710000000000,"origin":{"kind":"user"}}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	state := fmt.Sprintf(`{"title":"Copied","cwd":%q,"createdAt":"2026-09-20T12:00:00Z"}`, dir)
+	if err := os.WriteFile(filepath.Join(filepath.Dir(filepath.Dir(filepath.Dir(wire))), "state.json"), []byte(state), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if err := projectfork.SaveLinkForTest(dir, projectfork.Link{
 		From: "claude", To: "kimi", Bidirectional: true,
 		Source: projectfork.Side{Items: []projectfork.SideItem{{ID: id}}},
-		Forks:  []string{"fork-1"},
+		Target: projectfork.Side{Items: []projectfork.SideItem{{ID: kid}}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -114,8 +128,26 @@ func TestProjectListShowsSyncArrows(t *testing.T) {
 			found = &body.Projects[i]
 		}
 	}
-	if found == nil || found.Latest.Arrow != "out" || found.Fidelity != sessions.LevelFull || found.Bytes <= 0 {
-		t.Fatalf("%+v", body.Projects)
+	arrows := map[string]string{}
+	if found != nil {
+		note := func(j projectSessionJSON) {
+			if j.ID != "" {
+				arrows[j.Agent+"/"+j.ID] = j.Arrow
+			}
+		}
+		note(found.Latest)
+		for _, j := range found.Recent {
+			note(j)
+		}
+		for _, a := range found.Agents {
+			note(a.Latest)
+			for _, j := range a.Recent {
+				note(j)
+			}
+		}
+	}
+	if arrows["claude/"+id] != "out" || arrows["kimi/"+kid] != "in" || found == nil || found.Fidelity != sessions.LevelFull {
+		t.Fatalf("arrows %v project %+v", arrows, found)
 	}
 	req := httptest.NewRequest(http.MethodPost, "/api/projects/fidelity", strings.NewReader(`{"cwd":"`+dir+`","fidelity":0}`))
 	w = httptest.NewRecorder()
@@ -125,6 +157,9 @@ func TestProjectListShowsSyncArrows(t *testing.T) {
 	}
 	if n, ok := sessions.ProjectFidelity(dir); !ok || n != 0 {
 		t.Fatalf("saved %d %v", n, ok)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".agentferry", "level")); !os.IsNotExist(err) {
+		t.Fatal("the level file was written into the project")
 	}
 }
 

@@ -71,9 +71,22 @@ func TestBranchAndReport(t *testing.T) {
 }
 
 func TestProjectFidelityHidesTools(t *testing.T) {
+	setup(t)
 	dir := t.TempDir()
 	if err := SetProjectFidelity(dir, LevelText); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".agentferry")); !os.IsNotExist(err) {
+		t.Fatal("the level was written into the project")
+	}
+	if n, ok := ProjectFidelity(`C:/Work/App`); ok {
+		t.Fatalf("unexpected %d", n)
+	}
+	if err := SetProjectFidelity(`C:\Work\App`, LevelSummary); err != nil {
+		t.Fatal(err)
+	}
+	if n, ok := ProjectFidelity(`C:/Work/App`); !ok || n != LevelSummary {
+		t.Fatalf("canonical key %d %v", n, ok)
 	}
 	tr := Transcript{Parts: []Part{{Kind: "text", Text: "hi"}, {Kind: "tool_use", Name: "bash", Text: "ls"}}, project: dir}
 	tr.finish()

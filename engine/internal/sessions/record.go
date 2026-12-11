@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -669,34 +670,58 @@ func SaveScanPrefs(p ScanPrefs) error {
 
 func scanFidelity() int { return LoadScanPrefs().Fidelity }
 
-func projectLevelPath(dir string) string {
-	return filepath.Join(dir, ".agentferry", "level")
+func fidelityPath() string { return filepath.Join(settings.Dir(), "project-fidelity.json") }
+
+var fidelityMu sync.Mutex
+
+func loadFidelity() map[string]int {
+	m := map[string]int{}
+	b, err := os.ReadFile(fidelityPath())
+	if err != nil {
+		return m
+	}
+	_ = json.Unmarshal(b, &m)
+	return m
 }
 
-// ProjectFidelity is the L0–L3 this folder asked for. The second result
-// is false when the folder has no choice of its own.
+// ProjectFidelity is the L0–L3 this folder asked for, stored in
+// AgentFerry's own settings and keyed by the canonical path. The second
+// result is false when the folder has no choice of its own. Nothing is
+// written into the project.
 func ProjectFidelity(dir string) (int, bool) {
-	b, err := os.ReadFile(projectLevelPath(dir))
-	if err != nil {
+	key := CanonicalStorePath(dir)
+	if key == "" {
 		return 0, false
 	}
-	n, err := strconv.Atoi(strings.TrimSpace(string(b)))
-	if err != nil || n < LevelText || n > LevelSnap {
+	fidelityMu.Lock()
+	defer fidelityMu.Unlock()
+	n, ok := loadFidelity()[key]
+	if !ok || n < LevelText || n > LevelSnap {
 		return 0, false
 	}
 	return n, true
 }
 
-// SetProjectFidelity records the level for one folder. It does not change
-// the level used everywhere else.
+// SetProjectFidelity records the level for one folder in AgentFerry's
+// settings. It does not change the level used everywhere else, and it
+// does not create a file in the project.
 func SetProjectFidelity(dir string, level int) error {
-	if dir == "" || level < LevelText || level > LevelSnap {
+	key := CanonicalStorePath(dir)
+	if key == "" || level < LevelText || level > LevelSnap {
 		return errors.New("fidelity is 0 to 3")
 	}
-	if err := os.MkdirAll(filepath.Dir(projectLevelPath(dir)), 0o700); err != nil {
+	fidelityMu.Lock()
+	defer fidelityMu.Unlock()
+	m := loadFidelity()
+	m[key] = level
+	if err := os.MkdirAll(settings.Dir(), 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(projectLevelPath(dir), []byte(strconv.Itoa(level)+"\n"), 0o600)
+	b, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(fidelityPath(), append(b, '\n'), 0o600)
 }
 
 // EstimateBytes is the space a folder's session files would take at level.
