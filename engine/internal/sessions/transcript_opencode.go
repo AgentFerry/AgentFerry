@@ -66,9 +66,10 @@ func openCodeTranscriptOf(agent string, s Session, add func(bool, Part) bool) er
 					return err
 				}
 				var m struct {
-					Text    string            `json:"text"`
-					Content []json.RawMessage `json:"content"`
-					Time    struct {
+					Text     string            `json:"text"`
+					ParentID string            `json:"parentID"`
+					Content  []json.RawMessage `json:"content"`
+					Time     struct {
 						Created int64 `json:"created"`
 					} `json:"time"`
 					Model struct {
@@ -85,7 +86,7 @@ func openCodeTranscriptOf(agent string, s Session, add func(bool, Part) bool) er
 				if role == "user" {
 					if len(m.Content) > 0 {
 						for _, p := range m.Content {
-							if !openCodeTranscriptPart(role, "", at, p, add) {
+							if !openCodeTranscriptPart(role, "", at, m.ParentID, p, add) {
 								return nil
 							}
 						}
@@ -96,13 +97,14 @@ func openCodeTranscriptOf(agent string, s Session, add func(bool, Part) bool) er
 					}
 					p := textPart(role, m.Text)
 					p.At = at
+					p.Parent = m.ParentID
 					if !add(true, p) {
 						return nil
 					}
 					continue
 				}
 				for _, p := range m.Content {
-					if !openCodeTranscriptPart(role, m.Model.ID, at, p, add) {
+					if !openCodeTranscriptPart(role, m.Model.ID, at, m.ParentID, p, add) {
 						return nil
 					}
 				}
@@ -125,7 +127,7 @@ func openCodeTranscriptOf(agent string, s Session, add func(bool, Part) bool) er
 		for _, m := range messages {
 			at := atTime(ms(m.Time.Created))
 			for _, p := range f.m().oc.parts(m.ID) {
-				if !openCodeTranscriptPart(m.Role, m.ModelID, at, p, add) {
+				if !openCodeTranscriptPart(m.Role, m.ModelID, at, m.ParentID, p, add) {
 					return nil
 				}
 			}
@@ -138,7 +140,7 @@ func openCodeTranscriptOf(agent string, s Session, add func(bool, Part) bool) er
 // openCodeTranscriptPart tells add one part of a message; model is the
 // message's own (an assistant's modelID, or model.id in OpenCode 2), said
 // with each of its assistant parts (#2253).
-func openCodeTranscriptPart(role, model, at string, raw []byte, add func(bool, Part) bool) bool {
+func openCodeTranscriptPart(role, model, at, parent string, raw []byte, add func(bool, Part) bool) bool {
 	say := add
 	add = func(input bool, q Part) bool {
 		if q.Role == "assistant" {
@@ -146,6 +148,9 @@ func openCodeTranscriptPart(role, model, at string, raw []byte, add func(bool, P
 		}
 		if q.At == "" {
 			q.At = at
+		}
+		if q.Parent == "" {
+			q.Parent = parent
 		}
 		return say(input, q)
 	}

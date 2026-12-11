@@ -26,4 +26,14 @@ func TestTranscriptOpenCodeFiles(t *testing.T) {
 	if err != nil || len(tr.Parts) == 0 {
 		t.Fatalf("legacy OpenCode conversation parts=%d error=%v", len(tr.Parts), err)
 	}
+	var parent string
+	for _, p := range tr.Parts {
+		if p.Parent != "" {
+			parent = p.Parent
+			break
+		}
+	}
+	if parent != "msg_0001" {
+		t.Fatalf("parent %q, want the message's own parentID", parent)
+	}
 }

@@ -83,8 +83,9 @@ type ocInfo struct {
 
 // ocMessage is a message, a JSON document in either store.
 type ocMessage struct {
-	ID   string `json:"id"`
-	Role string `json:"role"`
+	ID       string `json:"id"`
+	ParentID string `json:"parentID"`
+	Role     string `json:"role"`
 	// ZCode's newer messages say modelId, which the key matches too (the
 	// decoder takes a key in any case when none is spelt as it is)
 	ModelID string `json:"modelID"`
