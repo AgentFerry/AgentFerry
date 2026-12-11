@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Client guide - AgentFerry</title>
+  <meta name="description" content="How to use AgentFerry: first launch, projects, sessions, ferrying a conversation, memory, library, gateway, and the window, tray, TUI, web UI and CLI.">
+  <link rel="canonical" href="https://useagentferry.com/docs/guide.html">
+  <link rel="icon" type="image/svg+xml" href="../assets/icon.svg">
+  <link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <div data-nav-sentinel></div>
+
+  <header class="nav">
+    <div class="wrap nav-in">
+      <a class="brand" href="../" aria-label="AgentFerry home">
+        <img src="../assets/icon.svg" alt="" width="30" height="30">
+        AgentFerry
+      </a>
+      <nav class="nav-links" id="primary-nav" aria-label="Primary">
+        <a href="../#features">Features</a>
+        <a href="../#server">Server</a>
+        <a href="../#compare">Compare</a>
+        <a href="../#downloads">Downloads</a>
+        <a href="./" aria-current="page">Docs</a>
+        <a href="../zh/docs/guide.html">中文</a>
+      </nav>
+      <div class="nav-actions">
+        <a class="btn btn-ghost btn-sm" href="https://github.com/AgentFerry/AgentFerry">GitHub</a>
+        <a class="btn btn-primary btn-sm" href="../#downloads">Download</a>
+        <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="primary-nav" aria-label="Menu">
+          <span></span><span></span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="docs-hero">
+      <div class="wrap">
+        <h1>Client guide</h1>
+        <p>The same app through a window, a tray, a terminal, a browser or a command. Start with the window; everything else is the same process.</p>
+      </div>
+    </section>
+
+    <div class="wrap guide">
+      <aside class="toc" aria-label="On this page">
+        <strong>On this page</strong>
+        <a href="#first-launch">First launch</a>
+        <a href="#projects">Projects</a>
+        <a href="#sessions">Sessions</a>
+        <a href="#ferry">Ferry a conversation</a>
+        <a href="#memory">Memory</a>
+        <a href="#library">Library</a>
+        <a href="#gateway">Gateway</a>
+        <a href="#window">Window</a>
+        <a href="#tray">Tray</a>
+        <a href="#tui">TUI</a>
+        <a href="#web">Web UI</a>
+        <a href="#cli">CLI</a>
+        <a href="#data">Data and privacy</a>
+      </aside>
+
+      <article class="article">
+        <section id="first-launch">
+          <h2>First launch</h2>
+          <p>Download the build for your platform from <a href="../#downloads">Downloads</a>, or build from source. The app is one binary: no installer, no daemon and no runtime to add.</p>
+          <p>On the first run AgentFerry asks which agents' session stores it may read. <strong>Allow selected</strong> keeps the scan to the agents you tick; <strong>Allow all</strong> reads every store it knows. Source stores are opened read-only, and the choice can be changed later in Settings.</p>
+          <p>The window opens on Projects: the folders the agents on this computer worked in, with the agents that ran in each and its newest conversations.</p>
+        </section>
+
+        <section id="projects">
+          <h2>Projects</h2>
+          <p>Each row is a folder, with the agents that worked in it, their session counts and the time of the newest session. Unfold a row to read its recent sessions; the full list always lives on Sessions.</p>
+          <p>The <strong>Continue in</strong> button on a project carries its newest conversation to another agent. The menu lists only the agents installed on this computer, because a target has to be there to receive the session.</p>
+          <p>Projects can be filtered to one agent with the tabs above the list, and searched by folder name.</p>
+        </section>
+
+        <section id="sessions">
+          <h2>Sessions</h2>
+          <p>Sessions is one library across every agent on the machine: title, project, agent, tools, tokens, cost and full-text search. The source stores are never written by the scan.</p>
+          <p>Each agent's store location is resolved in order: the path you set, the agent's own configuration, then the platform default. The <strong>Storage</strong> dialog on Sessions shows which one is in use and why, and lets you point at a store that moved.</p>
+          <p>Open a session to read the conversation, see its usage, or pick a target agent for a ferry.</p>
+        </section>
+
+        <section id="ferry">
+          <h2>Ferry a conversation</h2>
+          <p>Choose a session, choose the target agent, and read the <strong>continuity report</strong> before anything is written. It names what will be kept, what will be rewritten, and what the target has no place for.</p>
+          <ul class="bullets">
+            <li>A native writer creates a new session in the target with its own ID and a parent link to the source.</li>
+            <li>The source session is never edited, renamed or deleted.</li>
+            <li>When no native writer exists for the target, the ferry falls back to an explicit handoff packet you can read and carry.</li>
+          </ul>
+          <p>The ferry is a page action: <strong>Continue in</strong> on a project or a session. The CLI lists and reads sessions (<code>agentferry sessions</code>, <code>agentferry sessions show</code>) but does not write a ferry.</p>
+          <div class="note"><strong>Targets must be installed.</strong> The menu only offers agents this computer can actually open and write to. Install the target agent first.</div>
+        </section>
+
+        <section id="memory">
+          <h2>Memory</h2>
+          <p>Project facts, decisions and conventions are kept separately from transcripts. Memory is written into the target agent's own memory file in a managed block, so it stays visible and editable outside AgentFerry.</p>
+          <p>Memory travels with a ferry, which is why a new session starts with the project's context instead of a blank slate.</p>
+        </section>
+
+        <section id="library">
+          <h2>Library</h2>
+          <p>Instructions, MCP servers and skills are authored once and written into every agent from one place. One MCP router endpoint can sit in front of all of them, so each agent points at a single address.</p>
+          <p>The server can also hold a library for every connected computer; the client's Server page saves items from it as JSON.</p>
+        </section>
+
+        <section id="gateway">
+          <h2>Gateway</h2>
+          <p>One endpoint and one picker for every agent's model. Providers and their keys, routing groups, subscription accounts and their quotas, budgets and usage history all live here.</p>
+          <div class="snippet"><pre>agentferry ls                      <span class="c"># agents detected here</span>
+agentferry claude deepseek/deepseek-chat
+agentferry codex effort high
+agentferry providers               <span class="c"># hosts, keys, models, users</span>
+agentferry groups                  <span class="c"># routing groups</span>
+agentferry accounts                <span class="c"># subscription allowances</span></pre></div>
+        </section>
+
+        <section id="window">
+          <h2>Window</h2>
+          <p>The desktop app, with the menu bar icon beside it.</p>
+          <div class="snippet"><pre>agentferry</pre></div>
+        </section>
+
+        <section id="tray">
+          <h2>Tray</h2>
+          <p>Start in the menu bar only, open the quick panel, or have it come back at login.</p>
+          <div class="snippet"><pre>agentferry tray
+agentferry panel
+agentferry autostart on
+agentferry autostart off</pre></div>
+        </section>
+
+        <section id="tui">
+          <h2>TUI</h2>
+          <p>The whole app in a terminal. With <code>--gateway</code> it serves the gateway while open, and hides the Agents page; that mode turns on by itself in a container or on a machine with no agents.</p>
+          <div class="snippet"><pre>agentferry tui
+agentferry tui --gateway</pre></div>
+        </section>
+
+        <section id="web">
+          <h2>Web UI</h2>
+          <p>The app's window in a browser, with the gateway. Useful in WSL, on a headless server over SSH, or on a NAS. It binds to loopback by default and prints a link carrying a fresh key.</p>
+          <div class="snippet"><pre>agentferry web
+agentferry web --addr 127.0.0.1:17630 --no-open
+agentferry web --lan --tls-cert cert.pem --tls-key key.pem</pre></div>
+          <p>Set <code>AGENTFERRY_WEB_KEY</code> (16 or more letters, digits, <code>-</code>, <code>.</code>, <code>_</code>, <code>~</code>) to keep one key across runs; without it each run makes a new key. Behind a reverse proxy, set <code>AGENTFERRY_WEB_URL</code> so the printed link uses the public address.</p>
+          <div class="note"><strong>Expose it deliberately.</strong> <code>--lan</code> and TLS are explicit choices. The Docker guide covers the app in a container; the <a href="server.html">server guide</a> covers the multi-computer service.</div>
+        </section>
+
+        <section id="cli">
+          <h2>CLI</h2>
+          <p>Every action the pages take is scriptable. A few starting points:</p>
+          <div class="snippet"><pre>agentferry save work               <span class="c"># snapshot every agent's settings</span>
+agentferry use work
+agentferry backup --no-keys backup.af
+agentferry library sync
+agentferry artifacts --json
+agentferry archive push
+agentferry archive list</pre></div>
+          <p><code>agentferry &lt;command&gt; --help</code> explains any command or agent field. Profiles, providers, routing groups, accounts, the library, backups and the archive all have their own commands.</p>
+        </section>
+
+        <section id="data">
+          <h2>Data and privacy</h2>
+          <p>AgentFerry keeps its files in <code>~/.config/agentferry</code>; on Windows the cache lives under <code>%LOCALAPPDATA%\agentferry</code>. A file named <code>.portable</code> beside the binary makes it portable.</p>
+          <p>Provider keys, sessions and memory stay on the machine unless you point sync at your own WebDAV, S3, Azure Blob or private GitHub repository. The web UI binds to loopback and asks for a key. There is no telemetry and no hosted service.</p>
+        </section>
+      </article>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap">
+      <div class="footer-in">
+        <div>
+          <a class="brand" href="../">
+            <img src="../assets/icon.svg" alt="" width="30" height="30">
+            AgentFerry
+          </a>
+          <p style="margin-top:10px;max-width:34ch">A local-first library and a loss-aware ferry between coding agents.</p>
+        </div>
+        <nav aria-label="Footer">
+          <a href="../#features">Features</a>
+          <a href="../#server">Server</a>
+          <a href="../#downloads">Downloads</a>
+          <a href="./">Docs</a>
+          <a href="https://github.com/AgentFerry/AgentFerry">GitHub</a>
+          <a href="https://github.com/AgentFerry/AgentFerry/releases">Releases</a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/docs/PRIVACY.md">Privacy</a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/LICENSE">License</a>
+        </nav>
+      </div>
+      <p class="footer-small">© 2026 AgentFerry. MIT licensed. Not affiliated with Magpie.</p>
+    </div>
+  </footer>
+
+  <script src="../assets/site.js" defer></script>
+</body>
+</html>

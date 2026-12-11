@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AgentFerry - 每个 agent 的对话，找得到，也摆渡得过去</title>
+  <meta name="description" content="AgentFerry 读取 Claude Code、Codex、Cursor、Gemini CLI 等 agent 已经写在磁盘上的会话存储，再把对话摆渡到另一个 agent，原对话保持不动。">
+  <link rel="canonical" href="https://useagentferry.com/zh/">
+  <link rel="alternate" hreflang="en" href="https://useagentferry.com/">
+  <link rel="alternate" hreflang="zh-CN" href="https://useagentferry.com/zh/">
+  <link rel="icon" type="image/svg+xml" href="../assets/icon.svg">
+  <meta property="og:title" content="AgentFerry - 每个 agent 的对话，找得到，也摆渡得过去">
+  <meta property="og:description" content="所有 coding agent 的对话收进一个本地书架，再把一段对话摆渡到另一个 agent。">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://useagentferry.com/zh/">
+  <meta property="og:image" content="https://useagentferry.com/assets/screenshot-projects.png">
+  <link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+  <a class="skip" href="#main">跳到正文</a>
+  <div data-nav-sentinel></div>
+
+  <header class="nav">
+    <div class="wrap nav-in">
+      <a class="brand" href="./" aria-label="AgentFerry 首页">
+        <img src="../assets/icon.svg" alt="" width="30" height="30">
+        AgentFerry
+      </a>
+      <nav class="nav-links" id="primary-nav" aria-label="主导航">
+        <a href="#features">功能</a>
+        <a href="#server">服务端</a>
+        <a href="#compare">对比</a>
+        <a href="#downloads">下载</a>
+        <a href="docs/">文档</a>
+        <a href="../">English</a>
+      </nav>
+      <div class="nav-actions">
+        <a class="btn btn-ghost btn-sm" href="https://github.com/AgentFerry/AgentFerry">GitHub</a>
+        <a class="btn btn-primary btn-sm" href="#downloads">下载</a>
+        <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="primary-nav" aria-label="菜单">
+          <span></span><span></span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="wrap hero-in">
+        <div class="hero-copy">
+          <h1>每个 agent 的对话，找得到，也摆渡得过去。</h1>
+          <p>AgentFerry 直接读取磁盘上已有的会话存储，再把一段对话摆渡进另一个 agent，原对话保持不动。</p>
+          <div class="hero-ctas">
+            <a class="btn btn-primary" href="#downloads">下载</a>
+            <a class="btn btn-ghost" href="https://github.com/AgentFerry/AgentFerry">在 GitHub 查看</a>
+          </div>
+        </div>
+        <div class="hero-visual">
+          <div class="hero-shot">
+            <img src="../assets/screenshot-projects.png" alt="AgentFerry 的项目页：三个来自 Claude Code 会话的项目，每个都带 agent 标签、会话数和 Continue in 菜单。" width="2880" height="2000" fetchpriority="high">
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section reveal" id="found">
+      <div class="wrap">
+        <div class="section-head">
+          <h2>不用导入，第一次打开就是全部。</h2>
+          <p>没有导入向导，也不用导出文件。AgentFerry 只读打开每个 agent 已经在写的存储，第一次启动就能看到这台机器经历过的所有项目和对话。</p>
+        </div>
+        <div class="agents">
+          <span class="agents-label">读取，也写回：</span>
+          <span class="agent"><img src="../assets/claudecode-color.svg" alt="" width="20" height="20">Claude Code</span>
+          <span class="agent"><img src="../assets/codex-color.svg" alt="" width="20" height="20">Codex</span>
+          <span class="agent"><img src="../assets/cursor.svg" alt="" width="20" height="20">Cursor</span>
+          <span class="agent"><img src="../assets/geminicli-color.svg" alt="" width="20" height="20">Gemini CLI</span>
+          <span class="agent"><img src="../assets/opencode.svg" alt="" width="20" height="20">OpenCode</span>
+          <span class="agent"><img src="../assets/kimi.svg" alt="" width="20" height="20">Kimi</span>
+          <span class="agent"><img src="../assets/grok.svg" alt="" width="20" height="20">Grok</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-soft" id="features">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <h2>保留这条线，换一个 agent。</h2>
+          <p>所有 agent 工作过的项目、写下的对话，都在一个书架里；需要换手时，只做一次明确的摆渡。</p>
+        </div>
+        <div class="bento">
+          <article class="cell cell-wide reveal">
+            <div>
+              <h3>摆渡对话，原对话不动。</h3>
+              <p>选中一段对话，选择目标 agent，先看连续性报告，再写入。原生写入器会创建带新 ID 和父链接的新会话；原始会话永不修改、永不删除。</p>
+              <ul class="cell-list">
+                <li>为 Claude Code、Codex 等提供原生写入器</li>
+                <li>没有原生写入器时，退回到显式交接包</li>
+                <li>写入之前，先把报告读完</li>
+              </ul>
+            </div>
+            <div class="cell-visual">
+              <img src="../assets/screenshot-ferry.png" alt="项目上的 Continue in 菜单，目标 agent 为 Codex。" width="2880" height="2000" loading="lazy">
+            </div>
+          </article>
+
+          <article class="cell reveal">
+            <div>
+              <h3>写入之前，先给报告。</h3>
+              <p>连续性报告列出哪些会保留、哪些会被改写、哪些目标端没有对应位置。看完整张图，再决定。</p>
+              <div class="kept">
+                <div><strong>保留</strong><span>能带过去的轮次、工具与上下文</span></div>
+                <div><strong>改写</strong><span>ID、父链接与 agent 专有字段</span></div>
+                <div><strong>留在原地</strong><span>目标端没有对应位置的部分</span></div>
+              </div>
+            </div>
+          </article>
+
+          <article class="cell reveal">
+            <div>
+              <h3>服务端，自己拥有。</h3>
+              <p>多台电脑可以通过你自己部署的服务共用一个账户：设备列表、项目交接收件箱，以及 skill、prompt、MCP server 组成的资源库。</p>
+              <ul class="cell-list">
+                <li>在 NAS 或小 VPS 上用 Docker 运行</li>
+                <li>PostgreSQL + pgvector，只发布一个端口</li>
+                <li>没有遥测，也没有托管依赖</li>
+              </ul>
+              <p style="margin-top:auto;padding-top:20px"><a class="chip" href="#server">部署服务端</a></p>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section reveal" id="engine">
+      <div class="wrap under">
+        <div class="under-copy">
+          <h2>引擎就是应用本身。</h2>
+          <p>一个 Go 程序，一个 Wails 窗口。托盘、终端界面、Web UI 和 CLI 都是同一个进程，共用一份设置和一个网关；它也保留了与 magpie 同源的模型层。</p>
+        </div>
+        <div class="features">
+          <div class="feature">
+            <h4>供应商</h4>
+            <p>套餐、密钥和端点集中在一处，任何 agent 都能用。</p>
+          </div>
+          <div class="feature">
+            <h4>路由组</h4>
+            <p>一个端点、一个选择器，按 agent 指定模型。</p>
+          </div>
+          <div class="feature">
+            <h4>预算与用量</h4>
+            <p>按 agent、供应商和账户统计花费与 token。</p>
+          </div>
+          <div class="feature">
+            <h4>密钥遮蔽</h4>
+            <p>敏感值不离开本机，发往供应商前替换，返回时还原。</p>
+          </div>
+          <div class="feature">
+            <h4>Library</h4>
+            <p>instructions、MCP server 和 skill 从一处写进所有 agent。</p>
+          </div>
+          <div class="feature">
+            <h4>MCP router</h4>
+            <p>所有 MCP server 共用一个端点，交给每个 agent。</p>
+          </div>
+          <div class="feature">
+            <h4>Artifacts</h4>
+            <p>agent 发布的页面保存在本地，由 AgentFerry 提供服务。</p>
+          </div>
+          <div class="feature">
+            <h4>四种入口</h4>
+            <p>窗口、托盘、TUI 和 Web UI，每个动作也都有 CLI 命令。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-soft reveal" id="swallow">
+      <div class="wrap swallow">
+        <div class="swallow-mark">
+          <img src="../assets/swallow.svg" alt="AgentFerry 的燕子标志。" width="108" height="108" loading="lazy">
+        </div>
+        <div class="swallow-copy">
+          <h2>为什么是燕子。</h2>
+          <p>燕子会迁徙，尾羽天生分叉，又总会回到同一个巢。三个意思都长在这只鸟身上，不需要再加一个符号。</p>
+          <div class="triad">
+            <div><strong>迁徙</strong><span>跨 agent、跨机器，像换季一样自然。</span></div>
+            <div><strong>分叉</strong><span>尾羽本身就是模型路由的 Y。</span></div>
+            <div><strong>归巢</strong><span>每次都回到同一个本地书架。</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section reveal" id="compare">
+      <div class="wrap">
+        <div class="section-head">
+          <h2>与 magpie 不同的那条轴。</h2>
+          <p>AgentFerry 的引擎是 magpie 的 vendored 分叉，模型层是共同的底座。产品围绕 magpie 不管的那件事来建：对话本身。</p>
+        </div>
+        <table class="compare">
+          <thead>
+            <tr><th scope="col"></th><th scope="col">magpie</th><th scope="col">AgentFerry</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">核心</th>
+              <td>模型、供应商，以及已经付费的套餐</td>
+              <td>对话、项目，以及写下它们的 agent</td>
+            </tr>
+            <tr>
+              <th scope="row">跨 agent</th>
+              <td>一个所有 agent 都能指向的网关</td>
+              <td>agent 之间的摆渡，先给连续性报告</td>
+            </tr>
+            <tr>
+              <th scope="row">跨机器</th>
+              <td>本地网关，插件与配置</td>
+              <td>可选的自部署服务端：账号、设备、收件箱与资源库</td>
+            </tr>
+            <tr>
+              <th scope="row">界面</th>
+              <td>自己的窗口、菜单栏、TUI 与 Web UI</td>
+              <td>自己的窗口、托盘、TUI、Web UI 与 CLI，同一引擎，不同界面</td>
+            </tr>
+            <tr>
+              <th scope="row">许可</th>
+              <td>MIT</td>
+              <td>MIT</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section section-soft reveal" id="downloads">
+      <div class="wrap">
+        <div class="section-head">
+          <h2>下载 AgentFerry。</h2>
+          <p>发布包未签名：Windows SmartScreen 和 macOS Gatekeeper 可能要求你确认。每个 release 都附带 SHA256SUMS.txt。</p>
+        </div>
+        <div class="downloads">
+          <div class="dl-row">
+            <div class="dl-os">Windows 10+<small>x64 或 ARM64</small></div>
+            <div class="dl-links">
+              <a class="chip" href="https://github.com/AgentFerry/AgentFerry/releases/latest/download/agentferry-windows-amd64.exe">x64 .exe</a>
+              <a class="chip" href="https://github.com/AgentFerry/AgentFerry/releases/latest/download/agentferry-windows-arm64.exe">ARM64 .exe</a>
+            </div>
+            <a class="btn btn-ghost btn-sm" href="https://github.com/AgentFerry/AgentFerry/releases">全部版本</a>
+          </div>
+          <div class="dl-row">
+            <div class="dl-os">macOS 12+<small>.app 应用包</small></div>
+            <div class="dl-links">
+              <a class="chip" href="https://github.com/AgentFerry/AgentFerry/releases/latest/download/agentferry-macos-arm64.zip">Apple Silicon</a>
+              <a class="chip" href="https://github.com/AgentFerry/AgentFerry/releases/latest/download/agentferry-macos-x64.zip">Intel</a>
+            </div>
+            <a class="btn btn-ghost btn-sm" href="https://github.com/AgentFerry/AgentFerry/releases">全部版本</a>
+          </div>
+          <div class="dl-row">
+            <div class="dl-os">Linux<small>x64，需要 GTK 3 与 WebKitGTK 4.1</small></div>
+            <div class="dl-links">
+              <a class="chip" href="https://github.com/AgentFerry/AgentFerry/releases/latest/download/agentferry-linux-amd64.tar.gz">x64 .tar.gz</a>
+              <a class="chip" href="https://github.com/AgentFerry/AgentFerry/releases/latest/download/SHA256SUMS.txt">校验和</a>
+            </div>
+            <a class="btn btn-ghost btn-sm" href="https://github.com/AgentFerry/AgentFerry/releases">全部版本</a>
+          </div>
+        </div>
+        <p class="dl-note">桌面应用是一个二进制。共享服务端是容器镜像 <code>ghcr.io/agentferry/agentferry-server:latest</code>，支持 linux/amd64 与 linux/arm64。</p>
+      </div>
+    </section>
+
+    <section class="section reveal" id="server">
+      <div class="wrap server">
+        <div>
+          <h2>把服务端放在自己的 NAS 上。</h2>
+          <p>多台电脑共用一个账户时使用。PostgreSQL 和你的文件都放在一个目录下，只发布一个端口，并叠加账号、按设备令牌、收件箱和共享资源库。</p>
+          <ul class="server-points">
+            <li>群晖、威联通、Unraid 或任何 Docker 主机</li>
+            <li>第一次启动自动建表并创建第一个管理员</li>
+            <li>可选 Caddy profile，自动申请 Let's Encrypt 证书</li>
+            <li>备份与恢复和服务的文档放在一起</li>
+          </ul>
+          <div class="hero-ctas">
+            <a class="btn btn-primary" href="docs/server.html">部署教程</a>
+            <a class="btn btn-ghost" href="https://github.com/AgentFerry/AgentFerry/blob/main/server/README.md">服务端参考</a>
+          </div>
+        </div>
+        <div class="code">
+          <div class="code-bar">
+            <span>server / docker compose</span>
+            <button class="copy" type="button" data-copy="compose-snippet">复制</button>
+          </div>
+          <pre id="compose-snippet"><span class="c"># compose、.env 和 Caddyfile 都在 server/ 里。</span>
+git clone --depth 1 --branch v0.1.0 \
+  https://github.com/AgentFerry/AgentFerry.git
+cd AgentFerry/server
+cp .env.example .env      <span class="c"># 密码、第一个管理员</span>
+mkdir -p data/postgres data/files
+sudo chown -R 10001:10001 data/files
+docker compose pull
+docker compose up -d</pre>
+        </div>
+      </div>
+    </section>
+
+    <section class="close-band">
+      <div class="wrap">
+        <h2>所有 agent 一个书架，agent 之间一条摆渡线。</h2>
+        <p>免费开源，MIT。没有遥测，也没有挡在你和对话之间的托管服务。</p>
+        <div class="hero-ctas">
+          <a class="btn btn-primary" href="#downloads">下载</a>
+          <a class="btn btn-ghost" href="https://github.com/AgentFerry/AgentFerry">在 GitHub 查看</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap">
+      <div class="footer-in">
+        <div>
+          <a class="brand" href="./">
+            <img src="../assets/icon.svg" alt="" width="30" height="30">
+            AgentFerry
+          </a>
+          <p style="margin-top:10px;max-width:34ch">本地优先的书架，和一条懂得取舍的 agent 摆渡线。</p>
+        </div>
+        <nav aria-label="页脚">
+          <a href="#features">功能</a>
+          <a href="#server">服务端</a>
+          <a href="#downloads">下载</a>
+          <a href="docs/">文档</a>
+          <a href="https://github.com/AgentFerry/AgentFerry">GitHub</a>
+          <a href="https://github.com/AgentFerry/AgentFerry/releases">Releases</a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/docs/PRIVACY.md">隐私</a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/LICENSE">许可</a>
+        </nav>
+      </div>
+      <p class="footer-small">© 2026 AgentFerry。MIT 许可。与 magpie 无从属关系。</p>
+    </div>
+  </footer>
+
+  <script src="../assets/site.js" defer></script>
+</body>
+</html>
