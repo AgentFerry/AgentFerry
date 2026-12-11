@@ -35,6 +35,12 @@ func TestGitRemoteIdentifiesAClone(t *testing.T) {
 	if got != "github.com/Owner/Repo" {
 		t.Fatalf("gitRemote = %q", got)
 	}
+	if projectIdentity(sub) != "git:github.com/Owner/Repo/pkg/deep" {
+		t.Fatalf("subdir key %q", projectIdentity(sub))
+	}
+	if projectIdentity(root) != "git:github.com/Owner/Repo" {
+		t.Fatalf("root key %q", projectIdentity(root))
+	}
 	if strings.Contains(got, "secret") {
 		t.Fatal("the remote kept credentials")
 	}

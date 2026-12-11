@@ -50,6 +50,8 @@ type projectSessionJSON struct {
 	Last       time.Time        `json:"last,omitzero"`
 	Carry      []sessions.Carry `json:"carry,omitempty"`
 	Transcript bool             `json:"transcript,omitempty"`
+	// Arrow is in, out, or fork: where this session moved in a two-way sync.
+	Arrow string `json:"arrow,omitempty"`
 }
 
 func projectSession(s sessions.Session) projectSessionJSON {
@@ -73,6 +75,10 @@ type projectJSON struct {
 	// Fork is the project's newest recorded switch, which its row can put
 	// back (projectfork).
 	Fork *projectfork.ForkInfo `json:"fork,omitempty"`
+	// Fidelity is this folder's L0–L3. Bytes is the estimated space that
+	// level keeps of the session files here.
+	Fidelity int   `json:"fidelity"`
+	Bytes    int64 `json:"bytes,omitempty"`
 	// Unattributed: the agent recorded no folder, so the session is not
 	// filed under a project. It is shown, not guessed into one.
 	Unattributed bool `json:"unattributed,omitempty"`
@@ -156,25 +162,31 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 		remotes := map[string]string{}
 		var loose []sessions.Session
 		for _, s := range list {
-			if s.Cwd == "" {
+			raw := s.Cwd
+			cwd := sessions.CanonicalStorePath(raw)
+			if cwd == "" {
 				loose = append(loose, s)
 				continue
 			}
-			remote, seen := remotes[s.Cwd]
+			remote, seen := remotes[cwd]
 			if !seen {
-				remote = gitRemote(s.Cwd)
-				remotes[s.Cwd] = remote
+				remote = gitRemote(raw)
+				remotes[cwd] = remote
 			}
-			key := s.Cwd
-			if remote != "" {
-				key = "git:" + remote
-			}
+			key := projectIdentity(raw)
 			g := by[key]
 			if g == nil {
-				g = &projectGroup{cwd: s.Cwd, remote: remote}
+				for k, other := range by {
+					if sameProjectStore(other.cwd, raw) {
+						g = other
+						key = k
+						break
+					}
+				}
+			}
+			if g == nil {
+				g = &projectGroup{cwd: cwd, remote: remote}
 				by[key] = g
-			} else if s.Cwd < g.cwd {
-				g.cwd = s.Cwd
 			}
 			g.ss = append(g.ss, s)
 		}
@@ -215,7 +227,7 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 					break
 				}
 			}
-			p := projectJSON{Cwd: cwd, Name: name, Remote: g.remote, Sessions: len(convs), Agents: []projectAgentJSON{}, Recent: []projectSessionJSON{}}
+			p := projectJSON{Cwd: cwd, Name: sessions.FolderProjectName(cwd, name), Remote: g.remote, Sessions: len(convs), Agents: []projectAgentJSON{}, Recent: []projectSessionJSON{}}
 			if fork, err := projectfork.Last(cwd); err == nil {
 				p.Fork = fork
 			}
@@ -274,6 +286,19 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 				}
 				p.Recent = append(p.Recent, projectSession(s))
 			}
+			applyWinningTitles(cwd, &p)
+			markArrows(cwd, &p)
+			var raw int64
+			for _, s := range convs {
+				if st, err := os.Stat(s.Path); err == nil {
+					raw += st.Size()
+				}
+			}
+			p.Fidelity = sessions.LevelFull
+			if n, ok := sessions.ProjectFidelity(cwd); ok {
+				p.Fidelity = n
+			}
+			p.Bytes = sessions.EstimateBytes(raw, p.Fidelity)
 			out.Projects = append(out.Projects, p)
 		}
 		if looseP, ok := projectFromSessions(loose, looks); ok {
@@ -312,6 +337,22 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 
 	// POST /api/projects/switch: the switch the page previewed, made. The
 	// newest conversation is carried over only when the page asked for it.
+	mux.HandleFunc("POST /api/projects/fidelity", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Cwd      string `json:"cwd"`
+			Fidelity int    `json:"fidelity"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		if err := sessions.SetProjectFidelity(in.Cwd, in.Fidelity); err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, map[string]int{"fidelity": in.Fidelity})
+	})
+
 	mux.HandleFunc("POST /api/projects/switch", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Cwd, From, To, Mode        string
@@ -454,6 +495,44 @@ func sameFolder(a, b string) bool {
 	return false
 }
 
+// applyWinningTitles shows a metadata last-write-wins title on the
+// project row. The session file is not rewritten.
+func markArrows(dir string, p *projectJSON) {
+	set := func(j *projectSessionJSON) {
+		if a := projectfork.SessionArrow(dir, j.ID); a != "" {
+			j.Arrow = a
+		}
+	}
+	set(&p.Latest)
+	for i := range p.Recent {
+		set(&p.Recent[i])
+	}
+	for k := range p.Agents {
+		set(&p.Agents[k].Latest)
+		for i := range p.Agents[k].Recent {
+			set(&p.Agents[k].Recent[i])
+		}
+	}
+}
+
+func applyWinningTitles(dir string, p *projectJSON) {
+	win := func(j *projectSessionJSON) {
+		if t, ok := projectfork.WinningTitle(dir, j.ID); ok {
+			j.Title = t
+		}
+	}
+	win(&p.Latest)
+	for i := range p.Recent {
+		win(&p.Recent[i])
+	}
+	for k := range p.Agents {
+		win(&p.Agents[k].Latest)
+		for i := range p.Agents[k].Recent {
+			win(&p.Agents[k].Recent[i])
+		}
+	}
+}
+
 // projectSessions are the source agent's conversations in this folder,
 // newest first, with the time the session itself recorded.
 func projectSessions(list []sessions.Session, cwd, from string) []projectfork.FerrySession {
@@ -467,7 +546,7 @@ func projectSessions(list []sessions.Session, cwd, from string) []projectfork.Fe
 	sort.SliceStable(mine, func(i, j int) bool { return sessions.Newer(mine[i], mine[j]) })
 	out := make([]projectfork.FerrySession, 0, len(mine))
 	for _, s := range mine {
-		out = append(out, projectfork.FerrySession{Agent: s.Agent, ID: s.ID, Title: s.Title, At: sessions.RecordedAt(s)})
+		out = append(out, projectfork.FerrySession{Agent: s.Agent, ID: s.ID, Title: s.Title, At: sessions.RecordedAt(s), Rev: sessions.BodyRev(s)})
 	}
 	return out
 }
@@ -633,6 +712,22 @@ const projectRecent = 6
 // Projects, about the folders the reader works in, leaves them out.
 var scratchProjectPath = lazyre.New(`(?i)^([a-z]:)?/(Users|home)/[^/]+/\.[^/]|^/root/\.`)
 var scratchProjectTemp = lazyre.New(`^/(private/)?(tmp|var/tmp|var/folders)(/|$)`)
+
+func sameProjectStore(a, b string) bool {
+	if sessions.SameFile(a, b) {
+		return true
+	}
+	return sessions.SameStorageRoot(a, b, wslDistro(a)) || sessions.SameStorageRoot(a, b, wslDistro(b))
+}
+
+func wslDistro(p string) string {
+	rest, ok := strings.CutPrefix(sessions.CanonicalStorePath(p), "wsl://")
+	if !ok {
+		return ""
+	}
+	d, _, _ := strings.Cut(rest, "/")
+	return d
+}
 
 func scratchProject(cwd string) bool {
 	p := strings.TrimRight(strings.ReplaceAll(cwd, `\`, "/"), "/")

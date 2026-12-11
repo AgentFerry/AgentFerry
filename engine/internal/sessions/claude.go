@@ -3,6 +3,7 @@ package sessions
 import (
 	"bytes"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -12,6 +13,103 @@ import (
 
 	"github.com/agentferry/agentferry/engine/internal/lazyre"
 )
+
+// AppendCustomTitle adds Claude Code's custom-title line at the end of
+// path. The lines already in the file are not rewritten. The sessionId on
+// the new line is the one the file already uses, when it has one. before
+// is the file's length before the line, and wrote says a line was added.
+// A file that already ends with this title is left as it is.
+func AppendCustomTitle(path, id, title string) (before int64, wrote bool, err error) {
+	title = strings.TrimSpace(title)
+	if path == "" || title == "" {
+		return 0, false, nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return 0, false, err
+	}
+	if fileID := sessionIDIn(b); fileID != "" {
+		id = fileID
+	}
+	if id == "" {
+		return int64(len(b)), false, nil
+	}
+	for i := len(b); i > 0; {
+		j := bytes.LastIndexByte(b[:i], '\n')
+		line := bytes.TrimSpace(b[j+1 : i])
+		i = j
+		if len(line) == 0 {
+			continue
+		}
+		var rec struct {
+			Type        string `json:"type"`
+			CustomTitle string `json:"customTitle"`
+			SessionID   string `json:"sessionId"`
+		}
+		if json.Unmarshal(line, &rec) != nil || rec.Type != "custom-title" {
+			break
+		}
+		if rec.CustomTitle == title && rec.SessionID == id {
+			return int64(len(b)), false, nil
+		}
+		break
+	}
+	line, err := json.Marshal(map[string]string{"type": "custom-title", "customTitle": title, "sessionId": id})
+	if err != nil {
+		return 0, false, err
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return 0, false, err
+	}
+	defer f.Close()
+	if len(b) > 0 && !bytes.HasSuffix(b, []byte("\n")) {
+		if _, err := f.Write([]byte("\n")); err != nil {
+			return 0, false, err
+		}
+	}
+	if _, err = f.Write(append(line, '\n')); err != nil {
+		return 0, false, err
+	}
+	return int64(len(b)), true, nil
+}
+
+// sessionIDIn is the sessionId Claude Code wrote in the file.
+func sessionIDIn(b []byte) string {
+	for len(b) > 0 {
+		line := b
+		if i := bytes.IndexByte(b, '\n'); i >= 0 {
+			line, b = b[:i], b[i+1:]
+		} else {
+			b = nil
+		}
+		var rec struct {
+			SessionID string `json:"sessionId"`
+		}
+		if json.Unmarshal(bytes.TrimSpace(line), &rec) == nil && rec.SessionID != "" {
+			return rec.SessionID
+		}
+	}
+	return ""
+}
+
+// WithinDesktopAccount says path is inside a Claude Desktop account
+// directory this process is allowed to read. A desktop write outside
+// those directories is refused.
+func WithinDesktopAccount(path string) bool {
+	path = filepath.Clean(path)
+	for _, d := range DesktopDataDirs() {
+		d = filepath.Clean(d)
+		if d == "" {
+			continue
+		}
+		rel, err := filepath.Rel(d, path)
+		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
+}
 
 // Claude Code writes one line per event: the prompts as "user" lines, each
 // block of a reply as an "assistant" line carrying the whole message's

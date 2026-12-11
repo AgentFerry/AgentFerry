@@ -322,9 +322,9 @@ func dshOne(path string, sub bool, add func(bool, Part) bool) error {
 		}
 		switch e.Type {
 		case "user/message":
-			parts := withAt(claudeParts(e.Data.Content, "user"), at)
+			parts := withSeq(withAt(claudeParts(e.Data.Content, "user"), at), dshSeq(e.Seq))
 			if len(parts) == 0 && len(bytes.TrimSpace(e.Data.Content)) > 0 {
-				parts = []Part{{Role: "user", Kind: "unknown", Extra: string(e.Data.Content), At: at}}
+				parts = withSeq([]Part{{Role: "user", Kind: "unknown", Extra: string(e.Data.Content), At: at}}, dshSeq(e.Seq))
 			}
 			for _, p := range parts {
 				if by != "" && p.By == "" {
@@ -340,14 +340,14 @@ func dshOne(path string, sub bool, add func(bool, Part) bool) error {
 			if len(bytes.TrimSpace(raw)) == 0 || string(raw) == "null" {
 				raw = e.Data.Message.Content
 			}
-			parts := withAt(claudeParts(raw, "assistant"), at)
+			parts := withSeq(withAt(claudeParts(raw, "assistant"), at), dshSeq(e.Seq))
 			if len(parts) == 0 {
 				if text := dshStreamText(e.Data.Stream); text != "" {
-					parts = []Part{{Role: "assistant", Kind: "text", Model: model, Text: text, At: at}}
+					parts = withSeq([]Part{{Role: "assistant", Kind: "text", Model: model, Text: text, At: at}}, dshSeq(e.Seq))
 				}
 			}
 			if len(parts) == 0 {
-				parts = []Part{{
+				parts = withSeq([]Part{{
 					Role:  "assistant",
 					Kind:  "unknown",
 					Name:  "assistant/message",
@@ -355,7 +355,7 @@ func dshOne(path string, sub bool, add func(bool, Part) bool) error {
 					Text:  "This event records the model and token use, not the reply text.",
 					Extra: string(b),
 					At:    at,
-				}}
+				}}, dshSeq(e.Seq))
 			}
 			for _, p := range parts {
 				if model != "" && p.Model == "" {
@@ -369,7 +369,7 @@ func dshOne(path string, sub bool, add func(bool, Part) bool) error {
 				}
 			}
 		case "tool/call":
-			p := Part{Role: "assistant", Kind: "tool_use", Name: e.Data.Name, Text: e.Data.Arguments, Args: e.Data.Arguments, At: at}
+			p := Part{Role: "assistant", Kind: "tool_use", Name: e.Data.Name, Text: e.Data.Arguments, Args: e.Data.Arguments, At: at, Seq: dshSeq(e.Seq)}
 			if by != "" {
 				p.By = by
 			}
@@ -381,7 +381,7 @@ func dshOne(path string, sub bool, add func(bool, Part) bool) error {
 			if text == "" || text == "null" {
 				text = e.Data.Arguments
 			}
-			p := Part{Role: "tool", Kind: "tool_result", Name: e.Data.Name, Text: text, At: at}
+			p := Part{Role: "tool", Kind: "tool_result", Name: e.Data.Name, Text: text, At: at, Seq: dshSeq(e.Seq)}
 			if !add(false, p) {
 				return nil
 			}
@@ -390,7 +390,7 @@ func dshOne(path string, sub bool, add func(bool, Part) bool) error {
 		// names the session. The seed itself is skipped above.
 		case "turn/start", "turn/end", "session/title", "session/end-seed", "session/title-llm-request":
 		default:
-			p := Part{Kind: "unknown", Name: e.Type, Extra: string(b), At: at}
+			p := Part{Kind: "unknown", Name: e.Type, Extra: string(b), At: at, Seq: dshSeq(e.Seq)}
 			if by != "" {
 				p.By = by
 			}
@@ -404,6 +404,13 @@ func dshOne(path string, sub bool, add func(bool, Part) bool) error {
 
 // dshStreamText is the reply a newer assistant/message stored as chunks
 // when message.content is empty: text-chunks.texts, and a block-end's text.
+func dshSeq(n *int64) int {
+	if n == nil || *n <= 0 || *n > int64(^uint(0)>>1) {
+		return 0
+	}
+	return int(*n)
+}
+
 func dshStreamText(raw json.RawMessage) string {
 	var chunks []struct {
 		Type  string   `json:"type"`

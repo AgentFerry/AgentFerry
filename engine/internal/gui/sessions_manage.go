@@ -167,6 +167,9 @@ func sessionManageRoutes(mux *http.ServeMux, w Windows) {
 	// visible instead of a page that quietly lists less.
 	mux.HandleFunc("GET /api/sessions/health", func(rw http.ResponseWriter, r *http.Request) {
 		defer sessions.OneListing()()
+		if r.URL.Query().Get("fresh") == "1" {
+			sessions.ForgetProbes()
+		}
 		writeJSON(rw, sessions.ScanHealth())
 	})
 	// export is the same scan with paths hashed and no session text, so it

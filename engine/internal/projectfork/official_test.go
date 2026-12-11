@@ -268,7 +268,42 @@ func TestExistingMCPFileIsNotRewritten(t *testing.T) {
 	}
 }
 
-func TestZCodeFerryWritesAnEmptyServerList(t *testing.T) {
+func TestZCodeShareShowsTheSourceInAgentsMD(t *testing.T) {
+	home := emptyHome(t)
+	dir := filepath.Join(t.TempDir(), "Work App")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "CLAUDE.md"), []byte("# rules\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "AGENTS.md"), []byte("# shared\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Apply(Request{Dir: dir, From: "claude", To: "zcode", Home: home, Project: true, Mode: "share"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Base(dir) != "Work App" {
+		t.Fatal(dir)
+	}
+	note := sessions.FerryNote("claude")
+	agents, err := os.ReadFile(filepath.Join(dir, "AGENTS.md"))
+	if err != nil || !strings.Contains(string(agents), note) || !strings.Contains(string(agents), "# shared") {
+		t.Fatalf("agents %q %v", agents, err)
+	}
+	claude, err := os.ReadFile(filepath.Join(dir, "CLAUDE.md"))
+	if err != nil || strings.Contains(string(claude), note) || string(claude) != "# rules\n" {
+		t.Fatalf("claude %q %v", claude, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".zcode", "skills")); err == nil {
+		t.Fatal("wrote a skill ZCode could run")
+	}
+	if _, err := os.Stat(projectRelPath(dir, ".zcode/config.json")); err == nil {
+		t.Fatal("a share wrote an MCP config ZCode would open")
+	}
+}
+
+func TestZCodeFerryReadsBackTheInstructionFile(t *testing.T) {
 	home := emptyHome(t)
 	dir := filepath.Join(t.TempDir(), "app")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -281,15 +316,14 @@ func TestZCodeFerryWritesAnEmptyServerList(t *testing.T) {
 	if got.Official == nil || got.Official.How != "folder" {
 		t.Fatalf("official %+v note %q", got.Official, ferryNote(got.Items))
 	}
-	path := projectRelPath(dir, ".zcode/config.json")
-	if !emptyMCPReads(path, "zcode") {
-		b, _ := os.ReadFile(path)
-		t.Fatalf("zcode config %s", b)
+	agents, err := os.ReadFile(filepath.Join(dir, "AGENTS.md"))
+	if err != nil || !strings.Contains(string(agents), sessions.FerryNote("claude")) {
+		t.Fatalf("agents %q %v", agents, err)
+	}
+	if _, err := os.Stat(projectRelPath(dir, ".zcode/config.json")); err == nil {
+		t.Fatal("invented an MCP config")
 	}
 	kept := "{\n  \"model\": \"glm-5.3\"\n}\n"
-	if err := os.WriteFile(path, []byte(kept), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	dir2 := filepath.Join(t.TempDir(), "kept")
 	if err := os.MkdirAll(filepath.Join(dir2, ".zcode"), 0o755); err != nil {
 		t.Fatal(err)
@@ -304,6 +338,38 @@ func TestZCodeFerryWritesAnEmptyServerList(t *testing.T) {
 	b, err := os.ReadFile(keptPath)
 	if err != nil || string(b) != kept {
 		t.Fatalf("existing config changed: %q", b)
+	}
+}
+
+func TestLeaveKeepsWrittenFiles(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "AGENTS.md"), []byte("kept\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveLinkForTest(dir, Link{From: "claude", To: "kimi", Bidirectional: true}); err != nil {
+		t.Fatal(err)
+	}
+	fork := filepath.Join(dir, ".agentferry", "forks")
+	if err := os.MkdirAll(fork, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fork, "m1.json"), []byte(`{"id":"m1","at":"2026-09-20T12:00:00Z","from":"claude","to":"kimi"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	info, err := Last(dir)
+	if err != nil || info == nil || !info.Bidirectional || info.From != "claude" || info.To != "kimi" {
+		t.Fatalf("%+v %v", info, err)
+	}
+	if _, err := Apply(Request{Dir: dir, From: "claude", To: "kimi", Leave: true, Mode: "share"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	info, err = Last(dir)
+	if err != nil || info == nil || info.Bidirectional {
+		t.Fatalf("still both ways: %+v %v", info, err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "AGENTS.md"))
+	if err != nil || string(b) != "kept\n" {
+		t.Fatalf("%q %v", b, err)
 	}
 }
 

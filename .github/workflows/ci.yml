@@ -41,7 +41,7 @@ jobs:
         working-directory: engine
         env:
           GOTOOLCHAIN: auto
-        run: go test -tags nogui ./internal/sessions -run 'TestScanGate|TestReleaseMetrics|TestGateBlocksAShortScan|TestProbeExpires|TestExportHasNoPathOrText' -count=1
+        run: go test -tags nogui ./internal/sessions -run 'TestScanGate|TestReleaseMetrics|TestMeasuredScanFeedsTheGate|TestGateBlocksAShortScan|TestProbeExpires|TestExportHasNoPathOrText' -count=1
       - name: Session carry and project ferry
         working-directory: engine
         env:

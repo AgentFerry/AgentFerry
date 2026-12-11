@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"time"
 )
 
@@ -129,6 +130,23 @@ func ClassifySessions(beforeA, beforeB, nowA, nowB []FerrySession) string {
 	return "both-new"
 }
 
+// ForkIDs are the sessions both sides continued. Nothing is written for them.
+func ForkIDs(beforeA, beforeB, nowA, nowB []FerrySession) []string {
+	a0, b0 := indexSessions(beforeA), indexSessions(beforeB)
+	a1, b1 := indexSessions(nowA), indexSessions(nowB)
+	var out []string
+	for id, now := range a1 {
+		prev, had := a0[id]
+		other, inB := b1[id]
+		oldB, hadB := b0[id]
+		if had && inB && hadB && contentChanged(prev, now) && contentChanged(oldB, other) {
+			out = append(out, id)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 // MetaWinners picks the later title when both sides renamed the same
 // session and neither conversation body changed. The other title is kept.
 func MetaWinners(beforeA, beforeB, nowA, nowB []FerrySession) []MetaWin {
@@ -166,6 +184,7 @@ type Link struct {
 	Source        Side      `json:"source"`
 	Target        Side      `json:"target"`
 	Meta          []MetaWin `json:"meta,omitempty"`
+	Forks         []string  `json:"forks,omitempty"`
 }
 
 func linkPath(dir string) string {
@@ -184,6 +203,10 @@ func readLink(dir string) (Link, bool) {
 	return l, true
 }
 
+// SaveLinkForTest writes a link the way a sync does, for a test of the
+// page that reads it.
+func SaveLinkForTest(dir string, l Link) error { return saveLink(dir, l) }
+
 func saveLink(dir string, l Link) error {
 	if err := os.MkdirAll(filepath.Dir(linkPath(dir)), 0o755); err != nil {
 		return err
@@ -193,6 +216,46 @@ func saveLink(dir string, l Link) error {
 		return err
 	}
 	return os.WriteFile(linkPath(dir), append(b, '\n'), 0o644)
+}
+
+// WinningTitle is the later title kept for id, when a metadata conflict
+// was resolved. The conversation body is not part of this.
+// SessionArrow is how a session row points: "in" came from the other
+// agent, "out" was sent there, "fork" was continued on both sides.
+func SessionArrow(dir, id string) string {
+	l, ok := readLink(dir)
+	if !ok || id == "" {
+		return ""
+	}
+	for _, f := range l.Forks {
+		if f == id {
+			return "fork"
+		}
+	}
+	for _, it := range l.Target.Items {
+		if it.ID == id {
+			return "in"
+		}
+	}
+	for _, it := range l.Source.Items {
+		if it.ID == id {
+			return "out"
+		}
+	}
+	return ""
+}
+
+func WinningTitle(dir, id string) (string, bool) {
+	l, ok := readLink(dir)
+	if !ok {
+		return "", false
+	}
+	for _, m := range l.Meta {
+		if m.ID == id && m.Title != "" {
+			return m.Title, true
+		}
+	}
+	return "", false
 }
 
 func leaveLink(dir string) error {

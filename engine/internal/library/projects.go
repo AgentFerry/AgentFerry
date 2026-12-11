@@ -140,7 +140,10 @@ type Project struct {
 // bub/skills.py 0.6.2). oh-my-pi's native discovery walks project ancestors
 // for .omp/skills (loadSkills, can1357/oh-my-pi e045d0a1); unlike its shared
 // .agents/skills support, the native folder does not need version 11 or
-// skills.enableAgentsProject. MiMo Code, Crush and ZCode say of no project
+// skills.enableAgentsProject. ZCode lists project skills at
+// .zcode/skills (zcode.z.ai/en/docs/skill). A ferry does not write one:
+// the sentence is in AGENTS.md, which ZCode loads, and a skill description
+// is something ZCode may run. MiMo Code and Crush say of no project skills
 // folder agentferry can rely on.
 var projectSkillsDirs = map[string]string{
 	"claude":      ".claude/skills",

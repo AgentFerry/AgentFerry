@@ -8,11 +8,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -143,12 +145,48 @@ type ScanExportAgent struct {
 
 // Gate is the five numbers a fixture run has to clear before a release.
 type Gate struct {
-	Attribution  float64 `json:"attribution"`
-	Names        float64 `json:"names"`
-	Coverage     float64 `json:"coverage"`
-	RerunDiff    int     `json:"rerun_diff"`
-	Unrecognized int     `json:"unrecognized"`
-	Platforms    bool    `json:"platforms"`
+	Attribution      float64 `json:"attribution"`
+	Names            float64 `json:"names"`
+	Coverage         float64 `json:"coverage"`
+	RerunDiff        int     `json:"rerun_diff"`
+	Unrecognized     int     `json:"unrecognized"`
+	Platforms        bool    `json:"platforms"`
+	AttributionKnown bool    `json:"attribution_known"`
+	NamesKnown       bool    `json:"names_known"`
+	CoverageKnown    bool    `json:"coverage_known"`
+}
+
+// BodyRev is a fingerprint of the conversation body. The title is not
+// part of it, so a rename does not look like a new conversation.
+func BodyRev(s Session) string {
+	if !s.Transcript || s.Path == "" {
+		return ""
+	}
+	tr, err := TranscriptOf(s)
+	if err != nil {
+		return ""
+	}
+	h := sha256.New()
+	n := 0
+	for _, p := range tr.Parts {
+		if p.Kind == "thinking" {
+			continue
+		}
+		if strings.TrimSpace(p.Text) == "" && p.Kind != "tool_use" {
+			continue
+		}
+		h.Write([]byte(p.Role))
+		h.Write([]byte{'\t'})
+		h.Write([]byte(p.Kind))
+		h.Write([]byte{'\t'})
+		h.Write([]byte(p.Text))
+		h.Write([]byte{'\n'})
+		n++
+	}
+	if n == 0 {
+		return ""
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 func (s *Session) NoteOrigin() {
@@ -164,6 +202,9 @@ func (s *Session) NoteOrigin() {
 
 func (t *Transcript) finish() {
 	level := scanFidelity()
+	if n, ok := ProjectFidelity(t.project); ok {
+		level = n
+	}
 	var cites []FileCite
 	for _, p := range t.Parts {
 		if p.FileRaw == "" {
@@ -187,6 +228,7 @@ func (t *Transcript) finish() {
 		})
 	}
 	t.Report = Report(conv, cites)
+	t.Fingerprint = FingerprintOf(conv)
 }
 
 func preparePart(p Part, project string) Part {
@@ -424,7 +466,104 @@ func Report(c Conversation, cites []FileCite) SessionReport {
 // coverage at the documented floors, a second run that matches, and the
 // same path key on each platform the pure normalizer can see.
 func (g Gate) Pass() bool {
-	return g.Attribution >= 99.5 && g.Names >= 98 && g.Coverage >= 99 && g.RerunDiff == 0 && g.Unrecognized == 0 && g.Platforms
+	return g.AttributionKnown && g.Attribution >= 99.5 && g.NamesKnown && g.Names >= 98 && g.CoverageKnown && g.Coverage >= 99 && g.RerunDiff == 0 && g.Unrecognized == 0 && g.Platforms
+}
+
+// FolderProjectName is the name a project row shows: the name an agent
+// recorded, or the folder's own name when it recorded none.
+func FolderProjectName(cwd, agentName string) string {
+	if strings.TrimSpace(agentName) != "" {
+		return strings.TrimSpace(agentName)
+	}
+	cwd = strings.TrimRight(cwd, `/\`)
+	if cwd == "" {
+		return ""
+	}
+	i := strings.LastIndexAny(cwd, `/\`)
+	if i < 0 || i == len(cwd)-1 {
+		return cwd
+	}
+	return cwd[i+1:]
+}
+
+// MeasureScan fills the gate from a scan of the stores this process can
+// read. cwdOf is the golden folder of each session id. nameOf is the
+// golden display name of each folder. An empty map means that metric is
+// not claimed. Platforms is the local path-key check; the release
+// workflow compares that key on Windows, macOS, and Linux.
+// Coverage is 可解析会话 / 原生存储中的会话文件 (§14.5). An empty session
+// file is 可识别但内容不完整 (§14.4): the parser opened it and found no
+// title, folder, or tokens. §14.6 puts 空会话 in the corpus, and it is
+// not 明确不是会话 (indexes, locks, temp files). It stays in the
+// denominator and out of the numerator. 格式未识别 is also out of the
+// numerator. A ratio that was not measured, or that is under 99, fails
+// the gate. The fixture file is left as it is.
+func MeasureScan(cwdOf, nameOf map[string]string) Gate {
+	first := ScanHealth()
+	second := ScanHealth()
+	g := Gate{Platforms: localPlatformKeysMatch()}
+	var placed, named, n, nn int
+	seen := map[string]bool{}
+	for _, s := range List(0) {
+		n++
+		if cwdOf[s.ID] != "" && s.Cwd == cwdOf[s.ID] {
+			placed++
+		}
+		if seen[s.Cwd] || s.Cwd == "" {
+			continue
+		}
+		seen[s.Cwd] = true
+		if nameOf == nil {
+			continue
+		}
+		nn++
+		if FolderProjectName(s.Cwd, s.ProjectName) == nameOf[s.Cwd] && nameOf[s.Cwd] != "" {
+			named++
+		}
+	}
+	if len(cwdOf) > 0 && n > 0 {
+		g.Attribution = 100 * float64(placed) / float64(n)
+		g.AttributionKnown = true
+	}
+	if nameOf != nil && nn > 0 {
+		g.Names = 100 * float64(named) / float64(nn)
+		g.NamesKnown = true
+	}
+	denom := first.Parseable + first.Incomplete + first.Unrecognized
+	if denom > 0 {
+		g.Coverage = 100 * float64(first.Parseable) / float64(denom)
+	}
+	g.CoverageKnown = denom > 0
+	if first.Files != second.Files || first.Parseable != second.Parseable || first.Unrecognized != second.Unrecognized || first.Incomplete != second.Incomplete {
+		g.RerunDiff = 1
+	}
+	g.Unrecognized = first.Unrecognized
+	return g
+}
+
+func localPlatformKeysMatch() bool {
+	return CanonicalStorePath(`C:\Work\App`) == CanonicalStorePath(`C:/Work/App`) &&
+		CanonicalStorePath(`\\wsl$\Ubuntu\home\me\.claude`) == CanonicalStorePath(`\\wsl.localhost\Ubuntu\home\me\.claude`)
+}
+
+// PlatformKey is the path-key string each operating system must produce
+// the same, so a release can compare Windows, macOS, and Linux.
+func PlatformKey() string {
+	var b strings.Builder
+	for _, s := range []string{
+		`C:\Work\App`,
+		`C:/Work/App`,
+		`\\?\C:\Work\App`,
+		`\\wsl$\Ubuntu\home\me\.claude`,
+		`\\wsl.localhost\Ubuntu\home\me\.claude`,
+		`\\?\UNC\server\share\OneDrive - Contoso\a`,
+	} {
+		b.WriteString(CanonicalStorePath(s))
+		b.WriteByte('\n')
+	}
+	b.WriteString(foldKey(string([]rune{'c', 'a', 'f', 'e', '\u0301'})))
+	b.WriteByte('\n')
+	return b.String()
 }
 
 // Archive stores bytes by their hash and does not write the path they
@@ -501,7 +640,9 @@ type ScanPrefs struct {
 func scanPrefsPath() string { return filepath.Join(settings.Dir(), "scan.json") }
 
 func LoadScanPrefs() ScanPrefs {
-	p := ScanPrefs{Fidelity: LevelFull}
+	// Privacy starts on: an attachment is addressed by hash until this
+	// computer turns that off. A saved file can turn it off.
+	p := ScanPrefs{Fidelity: LevelFull, Privacy: true}
 	b, err := os.ReadFile(scanPrefsPath())
 	if err != nil {
 		return p
@@ -529,6 +670,78 @@ func SaveScanPrefs(p ScanPrefs) error {
 
 func scanFidelity() int { return LoadScanPrefs().Fidelity }
 
+func fidelityPath() string { return filepath.Join(settings.Dir(), "project-fidelity.json") }
+
+var fidelityMu sync.Mutex
+
+func loadFidelity() map[string]int {
+	m := map[string]int{}
+	b, err := os.ReadFile(fidelityPath())
+	if err != nil {
+		return m
+	}
+	_ = json.Unmarshal(b, &m)
+	return m
+}
+
+// ProjectFidelity is the L0–L3 this folder asked for, stored in
+// AgentFerry's own settings and keyed by the canonical path. The second
+// result is false when the folder has no choice of its own. Nothing is
+// written into the project.
+func ProjectFidelity(dir string) (int, bool) {
+	key := CanonicalStorePath(dir)
+	if key == "" {
+		return 0, false
+	}
+	fidelityMu.Lock()
+	defer fidelityMu.Unlock()
+	n, ok := loadFidelity()[key]
+	if !ok || n < LevelText || n > LevelSnap {
+		return 0, false
+	}
+	return n, true
+}
+
+// SetProjectFidelity records the level for one folder in AgentFerry's
+// settings. It does not change the level used everywhere else, and it
+// does not create a file in the project.
+func SetProjectFidelity(dir string, level int) error {
+	key := CanonicalStorePath(dir)
+	if key == "" || level < LevelText || level > LevelSnap {
+		return errors.New("fidelity is 0 to 3")
+	}
+	fidelityMu.Lock()
+	defer fidelityMu.Unlock()
+	m := loadFidelity()
+	m[key] = level
+	if err := os.MkdirAll(settings.Dir(), 0o700); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(fidelityPath(), append(b, '\n'), 0o600)
+}
+
+// EstimateBytes is the space a folder's session files would take at level.
+// L2 is the files themselves. L0 and L1 keep less. L3 adds a small snapshot.
+func EstimateBytes(fileBytes int64, level int) int64 {
+	if fileBytes < 0 {
+		fileBytes = 0
+	}
+	switch level {
+	case LevelText:
+		return fileBytes / 10
+	case LevelSummary:
+		return fileBytes / 4
+	case LevelSnap:
+		return fileBytes + fileBytes/10
+	default:
+		return fileBytes
+	}
+}
+
 func privacyOn() bool { return LoadScanPrefs().Privacy }
 
 func archiveOn() bool {
@@ -543,6 +756,12 @@ func scanArchive() Archive { return Archive{Dir: filepath.Join(settings.Dir(), "
 
 // rememberProbes is the store list from the last day, or a fresh one
 // when that list is missing or older than the probe lifetime.
+// ForgetProbes drops the cached store list so the next scan reads the
+// folders again. It does not watch the filesystem.
+func ForgetProbes() {
+	_ = os.Remove(filepath.Join(settings.Dir(), "scan-probes.json"))
+}
+
 func rememberProbes() []StoreLocation {
 	path := filepath.Join(settings.Dir(), "scan-probes.json")
 	var saved struct {
@@ -603,7 +822,7 @@ func SyncFingerprint(c Conversation) Fingerprint { return FingerprintOf(c) }
 // count, the last part's identity and the content hash all match. A full
 // compare is only needed when this is false.
 func SyncSame(a, b Fingerprint) bool {
-	return a.ContentHash != "" && a.MessageCount == b.MessageCount && a.LastUUID == b.LastUUID && a.ContentHash == b.ContentHash
+	return a.ContentHash != "" && a.MessageCount == b.MessageCount && a.LastSeq == b.LastSeq && a.LastUUID == b.LastUUID && a.ContentHash == b.ContentHash && a.MetaVersion == b.MetaVersion
 }
 
 // ExportHealth is h without paths or session text.
@@ -823,6 +1042,16 @@ func linuxAsWSL(p, distro string) string {
 // foldKey is a path key that ignores case, for a volume that does.
 func foldKey(p string) string {
 	return strings.Map(func(r rune) rune { return unicode.ToLower(r) }, CanonicalStorePath(p))
+}
+
+// ProjectPathKey is the key two folders share when they are one project
+// path. Windows and macOS compare it without case. A Linux path keeps its
+// case. The row still shows CanonicalStorePath.
+func ProjectPathKey(p string) string {
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		return foldKey(p)
+	}
+	return CanonicalStorePath(p)
 }
 
 // nativeIDFrom is where each listed agent's session id is read. It is the

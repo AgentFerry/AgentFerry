@@ -102,6 +102,10 @@ func TestForkKeepsBothSides(t *testing.T) {
 	if string(after) != string(before) {
 		t.Fatal("a fork overwrote the source")
 	}
+	link, ok := readLink(dir)
+	if !ok || len(link.Forks) != 1 || link.Forks[0] != "s-1" || SessionArrow(dir, "s-1") != "fork" {
+		t.Fatalf("fork arrow %+v %v", link, ok)
+	}
 }
 
 func TestMetadataLastWriteWinsKeepsTheOtherTitle(t *testing.T) {

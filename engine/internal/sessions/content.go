@@ -16,8 +16,11 @@ import (
 
 // Part is one thing said in a call.
 type Part struct {
-	Role string `json:"role"`           // user, assistant or tool
-	Kind string `json:"kind"`           // text, thinking, tool_use, tool_result, context or image
+	Role string `json:"role"` // user, assistant or tool
+	Kind string `json:"kind"` // text, thinking, tool_use, tool_result, context or image
+	// Seq is the sequence the agent's own record gave this part. 0 means
+	// that record did not number it. It is not the count of parts kept.
+	Seq  int    `json:"seq,omitempty"`
 	Name string `json:"name,omitempty"` // the tool's, of its call
 	Text string `json:"text"`
 	Cut  int    `json:"cut,omitempty"` // the characters left off its end
@@ -90,6 +93,66 @@ func atTime(t time.Time) string {
 		return ""
 	}
 	return t.UTC().Format(time.RFC3339Nano)
+}
+
+// linesBefore is how many lines end before off. A read that starts at off
+// continues the file's own line numbers instead of starting again at 1.
+func linesBefore(path string, off int64) int {
+	if off <= 0 || path == "" {
+		return 0
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return 0
+	}
+	defer f.Close()
+	buf := make([]byte, 32<<10)
+	var n int
+	var read int64
+	for read < off {
+		want := int64(len(buf))
+		if left := off - read; want > left {
+			want = left
+		}
+		k, err := f.Read(buf[:want])
+		for _, c := range buf[:k] {
+			if c == '\n' {
+				n++
+			}
+		}
+		read += int64(k)
+		if err != nil || k == 0 {
+			break
+		}
+	}
+	return n
+}
+
+// withSeq copies a sequence the source recorded. 0 is not a sequence:
+// the brief uses 0 for a part the file did not number.
+func withSeq(parts []Part, seq int) []Part {
+	if seq <= 0 {
+		return parts
+	}
+	for i := range parts {
+		parts[i].Seq = seq
+	}
+	return parts
+}
+
+// LastRecordedSeq is the last sequence a source put on a part. 0 means
+// none of these parts were numbered. dsh copies each event's seq.
+// liveagent copies payload.seq when the line has one. Claude Code,
+// Claude Desktop, Qoder, Qoder CN and Codex have no seq field; their
+// files are append-only logs, so a part's Seq is the 1-based index of
+// the source line that produced it. Other readers leave Seq at 0.
+func LastRecordedSeq(parts []Part) int {
+	for i := len(parts) - 1; i >= 0; i-- {
+		if parts[i].Seq > 0 {
+			return parts[i].Seq
+		}
+	}
+	return 0
 }
 
 // withAt sets At on parts that have none.
@@ -242,7 +305,18 @@ func claudeContent(c Call, add func(input bool, p Part) bool) error {
 // claudeContentOf is claudeContent reading only the lines keep (when given)
 // says yes to: a search's cheap test of a line's bytes before it is decoded.
 func claudeContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part) bool) error {
+	// The file has no seq. The line index is the order it recorded,
+	// counted from the start of the file even when this read begins later.
+	line := linesBefore(c.File, c.From)
+	say := add
+	add = func(input bool, p Part) bool {
+		if p.Seq == 0 && line > 0 {
+			p.Seq = line
+		}
+		return say(input, p)
+	}
 	_, err := scanAt(c.File, c.From, nil, func(b []byte, start, end int64) bool {
+		line++
 		if start >= c.To {
 			return false
 		}
@@ -424,6 +498,7 @@ func codexContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part)
 	// and what wrote the user's turns, as its session_meta line says
 	// (cxBy)
 	model, by, stamp, say := "", "", "", add
+	line := linesBefore(path, c.From)
 	add = func(input bool, p Part) bool {
 		switch p.Role {
 		case "assistant":
@@ -434,9 +509,13 @@ func codexContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part)
 		if p.At == "" {
 			p.At = stamp
 		}
+		if p.Seq == 0 && line > 0 {
+			p.Seq = line
+		}
 		return say(input, p)
 	}
 	_, err := scanAt(path, c.From, nil, func(b []byte, start, end int64) bool {
+		line++
 		if start >= c.To {
 			return false
 		}

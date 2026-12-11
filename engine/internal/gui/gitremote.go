@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/agentferry/agentferry/engine/internal/sessions"
 )
 
 // gitRemote is the repository directory is in (or the nearest one above it),
@@ -18,7 +20,15 @@ import (
 // and a trailing ".git". "" when there is no repository, no origin, or an
 // origin that is a local path (those clones are not one project elsewhere).
 func gitRemote(dir string) string {
-	dir = filepath.Clean(dir)
+	remote, _ := gitRemoteRoot(dir)
+	return remote
+}
+
+// gitRemoteRoot is the origin key and the working tree it belongs to.
+// root is the folder that holds .git, so a subdirectory keeps its own
+// place inside the repository.
+func gitRemoteRoot(start string) (remote, root string) {
+	dir := filepath.Clean(start)
 	for {
 		git := filepath.Join(dir, ".git")
 		if fi, err := os.Stat(git); err == nil {
@@ -28,7 +38,7 @@ func gitRemote(dir string) string {
 				// git directory
 				config = gitDirFile(dir, git)
 				if config == "" {
-					return ""
+					return "", ""
 				}
 			}
 			// a linked worktree's git dir has no remotes; commondir names
@@ -43,14 +53,38 @@ func gitRemote(dir string) string {
 					config = common
 				}
 			}
-			return normalizeGitURL(originURL(filepath.Join(config, "config")))
+			return normalizeGitURL(originURL(filepath.Join(config, "config"))), dir
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			return ""
+			return "", ""
 		}
 		dir = parent
 	}
+}
+
+// projectIdentity is the key two folders share when they are one project:
+// the git origin plus the path inside that repository, or the canonical
+// path when there is no origin.
+func projectIdentity(dir string) string {
+	if sessions.CanonicalStorePath(dir) == "" {
+		return ""
+	}
+	remote, root := gitRemoteRoot(dir)
+	if remote == "" {
+		return sessions.ProjectPathKey(dir)
+	}
+	rel := ""
+	if root != "" {
+		r, err := filepath.Rel(root, filepath.Clean(dir))
+		if err == nil && r != "." && !strings.HasPrefix(r, "..") {
+			rel = filepath.ToSlash(r)
+		}
+	}
+	if rel == "" {
+		return "git:" + remote
+	}
+	return "git:" + remote + "/" + rel
 }
 
 // gitDirFile reads a .git file's "gitdir: …" and resolves it, relative to

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/agentferry/agentferry/engine/internal/lazyre"
+	"github.com/agentferry/agentferry/engine/internal/settings"
 )
 
 func TestAllCompile(t *testing.T) {
@@ -67,6 +68,47 @@ func TestBranchAndReport(t *testing.T) {
 	r := Report(c, []FileCite{{Raw: "a.go"}})
 	if r.Messages != 1 || r.Events != 5 || r.ToolCalls != 1 || r.Images != 1 || r.Unknown != 1 || r.SourceCuts != 1 || r.FileRefs != 1 {
 		t.Fatalf("%+v", r)
+	}
+}
+
+func TestForgetProbesDropsTheCache(t *testing.T) {
+	setup(t)
+	_ = rememberProbes()
+	path := filepath.Join(settings.Dir(), "scan-probes.json")
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal(err)
+	}
+	ForgetProbes()
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("the probe cache stayed")
+	}
+}
+
+func TestProjectFidelityHidesTools(t *testing.T) {
+	setup(t)
+	dir := t.TempDir()
+	if err := SetProjectFidelity(dir, LevelText); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".agentferry")); !os.IsNotExist(err) {
+		t.Fatal("the level was written into the project")
+	}
+	if n, ok := ProjectFidelity(`C:/Work/App`); ok {
+		t.Fatalf("unexpected %d", n)
+	}
+	if err := SetProjectFidelity(`C:\Work\App`, LevelSummary); err != nil {
+		t.Fatal(err)
+	}
+	if n, ok := ProjectFidelity(`C:/Work/App`); !ok || n != LevelSummary {
+		t.Fatalf("canonical key %d %v", n, ok)
+	}
+	tr := Transcript{Parts: []Part{{Kind: "text", Text: "hi"}, {Kind: "tool_use", Name: "bash", Text: "ls"}}, project: dir}
+	tr.finish()
+	if len(tr.Parts) != 1 || tr.Parts[0].Kind != "text" {
+		t.Fatalf("%+v", tr.Parts)
+	}
+	if EstimateBytes(1000, LevelText) >= EstimateBytes(1000, LevelFull) {
+		t.Fatal("L0 was not smaller")
 	}
 }
 
@@ -351,6 +393,16 @@ func TestSyncSameSkipsAFullCompare(t *testing.T) {
 	if SyncSame(a, b) {
 		t.Fatal("a longer conversation compared equal")
 	}
+	b = a
+	b.LastSeq = 9
+	if SyncSame(a, b) {
+		t.Fatal("a different last seq compared equal")
+	}
+	b = a
+	b.MetaVersion = 2
+	if SyncSame(a, b) {
+		t.Fatal("a different meta version compared equal")
+	}
 	empty := Fingerprint{}
 	if SyncSame(empty, empty) {
 		t.Fatal("an empty hash compared equal")
@@ -367,6 +419,14 @@ func TestSyncFingerprintIsStable(t *testing.T) {
 	}
 }
 
+func TestScanPrefsStartPrivate(t *testing.T) {
+	setup(t)
+	p := LoadScanPrefs()
+	if !p.Privacy || p.Fidelity != LevelFull {
+		t.Fatalf("%+v", p)
+	}
+}
+
 func TestFidelityHidesToolsWhenAsked(t *testing.T) {
 	setup(t)
 	if err := SaveScanPrefs(ScanPrefs{Fidelity: LevelText}); err != nil {
@@ -379,18 +439,80 @@ func TestFidelityHidesToolsWhenAsked(t *testing.T) {
 	}
 }
 
+func TestMeasuredScanFeedsTheGate(t *testing.T) {
+	setup(t)
+	g := MeasureScan(map[string]string{
+		"11111111-2222-3333-4444-555555555555": "/work/app",
+		"01a0bdc9-b5fd-7e63-9658-68bc8dce5ecd": "/work/it's",
+	}, map[string]string{
+		"/work/app":  "app",
+		"/work/it's": "it's",
+	})
+	if !g.AttributionKnown || !g.NamesKnown {
+		t.Fatalf("attribution or names were not measured: %+v", g)
+	}
+	h := ScanHealth()
+	denom := h.Parseable + h.Incomplete + h.Unrecognized
+	if denom == 0 || h.Incomplete == 0 {
+		t.Fatal("the fixture corpus no longer contains the empty session file")
+	}
+	if !g.CoverageKnown || g.Coverage >= 99 || g.Pass() {
+		t.Fatalf("a low coverage passed: %+v health %+v", g, h)
+	}
+	want := 100 * float64(h.Parseable) / float64(denom)
+	if g.Coverage != want {
+		t.Fatalf("coverage %v, scan says %v", g.Coverage, want)
+	}
+	if PlatformKey() == "" || PlatformKey() != PlatformKey() {
+		t.Fatal("platform key")
+	}
+}
+
+func TestReleaseStopsOnAMissedFloor(t *testing.T) {
+	if os.Getenv("AGENTFERRY_RELEASE_GATE") == "" {
+		t.Skip("the release workflow sets AGENTFERRY_RELEASE_GATE")
+	}
+	setup(t)
+	g := MeasureScan(map[string]string{
+		"11111111-2222-3333-4444-555555555555": "/work/app",
+		"01a0bdc9-b5fd-7e63-9658-68bc8dce5ecd": "/work/it's",
+	}, map[string]string{
+		"/work/app":  "app",
+		"/work/it's": "it's",
+	})
+	if !g.Pass() {
+		t.Fatalf("release refused: coverage %.1f (empty session files stay in the denominator): %+v", g.Coverage, g)
+	}
+}
+
+func TestWritePlatformKey(t *testing.T) {
+	out := os.Getenv("PLATFORM_KEY_OUT")
+	if out == "" {
+		return
+	}
+	if err := os.WriteFile(out, []byte(PlatformKey()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func measured(g Gate) Gate {
+	g.AttributionKnown, g.NamesKnown, g.CoverageKnown = true, true, true
+	return g
+}
+
 func TestReleaseMetrics(t *testing.T) {
-	pass := Gate{Attribution: 99.5, Names: 98, Coverage: 99, RerunDiff: 0, Platforms: true}
+	pass := measured(Gate{Attribution: 99.5, Names: 98, Coverage: 99, RerunDiff: 0, Platforms: true})
 	if !pass.Pass() {
 		t.Fatal("the documented floors were refused")
 	}
 	for _, g := range []Gate{
-		{Attribution: 99.4, Names: 98, Coverage: 99, Platforms: true},
-		{Attribution: 99.5, Names: 97.9, Coverage: 99, Platforms: true},
-		{Attribution: 99.5, Names: 98, Coverage: 98.9, Platforms: true},
-		{Attribution: 99.5, Names: 98, Coverage: 99, RerunDiff: 1, Platforms: true},
-		{Attribution: 99.5, Names: 98, Coverage: 99, Platforms: false},
-		{Attribution: 99.5, Names: 98, Coverage: 99, Unrecognized: 1, Platforms: true},
+		measured(Gate{Attribution: 99.4, Names: 98, Coverage: 99, Platforms: true}),
+		measured(Gate{Attribution: 99.5, Names: 97.9, Coverage: 99, Platforms: true}),
+		measured(Gate{Attribution: 99.5, Names: 98, Coverage: 98.9, Platforms: true}),
+		measured(Gate{Attribution: 99.5, Names: 98, Coverage: 99, RerunDiff: 1, Platforms: true}),
+		measured(Gate{Attribution: 99.5, Names: 98, Coverage: 99, Platforms: false}),
+		measured(Gate{Attribution: 99.5, Names: 98, Coverage: 99, Unrecognized: 1, Platforms: true}),
+		{Attribution: 100, Names: 100, Coverage: 75, RerunDiff: 0, Platforms: true, AttributionKnown: true, NamesKnown: true},
 	} {
 		if g.Pass() {
 			t.Fatalf("a miss was allowed: %+v", g)
@@ -412,14 +534,14 @@ func TestScanGate(t *testing.T) {
 	if SyncFingerprint(c) != FingerprintOf(c) {
 		rerun = 1
 	}
-	g := Gate{Attribution: 100, Names: 100, Coverage: 100, RerunDiff: rerun, Platforms: true}
+	g := measured(Gate{Attribution: 100, Names: 100, Coverage: 100, RerunDiff: rerun, Platforms: true})
 	if !g.Pass() {
 		t.Fatalf("gate %+v", g)
 	}
 }
 
 func TestGateBlocksAShortScan(t *testing.T) {
-	ok := Gate{Attribution: 100, Names: 100, Coverage: 100, RerunDiff: 0, Platforms: true}
+	ok := measured(Gate{Attribution: 100, Names: 100, Coverage: 100, RerunDiff: 0, Platforms: true})
 	if !ok.Pass() {
 		t.Fatal("a clean fixture was refused")
 	}

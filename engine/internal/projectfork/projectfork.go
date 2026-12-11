@@ -143,10 +143,11 @@ type FerrySession struct {
 // ForkInfo names a switch recorded in a folder, for the plan and the
 // response.
 type ForkInfo struct {
-	ID   string    `json:"id"`
-	At   time.Time `json:"at"`
-	From string    `json:"from"`
-	To   string    `json:"to"`
+	ID            string    `json:"id"`
+	At            time.Time `json:"at"`
+	From          string    `json:"from"`
+	To            string    `json:"to"`
+	Bidirectional bool      `json:"bidirectional,omitempty"`
 }
 
 // Result is a switch's plan: everything it would do, and the last switch
@@ -1237,6 +1238,14 @@ type manifest struct {
 	// DesktopFiles are the Claude Desktop records this ferry created.
 	// Undo removes these and leaves every other record in the account folder.
 	DesktopFiles []string `json:"desktopFiles,omitempty"`
+	// TitleCuts are Claude session files a winning title was appended to.
+	// Size is the length before that line. Undo truncates back to it.
+	TitleCuts []titleCut `json:"titleCuts,omitempty"`
+}
+
+type titleCut struct {
+	Path string `json:"path"`
+	Size int64  `json:"size"`
 }
 
 // Apply makes a switch: the plan's additions and changes are written, the
@@ -1364,6 +1373,10 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 	if r.Bidirectional {
 		if link, ok := readLink(r.Dir); ok && link.Bidirectional && link.Source.Hash != sum.Hash && link.Target.Hash != other.Hash && other.Hash != "" {
 			kind := ClassifySessions(sessionsOf(link.Source.Items), sessionsOf(link.Target.Items), r.Sessions, r.Other)
+			if kind == "fork" {
+				link.Forks = ForkIDs(sessionsOf(link.Source.Items), sessionsOf(link.Target.Items), r.Sessions, r.Other)
+				_ = saveLink(r.Dir, link)
+			}
 			if kind == "both-new" || kind == "meta" {
 				saved := Link{From: r.From, To: r.To, Bidirectional: true, Source: sum, Target: other}
 				reason := "both sides added different sessions"
@@ -1372,6 +1385,17 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 					reason = "metadata last-write-wins; the other title is kept"
 				}
 				_ = saveLink(r.Dir, saved)
+				if kind == "meta" {
+					cuts, err := writeClaudeTitles(r.From, r.To, saved.Meta)
+					if err != nil {
+						return Applied{}, err
+					}
+					if len(cuts) > 0 {
+						if err := writeManifest(r.Dir, &manifest{ID: nextID(r.Dir), At: time.Now(), Dir: r.Dir, From: r.From, To: r.To, TitleCuts: cuts}); err != nil {
+							return Applied{}, err
+						}
+					}
+				}
 				return Applied{Tally: Tally{Source: len(r.Sessions), Skipped: len(r.Sessions), Reasons: []string{reason}}}, nil
 			}
 			note := "both sides changed; nothing was written"
@@ -1671,6 +1695,34 @@ func forgetFile(dir string, files []fileRec, rel string) []fileRec {
 // ensureFerryMark writes the source where the target shows it: the
 // instruction file it opens, or, when it has none, a project skill it
 // lists. The shared folder is not renamed.
+func writeClaudeTitles(from, to string, wins []MetaWin) ([]titleCut, error) {
+	var cuts []titleCut
+	for _, w := range wins {
+		// w.ID is the id both sides share. A carried copy has its own
+		// uuid, so it is not this id and is not renamed here.
+		for _, agent := range []string{from, to} {
+			if agent != "claude" && agent != "claude-desktop" {
+				continue
+			}
+			s, ok := sessions.Find(agent, w.ID)
+			if !ok || s.Path == "" {
+				continue
+			}
+			if agent == "claude-desktop" && !sessions.WithinDesktopAccount(s.Path) {
+				return cuts, errors.New("claude desktop title is outside the signed-in account directory")
+			}
+			before, wrote, err := sessions.AppendCustomTitle(s.Path, s.ID, w.Title)
+			if err != nil {
+				return cuts, err
+			}
+			if wrote {
+				cuts = append(cuts, titleCut{Path: s.Path, Size: before})
+			}
+		}
+	}
+	return cuts, nil
+}
+
 func ensureFerryMark(dir, from, to string) error {
 	if err := ensureFerryNote(dir, from, to); err != nil {
 		return err
@@ -1949,6 +2001,14 @@ func Undo(dir, id string) (UndoResult, error) {
 		return UndoResult{}, err
 	}
 	res := UndoResult{Fork: ForkInfo{ID: m.ID, At: m.At, From: m.From, To: m.To}}
+	for _, c := range m.TitleCuts {
+		if c.Path == "" {
+			continue
+		}
+		if err := os.Truncate(c.Path, c.Size); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return res, err
+		}
+	}
 	for i := len(m.Files) - 1; i >= 0; i-- {
 		f := m.Files[i]
 		p := filepath.Join(dir, filepath.FromSlash(f.Rel))
@@ -2090,7 +2150,11 @@ func latest(dir string) (*ForkInfo, error) {
 		}
 		return nil, err
 	}
-	return &ForkInfo{ID: m.ID, At: m.At, From: m.From, To: m.To}, nil
+	info := &ForkInfo{ID: m.ID, At: m.At, From: m.From, To: m.To}
+	if l, ok := readLink(dir); ok {
+		info.Bidirectional = l.Bidirectional
+	}
+	return info, nil
 }
 
 // find reads the manifest of id, or the newest one.

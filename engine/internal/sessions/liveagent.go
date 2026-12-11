@@ -394,7 +394,11 @@ func liveagentTranscript(path string, add func(bool, Part) bool) error {
 		if json.Unmarshal(b, &l) != nil || l.Type != "message" {
 			return true
 		}
-		for _, p := range withAt(liveagentParts(l.Payload.Message, names), liveagentAt(l.Payload.Message)) {
+		seq := 0
+		if bytes.Contains(b, []byte(`"seq"`)) {
+			seq = l.Payload.Seq
+		}
+		for _, p := range withSeq(withAt(liveagentParts(l.Payload.Message, names), liveagentAt(l.Payload.Message)), seq) {
 			if !add(p.Role != "assistant", p) {
 				return false
 			}
