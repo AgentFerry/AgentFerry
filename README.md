@@ -44,7 +44,7 @@ xattr -dr com.apple.quarantine /Applications/AgentFerry.app
 
 Then open the app normally. Right-click → Open handles an “unidentified developer” prompt, but not the “damaged” one. To rule out a bad download first, run `shasum -a 256 agentferry-macos-arm64.zip` (or `agentferry-macos-amd64.zip`) and compare it with `SHA256SUMS.txt` from the same release. Signing and notarizing removes this step; see [docs/RELEASING.md](docs/RELEASING.md#code-signing).
 
-### Docker / NAS
+### Docker / NAS — the app
 
 ```sh
 mkdir -p data/config data/home data/cache data/xdg-data data/state
@@ -55,7 +55,61 @@ docker compose up -d
 
 Open `http://<server>:17630/` for the web UI and use `http://<server>:17625/` as the model gateway. Everything the app writes lives in `data/` beside `docker-compose.yml`, one folder per thing, so a backup is that folder. Desktops push their sessions to the server's conversation archive with `agentferry archive push` and read the other machines' with `agentferry archive list|pull`; the server's Library (skills, prompts, MCP servers) is shared back through a Remote agentferry provider. PostgreSQL/pgvector and Qdrant are in the same file behind `--profile knowledge` / `--profile qdrant` for the coming knowledge base. Full guide: [docs/DOCKER.md](docs/DOCKER.md). Why the ports are `17625`/`17630` and how to change them: [docs/PORTS.md](docs/PORTS.md).
 
-For several computers sharing one account — with devices, an inbox, and projects or conversations handed from one computer to another — deploy the dedicated service in [`server/`](server/README.md) instead: its own `docker-compose.yml`, its own `data/`, and one published port (17640).
+### Deploy the shared server (NAS or VPS)
+
+Use this when several computers share one account: devices, an inbox, and projects or conversations handed from one computer to another. The service is [`server/`](server/README.md) — two containers (the server and PostgreSQL with pgvector), one published port (`17640`), and all state under `data/` beside the compose file.
+
+It runs on any 64-bit Linux host with Docker Compose v2: a Synology or QNAP NAS with Container Manager, Unraid, or a small VPS. About 1 GB of RAM is enough.
+
+1. **Get the deployment files.** The source archive on the [release page](https://github.com/agentferry/agentferry/releases) contains them, or clone the tag:
+
+   ```sh
+   git clone --depth 1 --branch v0.1.3 https://github.com/AgentFerry/AgentFerry.git
+   cd AgentFerry/server
+   ```
+
+2. **Configure.** Copy `.env.example` and change at least the database password and the first administrator:
+
+   ```sh
+   cp .env.example .env
+   mkdir -p data/postgres data/files
+   sudo chown -R 10001:10001 data/files   # the server container runs as uid 10001
+   ```
+
+   In `.env`: set `POSTGRES_PASSWORD` to a long random password, `AGENTFERRY_ADMIN_USER` / `AGENTFERRY_ADMIN_PASSWORD` to the first administrator's, and `AGENTFERRY_VERSION` to the release you deploy (`0.1.3`). `.env` stays on the host and is ignored by git.
+
+3. **Start it.** This pulls `ghcr.io/agentferry/agentferry-server:v0.1.3` (linux/amd64 and linux/arm64) and `pgvector/pgvector`, applies the schema, and creates the first administrator:
+
+   ```sh
+   docker compose pull
+   docker compose up -d
+   docker compose ps        # postgres and server should be healthy / running
+   ```
+
+4. **Sign in from a client.** In AgentFerry open **Server**, enter `http://<nas-address>:17640`, the administrator and its password. Registration is off by default: the administrator creates the other accounts from that page. On a NAS firewall, allow `17640` only on your LAN.
+
+5. **Expose it on the internet (optional).** Point a DNS name at the host and use the `full` profile: Caddy obtains and renews a Let's Encrypt certificate, and the plain port stays on loopback. In `.env`:
+
+   ```sh
+   AGENTFERRY_DOMAIN=ferry.example.com
+   AGENTFERRY_SERVER_BIND=127.0.0.1
+   ```
+
+   ```sh
+   docker compose --profile full up -d
+   ```
+
+   The client address is then `https://ferry.example.com` (no port); ports 80 and 443 must reach the host for the certificate.
+
+6. **Back up and upgrade.** `docker compose --profile standard up -d` adds a sidecar writing database dumps and file archives to `./backups` daily. Upgrade with:
+
+   ```sh
+   docker compose pull
+   docker compose run --rm migrate
+   docker compose up -d
+   ```
+
+The server has no telemetry and no hosted dependency. Nothing leaves the host except text a signed-in user explicitly sends to an embedding or model endpoint they configured. Backups and restore, the API, and profiles are documented in [`server/README.md`](server/README.md).
 
 ## What it does
 

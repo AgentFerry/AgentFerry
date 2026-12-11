@@ -53,7 +53,7 @@ xattr -dr com.apple.quarantine /Applications/AgentFerry.app
 与同一个 release 附带的 `SHA256SUMS.txt` 对比。签名并公证后就不再需要这一步，
 见 [docs/RELEASING.md](docs/RELEASING.md#code-signing)。
 
-### Docker / NAS
+### Docker / NAS —— 桌面应用
 
 ```sh
 mkdir -p data/config data/home data/cache data/xdg-data data/state
@@ -67,7 +67,61 @@ docker compose up -d
 桌面端用 `agentferry archive push` 把本机会话推到服务端的对话归档，用 `agentferry archive list|pull` 读回其他电脑推送的会话；服务端的 Library（skill、prompt、MCP server）通过 Remote agentferry provider 共享回各台电脑。
 同一个文件里还提供 PostgreSQL/pgvector（`--profile knowledge`）和 Qdrant（`--profile qdrant`），供后续的知识库使用。完整说明见 [docs/DOCKER.md](docs/DOCKER.md)。端口为什么是 `17625`/`17630`、如何修改，见 [docs/PORTS.md](docs/PORTS.md)。
 
-多台电脑共用一个账户（带电脑列表、收件箱，以及把项目或对话交给指定电脑）时，请部署 [`server/`](server/README.md) 里的独立服务：它有自己的 `docker-compose.yml`、自己的 `data/`，只发布一个端口（17640）。
+### 部署共享服务端（NAS 或 VPS）
+
+多台电脑共用一个账户（电脑列表、收件箱、把项目或对话交给指定电脑）时使用。服务就是 [`server/`](server/README.md)：两个容器（服务端 + 带 pgvector 的 PostgreSQL），只发布一个端口（`17640`），全部状态放在 compose 文件旁边的 `data/` 下。
+
+要求：任意 64 位 Linux 主机，装有 Docker Compose v2 —— 群晖 / 威联通 NAS 的 Container Manager、Unraid，或者一台小 VPS 都可以；大约 1 GB 内存足够。
+
+1. **取得部署文件。** [Release 页面](https://github.com/agentferry/agentferry/releases)的源码包里有，或者直接克隆标签：
+
+   ```sh
+   git clone --depth 1 --branch v0.1.3 https://github.com/AgentFerry/AgentFerry.git
+   cd AgentFerry/server
+   ```
+
+2. **配置。** 复制 `.env.example`，至少改掉数据库密码和第一个管理员：
+
+   ```sh
+   cp .env.example .env
+   mkdir -p data/postgres data/files
+   sudo chown -R 10001:10001 data/files   # 服务端容器以 uid 10001 运行
+   ```
+
+   `.env` 里把 `POSTGRES_PASSWORD` 改成长随机密码，`AGENTFERRY_ADMIN_USER` / `AGENTFERRY_ADMIN_PASSWORD` 设为第一个管理员账号，`AGENTFERRY_VERSION` 设为你部署的版本（`0.1.3`）。`.env` 只留在主机上，已被 git 忽略。
+
+3. **启动。** 会拉取 `ghcr.io/agentferry/agentferry-server:v0.1.3`（linux/amd64 与 linux/arm64）和 `pgvector/pgvector`，自动建表并创建第一个管理员：
+
+   ```sh
+   docker compose pull
+   docker compose up -d
+   docker compose ps        # postgres 与 server 应为 healthy / running
+   ```
+
+4. **从客户端登录。** 打开 AgentFerry 的**服务器**页面，填入 `http://<NAS 地址>:17640`、管理员账号和密码。注册默认关闭，其他账户由管理员在该页面创建。NAS 防火墙只需在内网放行 `17640`。
+
+5. **可选：暴露到公网。** 把域名解析到主机，使用 `full` profile：Caddy 自动申请并续期 Let's Encrypt 证书，明文端口只留在回环地址。`.env` 中：
+
+   ```sh
+   AGENTFERRY_DOMAIN=ferry.example.com
+   AGENTFERRY_SERVER_BIND=127.0.0.1
+   ```
+
+   ```sh
+   docker compose --profile full up -d
+   ```
+
+   客户端地址就是 `https://ferry.example.com`（不带端口）；申请证书需要 80 和 443 端口可达。
+
+6. **备份与升级。** `docker compose --profile standard up -d` 会额外启动备份容器，每天把数据库导出和文件归档写到 `./backups`。升级：
+
+   ```sh
+   docker compose pull
+   docker compose run --rm migrate
+   docker compose up -d
+   ```
+
+服务端没有遥测，也不依赖任何托管服务。除了登录用户主动发往自己配置的 embedding / 模型端点的文本，没有任何内容离开主机。备份与恢复、API 与 profile 的完整说明见 [`server/README.md`](server/README.md)。
 
 ## 能做什么
 
