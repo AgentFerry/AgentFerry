@@ -341,6 +341,22 @@ func TestScanPrefsRoundTrip(t *testing.T) {
 	}
 }
 
+func TestSyncSameSkipsAFullCompare(t *testing.T) {
+	a := Fingerprint{MessageCount: 2, LastUUID: "u2", ContentHash: "abc"}
+	if !SyncSame(a, a) {
+		t.Fatal("the same summary was not equal")
+	}
+	b := a
+	b.MessageCount = 3
+	if SyncSame(a, b) {
+		t.Fatal("a longer conversation compared equal")
+	}
+	empty := Fingerprint{}
+	if SyncSame(empty, empty) {
+		t.Fatal("an empty hash compared equal")
+	}
+}
+
 func TestSyncFingerprintIsStable(t *testing.T) {
 	var c Conversation
 	if err := c.Append(Message{UUID: "a", Seq: 1, RawInput: "hi", Sent: "hi plus rules"}); err != nil {

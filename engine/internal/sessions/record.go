@@ -598,6 +598,13 @@ func archiveFile(path string) {
 // session. The transport itself is the sync batch, not this scan.
 func SyncFingerprint(c Conversation) Fingerprint { return FingerprintOf(c) }
 
+// SyncSame says two sync summaries are the same conversation: the message
+// count, the last part's identity and the content hash all match. A full
+// compare is only needed when this is false.
+func SyncSame(a, b Fingerprint) bool {
+	return a.ContentHash != "" && a.MessageCount == b.MessageCount && a.LastUUID == b.LastUUID && a.ContentHash == b.ContentHash
+}
+
 // ExportHealth is h without paths or session text.
 func ExportHealth(h Health) ScanExport {
 	host, _ := os.Hostname()

@@ -112,11 +112,14 @@ type Session struct {
 	Payload  json.RawMessage `json:"payload,omitempty"`
 	// BaseHash and PartsFrom make the payload a continuation of the version
 	// the server holds (by its hash): its parts follow the first PartsFrom.
-	BaseHash  string    `json:"base_hash,omitempty"`
-	PartsFrom int       `json:"parts_from,omitempty"`
-	Device    string    `json:"device,omitempty"`
-	Bytes     int64     `json:"bytes,omitempty"`
-	Pushed    time.Time `json:"pushed,omitempty"`
+	BaseHash  string `json:"base_hash,omitempty"`
+	PartsFrom int    `json:"parts_from,omitempty"`
+	// Idempotency is stable for one conversation version. Sending it again
+	// does not create a second copy.
+	Idempotency string    `json:"idempotency,omitempty"`
+	Device      string    `json:"device,omitempty"`
+	Bytes       int64     `json:"bytes,omitempty"`
+	Pushed      time.Time `json:"pushed,omitempty"`
 }
 
 // Project is one folder the sessions ran in, as a computer pushed it.
@@ -201,6 +204,12 @@ type Conf struct {
 type PartMark struct {
 	Count int    `json:"count"`
 	Hash  string `json:"hash"`
+	// The sync summary: message count, the last part's identity, and the
+	// content hash. A push skips the body when all three still match.
+	MessageCount int    `json:"message_count,omitempty"`
+	LastUUID     string `json:"last_uuid,omitempty"`
+	ContentHash  string `json:"content_hash,omitempty"`
+	Idempotency  string `json:"idempotency,omitempty"`
 }
 
 // ConfPath is where server-link.json lives.
@@ -1106,7 +1115,7 @@ func PlanPush(conf *Conf, all bool, sel *Selection) (PushPlan, error) {
 	}
 	folders := map[string]*PlanProject{}
 	_, err := eachSession(conf, all, sel, func(f found) error {
-		if !all && conf.Pushed[f.key] == f.hash {
+		if unchanged(conf, all, f) {
 			out.Unchanged++
 			return nil
 		}
@@ -1328,7 +1337,7 @@ func PushSelected(ctx context.Context, c *Client, conf *Conf, all bool, sel *Sel
 				p.agents = append(p.agents, f.s.Agent)
 			}
 		}
-		if !all && conf.Pushed[f.key] == f.hash {
+		if unchanged(conf, all, f) {
 			out.Unchanged++
 			return nil
 		}
@@ -1347,11 +1356,12 @@ func PushSelected(ctx context.Context, c *Client, conf *Conf, all bool, sel *Sel
 		}
 		items = append(items, sentItem{
 			f:    f,
-			mark: PartMark{Count: len(f.a.Parts), Hash: partsDigest(f.a.Parts, len(f.a.Parts))},
+			mark: partMark(f),
 			s: Session{
 				Agent: f.s.Agent, Key: f.s.ID, Project: f.cwd, Title: f.a.Title, Cwd: f.cwd,
 				Start: f.s.Start, Last: f.s.Last, Turns: f.turns, Hash: f.hash, Redacted: true,
 				Source: hostName(), Payload: payload, BaseHash: base, PartsFrom: from,
+				Idempotency: partMark(f).Idempotency,
 			},
 		})
 		out.Sessions++
@@ -1368,6 +1378,46 @@ func PushSelected(ctx context.Context, c *Client, conf *Conf, all bool, sel *Sel
 		return out, err
 	}
 	return out, nil
+}
+
+func unchanged(conf *Conf, all bool, f found) bool {
+	if all || conf == nil {
+		return false
+	}
+	var mark PartMark
+	if conf.Parts != nil {
+		mark = conf.Parts[f.key]
+	}
+	if sessions.SyncSame(markBrief(mark), syncBrief(f)) {
+		return true
+	}
+	return conf.Pushed[f.key] == f.hash
+}
+
+func syncBrief(f found) sessions.Fingerprint {
+	return sessions.Fingerprint{MessageCount: len(f.a.Parts), LastUUID: lastPartID(f.a.Parts), ContentHash: f.hash}
+}
+
+func markBrief(m PartMark) sessions.Fingerprint {
+	return sessions.Fingerprint{MessageCount: m.MessageCount, LastUUID: m.LastUUID, ContentHash: m.ContentHash}
+}
+
+func partMark(f found) PartMark {
+	sum := sha256.Sum256([]byte(f.s.Agent + "\n" + f.s.ID + "\n" + f.hash))
+	return PartMark{
+		Count: len(f.a.Parts), Hash: partsDigest(f.a.Parts, len(f.a.Parts)),
+		MessageCount: len(f.a.Parts), LastUUID: lastPartID(f.a.Parts), ContentHash: f.hash,
+		Idempotency: hex.EncodeToString(sum[:]),
+	}
+}
+
+func lastPartID(parts []sessions.Part) string {
+	if len(parts) == 0 {
+		return ""
+	}
+	p := parts[len(parts)-1]
+	sum := sha256.Sum256([]byte(p.Role + "\n" + p.Kind + "\n" + p.Text))
+	return hex.EncodeToString(sum[:8])
 }
 
 // sentItem is one conversation in a push's batch: what was read, how much of
