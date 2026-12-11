@@ -31,6 +31,7 @@ import (
 	"bufio"
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -38,6 +39,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -82,29 +84,31 @@ type CarryResult struct {
 // convertsTo are the agents a session of an agent can be converted for,
 // in the order they are offered.
 var convertsTo = map[string][]string{
-	"claude":   {"codex", "opencode", "grok", "pi", "omp", "claude-desktop", "gemini"},
-	"codex":    {"claude", "opencode", "grok", "pi", "omp", "claude-desktop", "gemini"},
-	"opencode": {"claude", "codex", "grok", "pi", "omp", "claude-desktop", "gemini"},
-	"grok":     {"claude", "codex", "opencode", "pi", "omp", "claude-desktop", "gemini"},
+	"claude":   {"codex", "opencode", "grok", "pi", "omp", "claude-desktop", "gemini", "qwen", "droid", "cline"},
+	"codex":    {"claude", "opencode", "grok", "pi", "omp", "claude-desktop", "gemini", "qwen", "droid", "cline"},
+	"opencode": {"claude", "codex", "grok", "pi", "omp", "claude-desktop", "gemini", "qwen", "droid", "cline"},
+	"grok":     {"claude", "codex", "opencode", "pi", "omp", "claude-desktop", "gemini", "qwen", "droid", "cline"},
 	// a Pi session goes on in omp natively too (carries)
-	"pi":  {"claude", "codex", "opencode", "grok", "claude-desktop", "gemini"},
-	"omp": {"claude", "codex", "opencode", "grok", "pi", "claude-desktop", "gemini"},
+	"pi":  {"claude", "codex", "opencode", "grok", "claude-desktop", "gemini", "qwen", "droid", "cline"},
+	"omp": {"claude", "codex", "opencode", "grok", "pi", "claude-desktop", "gemini", "qwen", "droid", "cline"},
 	// Desktop's Code and Cowork sessions are Claude Code jsonl.
-	"claude-desktop": {"claude", "codex", "opencode", "grok", "pi", "omp", "gemini"},
-	// read only: Raft's and Cindy's agents are Pi files their app starts,
-	// and Qoder's CLI keeps Claude Code's form, but no line of agentferry's
-	// would open a session written for them
-	"raft":     {"claude", "codex", "opencode", "grok", "pi", "claude-desktop", "gemini"},
-	"cindy":    {"claude", "codex", "opencode", "grok", "pi", "claude-desktop", "gemini"},
-	"qoder":    {"claude", "codex", "opencode", "grok", "pi", "omp", "claude-desktop", "gemini"},
-	"qoder-cn": {"claude", "codex", "opencode", "grok", "pi", "omp", "claude-desktop", "gemini"},
+	"claude-desktop": {"claude", "codex", "opencode", "grok", "pi", "omp", "gemini", "qwen", "droid", "cline"},
+	// read only as a target: Raft's and Cindy's agents are Pi files their
+	// app starts, and Qoder's CLI keeps Claude Code's form, but no line of
+	// agentferry's would open a session written for them
+	"raft":     {"claude", "codex", "opencode", "grok", "pi", "claude-desktop", "gemini", "qwen", "droid", "cline"},
+	"cindy":    {"claude", "codex", "opencode", "grok", "pi", "claude-desktop", "gemini", "qwen", "droid", "cline"},
+	"qoder":    {"claude", "codex", "opencode", "grok", "pi", "omp", "claude-desktop", "gemini", "qwen", "droid", "cline"},
+	"qoder-cn": {"claude", "codex", "opencode", "grok", "pi", "omp", "claude-desktop", "gemini", "qwen", "droid", "cline"},
 }
 
 // carryWriteTargets are the agents a conversation can be written into so
-// that agent's own scanner lists it again. Gemini CLI's snapshot is one of
-// those. Qwen Code is not: this program does not read a Qwen chat file, so
-// a file written for it could not be checked.
-var carryWriteTargets = []string{"claude", "codex", "opencode", "grok", "pi", "omp", "claude-desktop", "gemini"}
+// the agent's own files list it again. Gemini CLI and Qwen Code get a new
+// chat file in the project directory they already use. Droid and Cline get
+// a new session file beside the ones they resume. Cursor, Kimi, ZCode and
+// Hermes keep the conversation in a live database whose rows are not a
+// session those apps open if only part of the schema is filled in.
+var carryWriteTargets = []string{"claude", "codex", "opencode", "grok", "pi", "omp", "claude-desktop", "gemini", "qwen", "droid", "cline"}
 
 func genericCarryTargets(agent string) []string {
 	var out []string
@@ -141,7 +145,7 @@ func CanTakeConversation(agent string) bool {
 var agentThere = func(agent string) bool {
 	dir := ""
 	switch agent {
-	case "claude-desktop", "gemini":
+	case "claude-desktop", "gemini", "qwen", "droid", "cline":
 		return true
 	case "claude":
 		dir = ClaudeDir()
@@ -348,6 +352,12 @@ func writeCarryItems(items []carryItem, cwd, title, from, to string) (CarryResul
 		r, err = writeOmpCarry(cwd, title, items, time.Now())
 	case "gemini":
 		r, err = writeGeminiCarry(cwd, items, time.Now())
+	case "qwen":
+		r, err = writeQwenCarry(cwd, items, time.Now())
+	case "droid":
+		r, err = writeDroidCarry(cwd, items, time.Now())
+	case "cline":
+		r, err = writeClineCarry(cwd, items, time.Now())
 	default:
 		return CarryResult{}, fmt.Errorf("a conversation can't be carried into %s", to)
 	}
@@ -956,81 +966,368 @@ func partTime(s string) time.Time {
 	return t
 }
 
-// writeGeminiCarry writes items as a Gemini CLI chat snapshot, the JSON
-// file geminiEach reads: ~/.gemini/tmp/<project>/chats/session-*.json, and
-// records the folder in projects.json so the listing can name the cwd.
-// No API key is written.
+// writeGeminiCarry writes items as the JSONL chat Gemini CLI writes now:
+// ~/.gemini/tmp/<project slug>/chats/session-<time>-<id>.jsonl. The slug is
+// the one projects.json already gives this folder, otherwise the slug
+// Gemini would claim from the folder's name. An existing mapping is left
+// as it was. The file carries projectHash, the SHA-256 of the absolute
+// project root, and kind "main". Tool calls stay on the reply that made
+// them. No API key is written.
 func writeGeminiCarry(cwd string, items []carryItem, now time.Time) (CarryResult, error) {
+	abs := geminiAbs(cwd)
+	if abs == "" {
+		return CarryResult{}, errors.New("the conversation has no folder to carry into")
+	}
+	slug, err := geminiProjectSlug(abs)
+	if err != nil {
+		return CarryResult{}, err
+	}
 	id := uuid.NewString()
 	short := strings.ReplaceAll(id, "-", "")
 	if len(short) > 8 {
 		short = short[:8]
 	}
-	project := "agentferry-" + short
-	dir := filepath.Join(geminiTmpDir(), project, "chats")
+	dir := filepath.Join(geminiTmpDir(), slug, "chats")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return CarryResult{}, err
 	}
-	stamp := now.UTC().Format("2006-01-02T15-04-05")
-	path := filepath.Join(dir, "session-"+stamp+"-"+short+".json")
-	type msg struct {
-		ID        string    `json:"id"`
-		Type      string    `json:"type"`
-		Timestamp time.Time `json:"timestamp"`
-		Content   string    `json:"content"`
+	stamp := now.UTC().Format("2006-01-02T15-04")
+	path := filepath.Join(dir, "session-"+stamp+"-"+short+".jsonl")
+	for n := 1; fileExists(path); n++ {
+		path = filepath.Join(dir, fmt.Sprintf("session-%s-%d-%s.jsonl", stamp, n, short))
 	}
-	var msgs []msg
-	for i, it := range items {
-		switch it.Kind {
-		case "user", "assistant":
-			typ := "user"
-			if it.Kind == "assistant" {
-				typ = "gemini"
-			}
-			at := it.Time
-			if at.IsZero() {
-				at = now.Add(time.Duration(i) * time.Second)
-			}
-			msgs = append(msgs, msg{ID: uuid.NewString(), Type: typ, Timestamp: at, Content: it.Text})
+	msgs := geminiCarryMessages(items, now)
+	last := now
+	if n := len(msgs); n > 0 {
+		last = msgs[n-1].Timestamp
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	meta := struct {
+		Kind        string    `json:"kind"`
+		SessionID   string    `json:"sessionId"`
+		ProjectHash string    `json:"projectHash"`
+		Start       time.Time `json:"startTime"`
+		Last        time.Time `json:"lastUpdated"`
+	}{Kind: "main", SessionID: id, ProjectHash: geminiProjectHash(abs), Start: now, Last: last}
+	if err := enc.Encode(meta); err != nil {
+		return CarryResult{}, err
+	}
+	for _, m := range msgs {
+		if err := enc.Encode(m); err != nil {
+			return CarryResult{}, err
 		}
 	}
-	rec := struct {
-		SessionID string    `json:"sessionId"`
-		Start     time.Time `json:"startTime"`
-		Last      time.Time `json:"lastUpdated"`
-		Messages  []msg     `json:"messages"`
-	}{SessionID: id, Start: now, Last: now, Messages: msgs}
-	b, err := json.MarshalIndent(rec, "", "  ")
-	if err != nil {
-		return CarryResult{}, err
-	}
-	if err := os.WriteFile(path, append(b, '\n'), 0o644); err != nil {
-		return CarryResult{}, err
-	}
-	if err := geminiRememberProject(cwd, project); err != nil {
+	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
 		return CarryResult{}, err
 	}
 	return CarryResult{Agent: "gemini", ID: id, Path: path}, nil
 }
 
-func geminiRememberProject(cwd, name string) error {
-	if strings.TrimSpace(cwd) == "" {
+type geminiCarryMessage struct {
+	ID        string       `json:"id"`
+	Type      string       `json:"type"`
+	Timestamp time.Time    `json:"timestamp"`
+	Content   string       `json:"content,omitempty"`
+	ToolCalls []geminiTool `json:"toolCalls,omitempty"`
+}
+
+func geminiCarryMessages(items []carryItem, now time.Time) []geminiCarryMessage {
+	var msgs []geminiCarryMessage
+	lastGem := -1
+	for i, it := range items {
+		at := it.Time
+		if at.IsZero() {
+			at = now.Add(time.Duration(i) * time.Second)
+		}
+		switch it.Kind {
+		case "user":
+			msgs = append(msgs, geminiCarryMessage{ID: uuid.NewString(), Type: "user", Timestamp: at, Content: it.Text})
+			lastGem = -1
+		case "assistant":
+			msgs = append(msgs, geminiCarryMessage{ID: uuid.NewString(), Type: "gemini", Timestamp: at, Content: it.Text})
+			lastGem = len(msgs) - 1
+		case "call":
+			tool := geminiTool{Name: cmpOr(it.Name, "tool"), Args: geminiRaw(it.Input), Status: "success", Timestamp: at}
+			if it.IsError {
+				tool.Status = "error"
+			}
+			if it.Done {
+				tool.Result = geminiRaw(it.Result)
+			}
+			if lastGem < 0 {
+				msgs = append(msgs, geminiCarryMessage{ID: uuid.NewString(), Type: "gemini", Timestamp: at})
+				lastGem = len(msgs) - 1
+			}
+			msgs[lastGem].ToolCalls = append(msgs[lastGem].ToolCalls, tool)
+		}
+	}
+	return msgs
+}
+
+func geminiRaw(s string) json.RawMessage {
+	if json.Valid([]byte(s)) && strings.TrimSpace(s) != "" {
+		return json.RawMessage(s)
+	}
+	b, _ := json.Marshal(s)
+	return b
+}
+
+// geminiProjectHash is Gemini CLI's getProjectHash: SHA-256 of the absolute
+// project root, not lowercased.
+func geminiProjectHash(abs string) string {
+	sum := sha256.Sum256([]byte(abs))
+	return hex.EncodeToString(sum[:])
+}
+
+// geminiAbs is the project root Gemini would hash. A Windows drive path
+// keeps its backslashes on every OS, so a carry of C:\work\app hashes the
+// same string Gemini's path.resolve produces.
+func geminiAbs(cwd string) string {
+	cwd = strings.TrimSpace(cwd)
+	if cwd == "" {
+		return ""
+	}
+	if geminiWinPath(cwd) {
+		return geminiWinClean(cwd)
+	}
+	abs, err := filepath.Abs(cwd)
+	if err != nil {
+		return filepath.Clean(cwd)
+	}
+	return filepath.Clean(abs)
+}
+
+func geminiWinPath(p string) bool {
+	if len(p) < 3 || p[1] != ':' {
+		return false
+	}
+	c := p[0]
+	return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z'
+}
+
+func geminiWinClean(p string) string {
+	p = strings.ReplaceAll(p, "/", `\`)
+	for strings.Contains(p, `\\`) {
+		p = strings.ReplaceAll(p, `\\`, `\`)
+	}
+	return strings.TrimRight(p, `\`)
+}
+
+func geminiSamePath(a, b string) bool {
+	if a == b {
+		return true
+	}
+	af, bf := geminiPathForms(a), geminiPathForms(b)
+	for _, x := range af {
+		for _, y := range bf {
+			if x == y {
+				return true
+			}
+			if geminiWinPath(x) && geminiWinPath(y) && strings.EqualFold(x, y) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func geminiPathForms(p string) []string {
+	p = strings.TrimSpace(p)
+	if p == "" {
 		return nil
 	}
-	path := filepath.Join(filepath.Dir(geminiTmpDir()), "projects.json")
-	root := map[string]json.RawMessage{}
-	if b, err := os.ReadFile(path); err == nil && len(strings.TrimSpace(string(b))) > 0 {
-		if json.Unmarshal(b, &root) != nil {
-			return errors.New("Gemini's projects.json could not be read, so the folder was not recorded")
+	out := []string{p}
+	add := func(s string) {
+		for _, h := range out {
+			if h == s {
+				return
+			}
 		}
+		out = append(out, s)
+	}
+	if geminiWinPath(p) {
+		add(geminiWinClean(p))
+		add(strings.ReplaceAll(geminiWinClean(p), `\`, "/"))
+	}
+	return out
+}
+
+// geminiProjectSlug is the directory under ~/.gemini/tmp Gemini uses for
+// abs. A mapping already in projects.json is used and not rewritten.
+func geminiProjectSlug(abs string) (string, error) {
+	reg := filepath.Join(filepath.Dir(geminiTmpDir()), "projects.json")
+	projects, root, raw, err := geminiReadProjects(reg)
+	if err != nil {
+		return "", err
+	}
+	if slug, ok := geminiMappedSlug(projects, abs); ok {
+		if err := geminiWriteRootMarker(slug, geminiMarkerPath(projects, abs)); err != nil {
+			return "", err
+		}
+		return slug, nil
+	}
+	if slug, ok := geminiSlugFromMarkers(abs); ok {
+		return slug, nil
+	}
+	slug := geminiClaimSlug(projects, abs)
+	if err := geminiWriteRootMarker(slug, geminiRegistryKey(abs)); err != nil {
+		return "", err
+	}
+	if err := geminiAddProject(reg, root, raw, projects, geminiRegistryKey(abs), slug); err != nil {
+		return "", err
+	}
+	return slug, nil
+}
+
+func geminiRegistryKey(abs string) string {
+	if runtime.GOOS == "windows" {
+		return strings.ToLower(abs)
+	}
+	return abs
+}
+
+func geminiReadProjects(path string) (map[string]string, map[string]json.RawMessage, []byte, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return map[string]string{}, map[string]json.RawMessage{}, nil, nil
+		}
+		return nil, nil, nil, err
+	}
+	if len(strings.TrimSpace(string(b))) == 0 {
+		return map[string]string{}, map[string]json.RawMessage{}, b, nil
+	}
+	root := map[string]json.RawMessage{}
+	if json.Unmarshal(b, &root) != nil {
+		return nil, nil, b, errors.New("Gemini's projects.json could not be read, so it was left unchanged")
 	}
 	projects := map[string]string{}
-	if raw := root["projects"]; len(raw) > 0 {
+	if raw := root["projects"]; len(raw) > 0 && string(raw) != "null" {
 		if json.Unmarshal(raw, &projects) != nil {
-			return errors.New("Gemini's projects.json could not be read, so the folder was not recorded")
+			return nil, nil, b, errors.New("Gemini's projects.json could not be read, so it was left unchanged")
 		}
 	}
-	projects[cwd] = name
+	return projects, root, b, nil
+}
+
+func geminiMappedSlug(projects map[string]string, abs string) (string, bool) {
+	for k, v := range projects {
+		if geminiSamePath(k, abs) && v != "" {
+			return v, true
+		}
+	}
+	return "", false
+}
+
+func geminiMarkerPath(projects map[string]string, abs string) string {
+	for k := range projects {
+		if geminiSamePath(k, abs) {
+			return strings.TrimSpace(k)
+		}
+	}
+	return geminiRegistryKey(abs)
+}
+
+func geminiSlugFromMarkers(abs string) (string, bool) {
+	tmp := geminiTmpDir()
+	entries, err := os.ReadDir(tmp)
+	if err != nil {
+		return "", false
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		owner, ok := geminiMarkerOwner(e.Name())
+		if ok && geminiSamePath(owner, abs) {
+			return e.Name(), true
+		}
+	}
+	return "", false
+}
+
+func geminiMarkerOwner(slug string) (string, bool) {
+	b, err := os.ReadFile(filepath.Join(geminiTmpDir(), slug, ".project_root"))
+	if err != nil {
+		return "", false
+	}
+	s := strings.TrimSpace(string(b))
+	return s, s != ""
+}
+
+func geminiClaimSlug(projects map[string]string, abs string) string {
+	base := geminiSlugify(filepath.Base(abs))
+	for n := 0; ; n++ {
+		cand := base
+		if n > 0 {
+			cand = fmt.Sprintf("%s-%d", base, n)
+		}
+		if geminiSlugTaken(projects, cand, abs) {
+			continue
+		}
+		if owner, ok := geminiMarkerOwner(cand); ok && !geminiSamePath(owner, abs) {
+			continue
+		}
+		return cand
+	}
+}
+
+func geminiSlugTaken(projects map[string]string, slug, abs string) bool {
+	for k, v := range projects {
+		if v == slug && !geminiSamePath(k, abs) {
+			return true
+		}
+	}
+	return false
+}
+
+func geminiSlugify(text string) string {
+	text = strings.ToLower(text)
+	var b strings.Builder
+	dash := false
+	for _, r := range text {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+			b.WriteRune(r)
+			dash = false
+			continue
+		}
+		if !dash && b.Len() > 0 {
+			b.WriteByte('-')
+			dash = true
+		}
+	}
+	s := strings.Trim(b.String(), "-")
+	if s == "" {
+		return "project"
+	}
+	return s
+}
+
+func geminiWriteRootMarker(slug, path string) error {
+	dir := filepath.Join(geminiTmpDir(), slug)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	marker := filepath.Join(dir, ".project_root")
+	if b, err := os.ReadFile(marker); err == nil {
+		if geminiSamePath(strings.TrimSpace(string(b)), path) {
+			return nil
+		}
+		return nil
+	}
+	return os.WriteFile(marker, []byte(path), 0o644)
+}
+
+func geminiAddProject(path string, root map[string]json.RawMessage, raw []byte, projects map[string]string, key, slug string) error {
+	if _, ok := geminiMappedSlug(projects, key); ok {
+		return nil
+	}
+	if root == nil {
+		root = map[string]json.RawMessage{}
+	}
+	projects[key] = slug
 	pb, err := json.Marshal(projects)
 	if err != nil {
 		return err
@@ -1040,10 +1337,270 @@ func geminiRememberProject(cwd, name string) error {
 	if err != nil {
 		return err
 	}
+	if raw != nil && bytes.Equal(bytes.TrimSpace(raw), bytes.TrimSpace(out)) {
+		return nil
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
 	return os.WriteFile(path, append(out, '\n'), 0o644)
+}
+
+// writeQwenCarry writes items as the JSONL Qwen Code keeps under
+// ~/.qwen/projects/<sanitized cwd>/chats/<session id>.jsonl. The directory
+// is the one sanitizeCwd derives, so a second carry of the same folder
+// lands beside the first. Qwen's projects.json is not rewritten.
+func writeQwenCarry(cwd string, items []carryItem, now time.Time) (CarryResult, error) {
+	abs := geminiAbs(cwd)
+	if abs == "" {
+		return CarryResult{}, errors.New("the conversation has no folder to carry into")
+	}
+	id := uuid.NewString()
+	dir := filepath.Join(qwenHome(), "projects", qwenProjectID(abs), "chats")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return CarryResult{}, err
+	}
+	path := filepath.Join(dir, id+".jsonl")
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	var parent any
+	write := func(rec map[string]any) error {
+		if rec == nil {
+			return nil
+		}
+		if err := enc.Encode(rec); err != nil {
+			return err
+		}
+		parent = rec["uuid"]
+		return nil
+	}
+	for i, it := range items {
+		at := it.Time
+		if at.IsZero() {
+			at = now.Add(time.Duration(i) * time.Second)
+		}
+		if err := write(qwenRecord(id, parent, abs, at, it)); err != nil {
+			return CarryResult{}, err
+		}
+		if it.Kind == "call" && it.Done {
+			if err := write(qwenRecord(id, parent, abs, at, carryItem{Kind: "result", Name: it.Name, Text: it.Result})); err != nil {
+				return CarryResult{}, err
+			}
+		}
+	}
+	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+		return CarryResult{}, err
+	}
+	return CarryResult{Agent: "qwen", ID: id, Path: path}, nil
+}
+
+func qwenRecord(session string, parent any, cwd string, at time.Time, it carryItem) map[string]any {
+	base := func(typ string) map[string]any {
+		return map[string]any{
+			"uuid": uuid.NewString(), "parentUuid": parent, "sessionId": session,
+			"timestamp": at.UTC().Format(time.RFC3339Nano), "type": typ,
+			"cwd": cwd, "version": "0.0.0",
+		}
+	}
+	switch it.Kind {
+	case "user":
+		rec := base("user")
+		rec["message"] = map[string]any{"role": "user", "parts": []any{map[string]any{"text": it.Text}}}
+		return rec
+	case "assistant":
+		rec := base("assistant")
+		rec["message"] = map[string]any{"role": "model", "parts": []any{map[string]any{"text": it.Text}}}
+		return rec
+	case "call":
+		args := any(map[string]any{})
+		if json.Valid([]byte(it.Input)) && strings.TrimSpace(it.Input) != "" {
+			args = json.RawMessage(it.Input)
+		} else if it.Input != "" {
+			args = map[string]any{"input": it.Input}
+		}
+		rec := base("assistant")
+		rec["message"] = map[string]any{"role": "model", "parts": []any{map[string]any{
+			"functionCall": map[string]any{"name": cmpOr(it.Name, "tool"), "args": args},
+		}}}
+		return rec
+	case "result":
+		rec := base("tool_result")
+		rec["message"] = map[string]any{"role": "user", "parts": []any{map[string]any{
+			"functionResponse": map[string]any{"name": cmpOr(it.Name, "tool"), "response": map[string]any{"output": it.Text}},
+		}}}
+		return rec
+	default:
+		return nil
+	}
+}
+
+// writeDroidCarry writes a new Droid session file. Droid resumes
+// sessions/<project>/<id>.jsonl, and the project folder is the same slug
+// Claude Code uses for the working directory. The new file is the only
+// one touched.
+func writeDroidCarry(cwd string, items []carryItem, now time.Time) (CarryResult, error) {
+	abs := geminiAbs(cwd)
+	if abs == "" {
+		return CarryResult{}, errors.New("the conversation has no folder to carry into")
+	}
+	name, err := claudeProjectName(abs)
+	if err != nil {
+		return CarryResult{}, err
+	}
+	id := uuid.NewString()
+	dir := filepath.Join(FactoryDir(), "sessions", name)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return CarryResult{}, err
+	}
+	path := filepath.Join(dir, id+".jsonl")
+	title := "carried conversation"
+	for _, it := range items {
+		if it.Kind == "user" && strings.TrimSpace(it.Text) != "" {
+			title = titleOf(it.Text)
+			break
+		}
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(map[string]any{"type": "session_start", "id": id, "title": title, "version": 2, "cwd": abs}); err != nil {
+		return CarryResult{}, err
+	}
+	if err := encodeAnthropicCarry(&buf, items, now, true); err != nil {
+		return CarryResult{}, err
+	}
+	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+		return CarryResult{}, err
+	}
+	return CarryResult{Agent: "droid", ID: id, Path: path}, nil
+}
+
+// writeClineCarry writes a new Cline session: <id>/<id>.json and
+// <id>/<id>.messages.json, the two files cline --id reads. No other
+// session folder is changed.
+func writeClineCarry(cwd string, items []carryItem, now time.Time) (CarryResult, error) {
+	abs := geminiAbs(cwd)
+	if abs == "" {
+		return CarryResult{}, errors.New("the conversation has no folder to carry into")
+	}
+	id := uuid.NewString()
+	dir := filepath.Join(ClineSessionDir(), id)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return CarryResult{}, err
+	}
+	prompt := ""
+	for _, it := range items {
+		if it.Kind == "user" && strings.TrimSpace(it.Text) != "" {
+			prompt = it.Text
+			break
+		}
+	}
+	manifest := map[string]any{
+		"session_id": id,
+		"started_at": now.UTC().Format(time.RFC3339Nano),
+		"cwd":        abs,
+		"prompt":     prompt,
+		"metadata":   map[string]any{"title": titleOf(prompt)},
+	}
+	b, err := json.MarshalIndent(manifest, "", "  ")
+	if err != nil {
+		return CarryResult{}, err
+	}
+	if err := os.WriteFile(filepath.Join(dir, id+".json"), append(b, '\n'), 0o644); err != nil {
+		return CarryResult{}, err
+	}
+	var msgs []map[string]any
+	for i, it := range items {
+		at := it.Time
+		if at.IsZero() {
+			at = now.Add(time.Duration(i) * time.Second)
+		}
+		if msg := anthropicCarryMessage(it, at); msg != nil {
+			msgs = append(msgs, msg)
+		}
+		if it.Kind == "call" && it.Done {
+			msgs = append(msgs, anthropicCarryMessage(carryItem{Kind: "result", ID: it.ID, Text: it.Result}, at))
+		}
+	}
+	body, err := json.Marshal(map[string]any{"messages": msgs})
+	if err != nil {
+		return CarryResult{}, err
+	}
+	path := filepath.Join(dir, id+".messages.json")
+	if err := os.WriteFile(path, append(body, '\n'), 0o644); err != nil {
+		return CarryResult{}, err
+	}
+	return CarryResult{Agent: "cline", ID: id, Path: path}, nil
+}
+
+func encodeAnthropicCarry(buf *bytes.Buffer, items []carryItem, now time.Time, wrap bool) error {
+	enc := json.NewEncoder(buf)
+	enc.SetEscapeHTML(false)
+	for i, it := range items {
+		at := it.Time
+		if at.IsZero() {
+			at = now.Add(time.Duration(i) * time.Second)
+		}
+		write := func(msg map[string]any) error {
+			if msg == nil {
+				return nil
+			}
+			if !wrap {
+				return enc.Encode(msg)
+			}
+			return enc.Encode(map[string]any{
+				"type": "message", "id": uuid.NewString(),
+				"timestamp": at.UTC().Format(time.RFC3339Nano),
+				"message":   msg,
+			})
+		}
+		if err := write(anthropicCarryMessage(it, at)); err != nil {
+			return err
+		}
+		if it.Kind == "call" && it.Done {
+			if err := write(anthropicCarryMessage(carryItem{Kind: "result", ID: it.ID, Text: it.Result}, at)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func anthropicCarryMessage(it carryItem, at time.Time) map[string]any {
+	switch it.Kind {
+	case "user":
+		return map[string]any{"role": "user", "content": []any{map[string]any{"type": "text", "text": it.Text}}, "ts": at.UnixMilli()}
+	case "assistant":
+		return map[string]any{"role": "assistant", "content": []any{map[string]any{"type": "text", "text": it.Text}}, "ts": at.UnixMilli()}
+	case "call":
+		input := any(map[string]any{})
+		if json.Valid([]byte(it.Input)) && strings.TrimSpace(it.Input) != "" {
+			input = json.RawMessage(it.Input)
+		} else if it.Input != "" {
+			input = map[string]any{"input": it.Input}
+		}
+		return map[string]any{"role": "assistant", "content": []any{map[string]any{
+			"type": "tool_use", "id": cmpOr(it.ID, uuid.NewString()), "name": cmpOr(it.Name, "tool"), "input": input,
+		}}, "ts": at.UnixMilli()}
+	case "result":
+		return map[string]any{"role": "user", "content": []any{map[string]any{
+			"type": "tool_result", "tool_use_id": it.ID, "content": it.Text,
+		}}, "ts": at.UnixMilli()}
+	default:
+		return nil
+	}
+}
+
+func titleOf(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "carried conversation"
+	}
+	if t := title(s); t != "" {
+		return t
+	}
+	return s
 }
 
 // writeClaudeCarry writes items as a new Claude Code session of the folder

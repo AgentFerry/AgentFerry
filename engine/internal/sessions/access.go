@@ -335,6 +335,7 @@ func Found() []string {
 	add("agy", agy...)
 	add("antigravity", antigravityConversations(), filepath.Join(AntigravityInsidersDir(), "conversations"))
 	add("gemini", geminiTmpDir())
+	add("qwen", filepath.Join(qwenHome(), "projects"))
 	var devin []string
 	for _, d := range DevinCLIDirs() {
 		devin = append(devin, filepath.Join(d, "sessions.db"), filepath.Join(d, "sessions"))

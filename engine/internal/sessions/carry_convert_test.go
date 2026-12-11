@@ -90,7 +90,7 @@ func TestCarryClaudeToCodex(t *testing.T) {
 	if !ok {
 		t.Fatal("claude session not found")
 	}
-	if carryNames(s.Carry) != "codex,opencode,grok,pi,omp,claude-desktop,gemini" {
+	if carryNames(s.Carry) != "codex,opencode,grok,pi,omp,claude-desktop,gemini,qwen,droid,cline" {
 		t.Fatalf("carry %+v", s.Carry)
 	}
 	r, err := CarryOver(s, "codex")
@@ -246,7 +246,7 @@ func TestCarryCodexToClaude(t *testing.T) {
 		t.Fatalf("listed %+v (found %v)", c, ok)
 	}
 	// and it is carried back the way it came
-	if carryNames(c.Carry) != "codex,opencode,grok,pi,omp,claude-desktop,gemini" {
+	if carryNames(c.Carry) != "codex,opencode,grok,pi,omp,claude-desktop,gemini,qwen,droid,cline" {
 		t.Fatalf("carry back %+v", c.Carry)
 	}
 }
@@ -256,13 +256,13 @@ func TestCarryCodexToClaude(t *testing.T) {
 func TestCarryConvertOffered(t *testing.T) {
 	carrySetup(t)
 	base := Session{Agent: "claude", ID: "c", Cwd: "/w", Path: "/w/c.jsonl"}
-	if c := carries(base); carryNames(c) != "codex,opencode,grok,pi,omp,claude-desktop,gemini" {
+	if c := carries(base); carryNames(c) != "codex,opencode,grok,pi,omp,claude-desktop,gemini,qwen,droid,cline" {
 		t.Fatalf("carries %+v", c)
 	}
 	old := ompThere
 	ompThere = func() bool { return false }
 	t.Cleanup(func() { ompThere = old })
-	for agent, want := range map[string]string{"codex": "claude,opencode,grok,pi,omp,claude-desktop,gemini", "opencode": "claude,codex,grok,pi,omp,claude-desktop,gemini", "grok": "claude,codex,opencode,pi,omp,claude-desktop,gemini", "pi": "claude,codex,opencode,grok,claude-desktop,gemini", "omp": "claude,codex,opencode,grok,pi,claude-desktop,gemini"} {
+	for agent, want := range map[string]string{"codex": "claude,opencode,grok,pi,omp,claude-desktop,gemini,qwen,droid,cline", "opencode": "claude,codex,grok,pi,omp,claude-desktop,gemini,qwen,droid,cline", "grok": "claude,codex,opencode,pi,omp,claude-desktop,gemini,qwen,droid,cline", "pi": "claude,codex,opencode,grok,claude-desktop,gemini,qwen,droid,cline", "omp": "claude,codex,opencode,grok,pi,claude-desktop,gemini,qwen,droid,cline"} {
 		var got []string
 		for _, c := range carries(Session{Agent: agent, ID: "x", Cwd: "/w", Path: "/w/x"}) {
 			got = append(got, c.Agent)
@@ -280,7 +280,7 @@ func TestCarryConvertOffered(t *testing.T) {
 			t.Fatalf("%+v carried: %+v", s, c)
 		}
 	}
-	if got := carryNames(carries(Session{Agent: "cursor", ID: "o", Cwd: "/w", Path: "/w/o"})); got != "claude,codex,opencode,grok,pi,omp,claude-desktop,gemini" {
+	if got := carryNames(carries(Session{Agent: "cursor", ID: "o", Cwd: "/w", Path: "/w/o"})); got != "claude,codex,opencode,grok,pi,omp,claude-desktop,gemini,qwen,droid,cline" {
 		t.Fatalf("cursor carries %s", got)
 	}
 	agentThere = func(a string) bool { return a == "claude" }
@@ -425,36 +425,157 @@ func TestGeminiCarryReadsBack(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	cwd := filepath.Join(home, "app")
-	r, err := writeGeminiCarry(cwd, []carryItem{
+	reg := filepath.Join(home, ".gemini", "projects.json")
+	if err := os.MkdirAll(filepath.Dir(reg), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const before = "{\n  \"projects\": {\n    \"/Users/me/mac-app\": \"mac-app\",\n    \"/home/me/linux-app\": \"linux-app\",\n    \"C:\\\\work\\\\garden\": \"garden\",\n    \"/other\": \"other\"\n  }\n}\n"
+	if err := os.WriteFile(reg, []byte(before), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+	items := []carryItem{
 		{Kind: "user", Text: "hello gemini"},
 		{Kind: "assistant", Text: "hi there"},
-	}, time.Now().UTC())
+		{Kind: "call", Name: "read_file", ID: "t1", Input: `{"path":"a.txt"}`, Result: "file body", Done: true},
+	}
+	for _, cwd := range []string{"/Users/me/mac-app", "/home/me/linux-app", `C:\work\garden`, `C:/work/garden`} {
+		r, err := writeGeminiCarry(cwd, items, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := os.ReadFile(reg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != before {
+			t.Fatalf("projects.json changed for %s:\n%s", cwd, got)
+		}
+		abs := geminiAbs(cwd)
+		if !strings.Contains(filepath.ToSlash(r.Path), "/.gemini/tmp/") || !strings.HasSuffix(r.Path, ".jsonl") {
+			t.Fatalf("%s path %s", cwd, r.Path)
+		}
+		slug := "linux-app"
+		switch {
+		case strings.Contains(cwd, "mac-app"):
+			slug = "mac-app"
+		case strings.Contains(cwd, "garden"):
+			slug = "garden"
+		}
+		if filepath.Base(filepath.Dir(filepath.Dir(r.Path))) != slug {
+			t.Fatalf("%s landed in %s", cwd, r.Path)
+		}
+		b, err := os.ReadFile(r.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var meta struct {
+			Kind, SessionID, ProjectHash string
+		}
+		if err := json.Unmarshal(bytes.SplitN(b, []byte("\n"), 2)[0], &meta); err != nil {
+			t.Fatal(err)
+		}
+		if meta.Kind != "main" || meta.SessionID != r.ID || meta.ProjectHash != geminiProjectHash(abs) {
+			t.Fatalf("%s meta %+v hash %s", cwd, meta, geminiProjectHash(abs))
+		}
+		marker, err := os.ReadFile(filepath.Join(home, ".gemini", "tmp", slug, ".project_root"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !geminiSamePath(string(marker), abs) {
+			t.Fatalf("marker %q for %s", marker, abs)
+		}
+	}
+	again, err := writeGeminiCarry("/home/me/linux-app", items, now.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(filepath.ToSlash(r.Path), "/.gemini/tmp/") || !strings.HasSuffix(r.Path, ".json") {
-		t.Fatalf("path %s", r.Path)
+	if filepath.Dir(again.Path) != filepath.Join(home, ".gemini", "tmp", "linux-app", "chats") {
+		t.Fatalf("second carry %s", again.Path)
+	}
+	got, _ := os.ReadFile(reg)
+	if string(got) != before {
+		t.Fatalf("second carry rewrote projects.json:\n%s", got)
 	}
 	Reset()
-	s, ok := Find("gemini", r.ID)
+	s, ok := Find("gemini", again.ID)
 	if !ok {
 		t.Fatal("gemini did not list the written session")
-	}
-	if s.Cwd != cwd {
-		t.Fatalf("cwd %q, want %q", s.Cwd, cwd)
 	}
 	tr, err := TranscriptOf(s)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var texts []string
+	var parts []string
 	for _, p := range tr.Parts {
-		if strings.TrimSpace(p.Text) != "" {
-			texts = append(texts, p.Text)
-		}
+		parts = append(parts, p.Role+"/"+p.Kind+"/"+p.Name+": "+p.Text)
 	}
-	if strings.Join(texts, "\n") != "hello gemini\nhi there" {
-		t.Fatalf("transcript %q", texts)
+	want := []string{
+		"user/text/: hello gemini",
+		"assistant/text/: hi there",
+		`assistant/tool_use/read_file: {"path":"a.txt"}`,
+		"tool/tool_result/read_file: file body",
+	}
+	if strings.Join(parts, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("transcript %q", parts)
+	}
+}
+
+func TestQwenDroidClineCarryReadBack(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("QWEN_HOME", filepath.Join(home, ".qwen"))
+	t.Setenv("FACTORY_HOME_OVERRIDE", home)
+	t.Setenv("CLINE_DIR", filepath.Join(home, ".cline"))
+	cwd := filepath.Join(home, "My App")
+	items := []carryItem{
+		{Kind: "user", Text: "hello there"},
+		{Kind: "assistant", Text: "on it"},
+		{Kind: "call", Name: "read_file", ID: "t1", Input: `{"path":"a.txt"}`, Result: "file body", Done: true},
+	}
+	now := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+	q1, err := writeQwenCarry(cwd, items, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q2, err := writeQwenCarry(cwd, items, now.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Dir(q1.Path) != filepath.Dir(q2.Path) {
+		t.Fatalf("qwen dirs %s and %s", q1.Path, q2.Path)
+	}
+	d, err := writeDroidCarry(cwd, items, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := writeClineCarry(cwd, items, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	Reset()
+	for _, want := range []struct{ agent, id, tool string }{
+		{"qwen", q1.ID, "tool/tool_result/read_file: file body"},
+		{"droid", d.ID, "tool/tool_result/: file body"},
+		{"cline", c.ID, "tool/tool_result/: file body"},
+	} {
+		s, ok := Find(want.agent, want.id)
+		if !ok {
+			t.Fatalf("%s did not list %s", want.agent, want.id)
+		}
+		tr, err := TranscriptOf(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var parts []string
+		for _, p := range tr.Parts {
+			parts = append(parts, p.Role+"/"+p.Kind+"/"+p.Name+": "+p.Text)
+		}
+		got := strings.Join(parts, "\n")
+		if !strings.Contains(got, "user/text/: hello there") || !strings.Contains(got, "assistant/text/: on it") || !strings.Contains(got, want.tool) {
+			t.Fatalf("%s transcript %s", want.agent, got)
+		}
 	}
 }
