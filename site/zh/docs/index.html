@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>文档 - AgentFerry</title>
+  <meta name="description" content="AgentFerry 文档：桌面应用、共享服务端、NAS 或 VPS 部署、API、备份与升级。">
+  <link rel="canonical" href="https://useagentferry.com/zh/docs/">
+  <link rel="alternate" hreflang="en" href="https://useagentferry.com/docs/">
+  <link rel="alternate" hreflang="zh-Hans" href="https://useagentferry.com/zh/docs/">
+  <link rel="alternate" hreflang="x-default" href="https://useagentferry.com/docs/">
+  <link rel="icon" type="image/svg+xml" href="../../assets/icon.svg">
+  <link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+  <a class="skip" href="#main">跳到正文</a>
+  <div data-nav-sentinel></div>
+
+  <header class="nav">
+    <div class="wrap nav-in">
+      <a class="brand" href="../" aria-label="AgentFerry 首页">
+        <img src="../../assets/icon.svg" alt="" width="30" height="30">
+        AgentFerry
+      </a>
+      <nav class="nav-links" id="primary-nav" aria-label="主导航">
+        <a href="../#features">功能</a>
+        <a href="../#server">服务端</a>
+        <a href="../#compare">对比</a>
+        <a href="../#downloads">下载</a>
+        <a href="./" aria-current="page">文档</a>
+        <a href="../../docs/">English</a>
+      </nav>
+      <div class="nav-actions">
+        <a class="btn btn-ghost btn-sm" href="https://github.com/AgentFerry/AgentFerry">GitHub</a>
+        <a class="btn btn-primary btn-sm" href="../#downloads">下载</a>
+        <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="primary-nav" aria-label="菜单">
+          <span></span><span></span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="docs-hero">
+      <div class="wrap">
+        <h1>文档</h1>
+        <p>两条线：这台机器上的应用，以及你自己部署的服务端。完整参考在仓库里，随源码一起发布。</p>
+      </div>
+    </section>
+
+    <div class="wrap docs-grid">
+      <section class="docs-col">
+        <h2>桌面应用</h2>
+        <p>安装、扫描、摆渡和配置。</p>
+        <div class="doc-list">
+          <a href="guide.html">客户端指南：窗口、托盘、TUI、Web、CLI <span>本站</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/README.zh-CN.md#下载与运行">下载与运行 <span>README</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/docs/DOCKER.md">在 NAS 上用 Docker 运行应用 <span>指南</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/README.zh-CN.md#能做什么">项目、会话、摆渡与记忆 <span>README</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/engine/docs/subsystems/memory.md">记忆 <span>参考</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/engine/docs/subsystems/gateway-routing.md">网关与路由 <span>参考</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/engine/docs/reference.md">CLI 与设置 <span>参考</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/docs/PRIVACY.md">隐私 <span>说明</span></a>
+        </div>
+      </section>
+
+      <section class="docs-col">
+        <h2>共享服务端</h2>
+        <p>多台电脑共享的服务，部署在你自己的硬件上。</p>
+        <div class="doc-list">
+          <a href="server.html">服务端指南：Docker、NAS、TLS、升级 <span>本站</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/README.zh-CN.md#部署共享服务端nas-或-vps">部署到 NAS 或 VPS <span>分步教程</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/server/README.md">服务端参考 <span>README</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/server/README.md#profiles">Compose profiles <span>参考</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/server/README.md#upgrading">升级 <span>参考</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/server/README.md#backups">备份与恢复 <span>参考</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/server/README.md#api-v2">API，/v2 <span>参考</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/docs/PORTS.md">端口 <span>约定</span></a>
+        </div>
+      </section>
+
+      <section class="docs-col">
+        <h2>关于项目</h2>
+        <p>AgentFerry 怎么构建，从哪里来。</p>
+        <div class="doc-list">
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/README.zh-CN.md">README <span>概览</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/docs/RESEARCH-CLAUDE-MEM.md">调研：claude-mem <span>笔记</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/engine/README.md">引擎与上游 <span>笔记</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/docs/RELEASING.md">发布流程 <span>指南</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/CONTRIBUTING.md">参与贡献 <span>指南</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/LICENSE">许可 <span>MIT</span></a>
+        </div>
+      </section>
+
+      <section class="docs-col">
+        <h2>源码</h2>
+        <p>官网、客户端和服务端在同一个仓库里。</p>
+        <div class="doc-list">
+          <a href="https://github.com/AgentFerry/AgentFerry">AgentFerry 仓库 <span>GitHub</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/tree/main/site">本站源码 <span>site/</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/tree/main/server">共享服务端 <span>server/</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/releases">版本与校验和 <span>GitHub</span></a>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap">
+      <div class="footer-in">
+        <div>
+          <a class="brand" href="../">
+            <img src="../../assets/icon.svg" alt="" width="30" height="30">
+            AgentFerry
+          </a>
+          <p style="margin-top:10px;max-width:34ch">本地优先的书架，和一条懂得取舍的 agent 摆渡线。</p>
+        </div>
+        <nav aria-label="页脚">
+          <a href="../#features">功能</a>
+          <a href="../#server">服务端</a>
+          <a href="../#downloads">下载</a>
+          <a href="./">文档</a>
+          <a href="https://github.com/AgentFerry/AgentFerry">GitHub</a>
+          <a href="https://github.com/AgentFerry/AgentFerry/releases">Releases</a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/docs/PRIVACY.md">隐私</a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/LICENSE">许可</a>
+        </nav>
+      </div>
+      <p class="footer-small">© 2026 AgentFerry。MIT 许可。设计思想参考了 Magpie、claude-mem 等开源项目。</p>
+    </div>
+  </footer>
+
+  <script src="../../assets/site.js" defer></script>
+</body>
+</html>

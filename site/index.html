@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AgentFerry - every agent's conversations, found and ferried</title>
+  <meta name="description" content="AgentFerry reads the session stores Claude Code, Codex, Cursor, Gemini CLI and others keep on disk, then ferries conversations between agents without touching the originals.">
+  <link rel="canonical" href="https://useagentferry.com/">
+  <link rel="alternate" hreflang="en" href="https://useagentferry.com/">
+  <link rel="alternate" hreflang="zh-Hans" href="https://useagentferry.com/zh/">
+  <link rel="alternate" hreflang="x-default" href="https://useagentferry.com/">
+  <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
+  <meta property="og:title" content="AgentFerry - every agent's conversations, found and ferried">
+  <meta property="og:description" content="One local library for every coding agent's conversations. Carry a conversation into another agent, with a report of what changes.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://useagentferry.com/">
+  <meta property="og:image" content="https://useagentferry.com/assets/screenshot-projects.png">
+  <link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <div data-nav-sentinel></div>
+
+  <header class="nav">
+    <div class="wrap nav-in">
+      <a class="brand" href="./" aria-label="AgentFerry home">
+        <img src="assets/icon.svg" alt="" width="30" height="30">
+        AgentFerry
+      </a>
+      <nav class="nav-links" id="primary-nav" aria-label="Primary">
+        <a href="#features">Features</a>
+        <a href="#server">Server</a>
+        <a href="#compare">Compare</a>
+        <a href="#downloads">Downloads</a>
+        <a href="docs/">Docs</a>
+        <a href="zh/">中文</a>
+      </nav>
+      <div class="nav-actions">
+        <a class="btn btn-ghost btn-sm" href="https://github.com/AgentFerry/AgentFerry">GitHub</a>
+        <a class="btn btn-primary btn-sm" href="#downloads">Download</a>
+        <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="primary-nav" aria-label="Menu">
+          <span></span><span></span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="wrap hero-in">
+        <div class="hero-copy">
+          <h1>Every agent's history, found and ferried.</h1>
+          <p>AgentFerry reads the session stores already on your disk, then carries a conversation into another agent without touching the original.</p>
+          <div class="hero-ctas">
+            <a class="btn btn-primary" href="#downloads">Download</a>
+            <a class="btn btn-ghost" href="https://github.com/AgentFerry/AgentFerry">View on GitHub</a>
+          </div>
+        </div>
+        <div class="hero-visual">
+          <div class="hero-shot">
+            <img src="assets/screenshot-projects.png" alt="AgentFerry's Projects page: three projects from Claude Code sessions, each with its agents, session count and a Continue in menu." width="2880" height="2000" fetchpriority="high">
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section reveal" id="found">
+      <div class="wrap">
+        <div class="section-head">
+          <h2>Found, not uploaded.</h2>
+          <p>No import wizard, no export file. AgentFerry opens the stores each agent already writes, read-only, so the first launch shows everything this machine has lived through.</p>
+        </div>
+        <div class="agents">
+          <span class="agents-label">Finds sessions from:</span>
+          <span class="agent"><img src="assets/claudecode-color.svg" alt="" width="20" height="20">Claude Code</span>
+          <span class="agent"><img src="assets/codex-color.svg" alt="" width="20" height="20">Codex</span>
+          <span class="agent"><img src="assets/cursor.svg" alt="" width="20" height="20">Cursor</span>
+          <span class="agent"><img src="assets/geminicli-color.svg" alt="" width="20" height="20">Gemini CLI</span>
+          <span class="agent"><img src="assets/opencode.svg" alt="" width="20" height="20">OpenCode</span>
+          <span class="agent"><img src="assets/kimi.svg" alt="" width="20" height="20">Kimi</span>
+          <span class="agent"><img src="assets/grok.svg" alt="" width="20" height="20">Grok</span>
+          <p class="agents-note"><strong>Ferries into:</strong> Claude Code, Codex, OpenCode, Grok, Pi and oh-my-pi, written in each agent's own session format.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-soft" id="features">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <h2>Keep the thread. Change the agent.</h2>
+          <p>Every project the agents worked in, every conversation they wrote, and one deliberate move when another agent should take over.</p>
+        </div>
+        <div class="bento">
+          <article class="cell cell-wide reveal">
+            <div>
+              <h3>Ferry the thread, keep the original.</h3>
+              <p>Pick a conversation, choose the agent, read the continuity report, then write. A native writer creates a new session with its own ID and a parent link. The source is never edited or deleted.</p>
+              <ul class="cell-list">
+                <li>Native writers for Claude Code, Codex and more</li>
+                <li>An explicit handoff packet when no native writer exists</li>
+                <li>Read the report before anything lands</li>
+              </ul>
+            </div>
+            <div class="cell-visual">
+              <img src="assets/screenshot-ferry.png" alt="The Continue in menu on a project, offering Codex as a target agent." width="2880" height="2000" loading="lazy">
+            </div>
+          </article>
+
+          <article class="cell reveal">
+            <div>
+              <h3>A report before a byte moves.</h3>
+              <p>The continuity report names what survives, what is rewritten, and what the target has no place for. You decide with the whole picture in front of you.</p>
+              <div class="kept">
+                <div><strong>Kept</strong><span>Turns, tools and context that carry over</span></div>
+                <div><strong>Changed</strong><span>IDs, parent links and agent-specific fields</span></div>
+                <div><strong>Left behind</strong><span>What the target has no equivalent for</span></div>
+              </div>
+            </div>
+          </article>
+
+          <article class="cell reveal">
+            <div>
+              <h3>Own the server.</h3>
+              <p>Several computers can share one account through a service you host: devices, an inbox for handed-over projects, and a library of skills, prompts and MCP servers.</p>
+              <ul class="cell-list">
+                <li>Runs on a NAS or a small VPS with Docker</li>
+                <li>PostgreSQL with pgvector, one published port</li>
+                <li>No telemetry and no hosted dependency</li>
+              </ul>
+              <p style="margin-top:auto;padding-top:20px"><a class="chip" href="#server">Deploy the server</a></p>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section reveal" id="engine">
+      <div class="wrap under">
+        <div class="under-copy">
+          <h2>The engine is the app.</h2>
+          <p>One Go program with a Wails window. The same process is the tray, the terminal UI, the web UI and the CLI, over one settings file and one gateway. It also keeps the model layer its engine shares with Magpie.</p>
+        </div>
+        <div class="features">
+          <div class="feature">
+            <h4>Providers</h4>
+            <p>Every plan, key and endpoint in one place, ready for any agent.</p>
+          </div>
+          <div class="feature">
+            <h4>Routing groups</h4>
+            <p>One endpoint and one picker, with per-agent model choices.</p>
+          </div>
+          <div class="feature">
+            <h4>Budgets and usage</h4>
+            <p>Spend and tokens measured per agent, provider and account.</p>
+          </div>
+          <div class="feature">
+            <h4>Secret masking</h4>
+            <p>Values kept from vendors and put back on the way home.</p>
+          </div>
+          <div class="feature">
+            <h4>Library</h4>
+            <p>Instructions, MCP servers and skills written into every agent from one place.</p>
+          </div>
+          <div class="feature">
+            <h4>MCP router</h4>
+            <p>One MCP endpoint in front of every server an agent needs.</p>
+          </div>
+          <div class="feature">
+            <h4>Artifacts</h4>
+            <p>Pages an agent publishes, kept locally and served by AgentFerry.</p>
+          </div>
+          <div class="feature">
+            <h4>Four ways in</h4>
+            <p>Window, tray, TUI and web UI, with every action available as a CLI command.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-soft reveal" id="swallow">
+      <div class="wrap swallow">
+        <div class="swallow-mark">
+          <img src="assets/swallow.svg" alt="The AgentFerry swallow mark." width="108" height="108" loading="lazy">
+        </div>
+        <div class="swallow-copy">
+          <h2>Why a swallow.</h2>
+          <p>A swallow migrates, forks its tail, and returns to the same nest. One bird carries the three ideas without a single extra symbol.</p>
+          <div class="triad">
+            <div><strong>Migration</strong><span>Across agents and machines, like a change of season.</span></div>
+            <div><strong>Fork</strong><span>The tail is already the Y of model routing.</span></div>
+            <div><strong>Home</strong><span>The same local library, every time.</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section reveal" id="compare">
+      <div class="wrap">
+        <div class="section-head">
+          <h2>A different axis from Magpie.</h2>
+          <p>AgentFerry's engine is a vendored fork of Magpie, so the model layer is shared ground. The product is built around what Magpie does not manage: the conversations themselves.</p>
+        </div>
+        <table class="compare">
+          <thead>
+            <tr><th scope="col"></th><th scope="col">Magpie</th><th scope="col">AgentFerry</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Built around</th>
+              <td>Models, providers and the plans you already pay for</td>
+              <td>Conversations, projects and the agents that wrote them</td>
+            </tr>
+            <tr>
+              <th scope="row">Across agents</th>
+              <td>One gateway every agent can point at</td>
+              <td>A ferry between agents, with a continuity report first</td>
+            </tr>
+            <tr>
+              <th scope="row">Across machines</th>
+              <td>A local gateway with plugins and configuration</td>
+              <td>An optional self-hosted server with accounts, devices, an inbox and a library</td>
+            </tr>
+            <tr>
+              <th scope="row">The interface</th>
+              <td>Its own window, menu bar, TUI and web UI</td>
+              <td>Its own window, tray, TUI, web UI and CLI, a different interface on the same engine</td>
+            </tr>
+            <tr>
+              <th scope="row">License</th>
+              <td>MIT</td>
+              <td>MIT</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section section-soft reveal" id="downloads">
+      <div class="wrap">
+        <div class="section-head">
+          <h2>Download AgentFerry.</h2>
+          <p>Unsigned release builds: Windows SmartScreen and macOS Gatekeeper may ask you to confirm. Every release carries SHA256SUMS.txt.</p>
+        </div>
+        <div class="downloads">
+          <div class="dl-row">
+            <div class="dl-os">Windows 10+<small>x64 or ARM64</small></div>
+            <div class="dl-links">
+              <a class="chip" href="https://github.com/AgentFerry/AgentFerry/releases/latest/download/agentferry-windows-amd64.exe">x64 .exe</a>
+              <a class="chip" href="https://github.com/AgentFerry/AgentFerry/releases/latest/download/agentferry-windows-arm64.exe">ARM64 .exe</a>
+            </div>
+            <a class="btn btn-ghost btn-sm" href="https://github.com/AgentFerry/AgentFerry/releases">All releases</a>
+          </div>
+          <div class="dl-row">
+            <div class="dl-os">macOS 12+<small>.app bundle</small></div>
+            <div class="dl-links">
+              <a class="chip" href="https://github.com/AgentFerry/AgentFerry/releases/latest/download/agentferry-macos-arm64.zip">Apple Silicon</a>
+              <a class="chip" href="https://github.com/AgentFerry/AgentFerry/releases/latest/download/agentferry-macos-amd64.zip">Intel</a>
+            </div>
+            <a class="btn btn-ghost btn-sm" href="https://github.com/AgentFerry/AgentFerry/releases">All releases</a>
+          </div>
+          <div class="dl-row">
+            <div class="dl-os">Linux<small>x64, GTK 3 and WebKitGTK 4.1</small></div>
+            <div class="dl-links">
+              <a class="chip" href="https://github.com/AgentFerry/AgentFerry/releases/latest/download/agentferry-linux-amd64.tar.gz">x64 .tar.gz</a>
+              <a class="chip" href="https://github.com/AgentFerry/AgentFerry/releases/latest/download/SHA256SUMS.txt">Checksums</a>
+            </div>
+            <a class="btn btn-ghost btn-sm" href="https://github.com/AgentFerry/AgentFerry/releases">All releases</a>
+          </div>
+        </div>
+        <p class="dl-note">The desktop app is one binary. The shared server is a container image, <code>ghcr.io/agentferry/agentferry-server:latest</code>, for linux/amd64 and linux/arm64.</p>
+        <div class="note">
+          <strong>macOS says “AgentFerry is damaged and can’t be opened.”</strong>
+          <p>The build is not signed with an Apple Developer ID or notarized, so Gatekeeper quarantines the app. The download is intact — macOS is refusing an unsigned app, not reporting a corrupt zip. After moving <strong>AgentFerry.app</strong> to Applications, clear the flag once:</p>
+          <div class="snippet"><pre>xattr -dr com.apple.quarantine /Applications/AgentFerry.app</pre></div>
+          <p>Then open the app normally. Right-click → Open covers an “unidentified developer” prompt, not “damaged”. To rule out a bad download, compare <code>shasum -a 256 agentferry-macos-arm64.zip</code> (or <code>-amd64</code>) with <code>SHA256SUMS.txt</code> from the same release.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section reveal" id="server">
+      <div class="wrap server">
+        <div>
+          <h2>Your server, on your NAS.</h2>
+          <p>For several computers sharing one account. The service keeps PostgreSQL and your files under one folder, publishes one port, and adds accounts, per-device tokens, an inbox and a shared library.</p>
+          <ul class="server-points">
+            <li>Synology, QNAP, Unraid or any Docker host</li>
+            <li>First start creates the schema and the first administrator</li>
+            <li>Optional Caddy profile for a Let's Encrypt certificate</li>
+            <li>Backup and restore documented with the service</li>
+          </ul>
+          <div class="hero-ctas">
+            <a class="btn btn-primary" href="docs/server.html">Deployment guide</a>
+            <a class="btn btn-ghost" href="https://github.com/AgentFerry/AgentFerry/blob/main/server/README.md">Server reference</a>
+          </div>
+        </div>
+        <div class="code">
+          <div class="code-bar">
+            <span>server / docker compose</span>
+            <button class="copy" type="button" data-copy="compose-snippet">Copy</button>
+          </div>
+          <pre id="compose-snippet"><span class="c"># Compose file, .env and Caddyfile live in server/.</span>
+git clone --depth 1 --branch v0.1.0 \
+  https://github.com/AgentFerry/AgentFerry.git
+cd AgentFerry/server
+cp .env.example .env      <span class="c"># password, first admin</span>
+mkdir -p data/postgres data/files
+sudo chown -R 10001:10001 data/files
+docker compose pull
+docker compose up -d</pre>
+        </div>
+      </div>
+    </section>
+
+    <section class="close-band">
+      <div class="wrap">
+        <h2>One library for every agent. A ferry between them.</h2>
+        <p>Free and open source, MIT. No telemetry, and no hosted service between you and your conversations.</p>
+        <div class="hero-ctas">
+          <a class="btn btn-primary" href="#downloads">Download</a>
+          <a class="btn btn-ghost" href="https://github.com/AgentFerry/AgentFerry">View on GitHub</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap">
+      <div class="footer-in">
+        <div>
+          <a class="brand" href="./">
+            <img src="assets/icon.svg" alt="" width="30" height="30">
+            AgentFerry
+          </a>
+          <p style="margin-top:10px;max-width:34ch">A local-first library and a loss-aware ferry between coding agents.</p>
+        </div>
+        <nav aria-label="Footer">
+          <a href="#features">Features</a>
+          <a href="#server">Server</a>
+          <a href="#downloads">Downloads</a>
+          <a href="docs/">Docs</a>
+          <a href="https://github.com/AgentFerry/AgentFerry">GitHub</a>
+          <a href="https://github.com/AgentFerry/AgentFerry/releases">Releases</a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/docs/PRIVACY.md">Privacy</a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/LICENSE">License</a>
+        </nav>
+      </div>
+      <p class="footer-small">© 2026 AgentFerry. MIT licensed. Design ideas from Magpie, claude-mem and other open-source projects.</p>
+    </div>
+  </footer>
+
+  <script src="assets/site.js" defer></script>
+</body>
+</html>

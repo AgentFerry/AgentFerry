@@ -78,3 +78,7 @@ build/engine-*/
 *.AppImage
 *.deb
 *.rpm
+
+# Local deployment: scripts, host addresses and credentials stay out of git
+deploy.local/
+.env.deploy
