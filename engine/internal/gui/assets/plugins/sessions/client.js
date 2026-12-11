@@ -262,6 +262,21 @@ agentferry.plugin("sessions", (ctx) => {
     show("sessions");
   }
 
+  // view opens the conversation itself, after the Sessions page has the
+  // session. Projects asks for this; the row's own button calls talkSheet.
+  let pendingView = null;
+  function view(s, e) {
+    pendingView = s && s.id ? { agent: s.agent, id: s.id } : null;
+    reveal(s, e);
+  }
+  function openPending() {
+    if (!pendingView || pendingView.agent !== data?.agent || !data.sessions) return;
+    const want = pendingView;
+    pendingView = null;
+    const s = data.sessions.find((x) => x.id === want.id);
+    if (s?.transcript) talkSheet(s);
+  }
+
   // bring the session asked for into sight, once its row is drawn
   function toFocus() {
     if (!focus || focus.agent !== data?.agent || !data.sessions) return;
@@ -386,7 +401,7 @@ agentferry.plugin("sessions", (ctx) => {
       const who = el("span", "who");
       const s = { agent: x.agent, id: x.id, title: x.title || x.id };
       who.append(el("span", "name", x.title || t("(no prompt)")),
-        el("span", "sub", [a.name, x.last ? ago(x.last) : "", x.wsl ? "WSL " + x.wsl : "", x.cwd || ""].filter(Boolean).join(" · ")),
+        el("span", "sub", [a.name, shownWhen(x), x.wsl ? "WSL " + x.wsl : "", x.cwd || ""].filter(Boolean).join(" · ")),
         hitLine(x.hit));
       r.append(icon(a.icon), who);
       r.onclick = (e) => {
@@ -961,7 +976,7 @@ agentferry.plugin("sessions", (ctx) => {
       c.type = "checkbox";
       c.onchange = () => { c.checked ? chosen.add(s.id) : chosen.delete(s.id); sync(); };
       boxes.push([c, s.id]);
-      lab.append(c, el("span", "name", s.title || s.id), el("span", "sm-prov", s.provider), el("span", "note", ago(s.last)));
+      lab.append(c, el("span", "name", s.title || s.id), el("span", "sm-prov", s.provider), el("span", "note", shownWhen(s)));
       li.append(lab);
       names.append(li);
     }
@@ -1121,6 +1136,7 @@ agentferry.plugin("sessions", (ctx) => {
     if (!list.length) {
       if (!search()?.busy) tree.append(el("div", "empty-state", query ? t("No session matches.") : t("No sessions yet")));
       if (others) tree.append(others);
+      openPending();
       return;
     }
     const q = query.trim();
@@ -1140,6 +1156,7 @@ agentferry.plugin("sessions", (ctx) => {
     if (rest.length) tree.append(othersBox(rest, q));
     if (others) tree.append(others);
     toFocus();
+    openPending();
   }
 
   // folderList draws into box a page of folders, or as many as were drawn
@@ -1262,7 +1279,7 @@ agentferry.plugin("sessions", (ctx) => {
     if (where) line.append(el("span", "sub sm-path", where));
     const words = el("span", "sm-fwords");
     words.append(line);
-    const latest = members.reduce((x, s) => (s.last || "") > (x.last || "") ? s : x, members[0]);
+    const latest = members.reduce((x, s) => sessionWhen(s) > sessionWhen(x) ? s : x, members[0]);
     if (latest) words.append(el("span", "sm-latest", latest.title || t("(no prompt)")));
     fold.append(svg(CHEV_R, 10, 1.6), words);
     fold.onclick = () => {
@@ -1270,7 +1287,7 @@ agentferry.plugin("sessions", (ctx) => {
       redrawList();
     };
     const when = el("span", "sm-when");
-    if (latest?.last) when.append(el("span", "sm-ago", ago(latest.last)));
+    if (latest) when.append(el("span", "sm-ago", shownWhen(latest)));
     // conversations: a subagent's thread is part of the one it is under
     const ones = convs(members).length;
     when.append(el("span", "note", t(ones === 1 ? "{n} session" : "{n} sessions", { n: ones })));
@@ -1380,7 +1397,7 @@ agentferry.plugin("sessions", (ctx) => {
     }
     const who = el("div", "who");
     who.append(el("div", "name", s.title || t("(no prompt)")));
-    const sub = el("div", "sub", [ago(s.last), sessModelsText(s), s.messages ? t(s.messages === 1 ? "{n} message" : "{n} messages", { n: s.messages }) : "",
+    const sub = el("div", "sub", [shownWhen(s), sessModelsText(s), s.messages ? t(s.messages === 1 ? "{n} message" : "{n} messages", { n: s.messages }) : "",
       // a gateway session's size is the conversation agentferry recorded of it,
       // and none is said when it recorded none; its title is its id already
       s.gateway ? (s.size ? t("{size} recorded", { size: fmtBytes(s.size) }) : "") : fmtBytes(s.size),
@@ -1401,6 +1418,7 @@ agentferry.plugin("sessions", (ctx) => {
     // what it spent, as the Usage page's list shows it
     r.append(who, ...sessSpent(s));
     r.append(speedCell(s));
+    r.append(viewButton(s));
     const lane = lanes();
     if (s.resume) {
       const res = el("button", "sess-resume", t("Resume"));
@@ -1440,7 +1458,7 @@ agentferry.plugin("sessions", (ctx) => {
     if (s.carry?.length) r.append(carryPick(s));
     else if (lane.carry) {
       const b = slot("button", "sess-pick sm-slot-carry");
-      b.append(el("span", "", t("Continue in")), svg(CHEV, 11, 1.6));
+      b.append(el("span", "", t("Continue this conversation")), svg(CHEV, 11, 1.6));
       r.append(b);
     }
     // every session of an agent agentferry deletes from has a delete; one it
@@ -1553,7 +1571,7 @@ agentferry.plugin("sessions", (ctx) => {
     r.dataset.sub = sa.id;
     const who = el("span", "who");
     who.append(el("span", "name", sa.title || sa.kind || sa.id),
-      el("span", "sub", [sa.title ? sa.kind : "", sa.last || sa.start ? ago(sa.last || sa.start) : "", sa.id.slice(0, 8)].filter(Boolean).join(" · ")));
+      el("span", "sub", [sa.title ? sa.kind : "", shownWhen(sa), sa.id.slice(0, 8)].filter(Boolean).join(" · ")));
     r.append(who);
     r.setAttribute("aria-haspopup", "dialog");
     r.onclick = (e) => {
@@ -1573,7 +1591,7 @@ agentferry.plugin("sessions", (ctx) => {
       if (extra) l.append(extra);
       d.append(l);
     };
-    line(t("Time"), stamp(s.start || s.last) + " – " + stamp(s.last));
+    line(t("Time"), sessionWhen(s) ? [stamp(s.start), stamp(s.last)].filter(Boolean).join(" – ") : t("Time not recorded"));
     if (s.wsl) line("WSL", s.wsl);
     if (s.cwd) line(t("Folder"), s.cwd);
     else if (s.cwd_from === "hashed-dir") line(t("Folder"), t("Not recorded: the agent keeps only a hash of it"));
@@ -1592,13 +1610,8 @@ agentferry.plugin("sessions", (ctx) => {
     }
     sessUsageDetail(d, s, line);
     if (s.path) line(t("File"), s.path + (s.files > 1 ? " " + t("+{n} more", { n: s.files - 1 }) : ""));
-    if (s.transcript) {
-      const b = el("button", "text sess-talk-btn", t("Show conversation"));
-      b.type = "button";
-      b.setAttribute("aria-haspopup", "dialog");
-      b.onclick = (e) => { e.stopPropagation(); talkSheet(s); };
-      line(t("Conversation"), b, exportBtn(s));
-    }
+    const talk = viewButton(s);
+    line(t("Conversation"), talk, s.transcript ? exportBtn(s) : el("span", "note", t("This agent's conversation cannot be read yet")));
     return d;
   }
 
@@ -1653,6 +1666,30 @@ agentferry.plugin("sessions", (ctx) => {
   const iconItems = (opts) => document.querySelectorAll(".proto-menu .pm-item").forEach((b, i) => opts[i]?.icon && b.firstChild.after(icon(opts[i].icon)));
   const agentOf = (id) => data?.agents.find((x) => x.agent === id) || { agent: id, name: id, icon: id };
 
+  // viewButton opens the conversation. One that cannot be read is still
+  // there, disabled, and says why.
+  function viewButton(s) {
+    const b = el("button", "text sess-view");
+    b.type = "button";
+    b.textContent = t("Show conversation");
+    if (!s.transcript) {
+      const why = t("This agent's conversation cannot be read yet");
+      b.disabled = true;
+      b.title = why;
+      b.setAttribute("aria-label", t("Show conversation") + ": " + why);
+      b.onclick = (e) => e.stopPropagation();
+      return b;
+    }
+    b.title = t("Show this conversation");
+    b.setAttribute("aria-haspopup", "dialog");
+    b.onclick = (e) => {
+      e.stopPropagation();
+      if (window.getSelection()?.toString()) return;
+      talkSheet(s);
+    };
+    return b;
+  }
+
   // carryPick is the other agents that can carry a session on (#845):
   // from its file as it is (oh-my-pi forks a Pi session), or from a new
   // session of theirs converted from it (Claude Code, Codex, OpenCode, Grok
@@ -1662,8 +1699,8 @@ agentferry.plugin("sessions", (ctx) => {
     b.type = "button";
     b.setAttribute("aria-haspopup", "menu");
     b.setAttribute("aria-expanded", "false");
-    b.title = t("Continue this session in another agent");
-    b.append(el("span", "", t("Continue in")), svg(CHEV, 11, 1.6));
+    b.title = t("Continues this conversation in another agent");
+    b.append(el("span", "", t("Continue this conversation")), svg(CHEV, 11, 1.6));
     b.onclick = (e) => {
       e.stopPropagation();
       if (b.classList.contains("open")) return closeProtoMenu();
@@ -1682,7 +1719,7 @@ agentferry.plugin("sessions", (ctx) => {
         if (c.convert) carryOver(s, to, how === "term");
         else if (how === "copy") copy(c.command, t("Command"));
         else api("sessions/terminal", { agent: s.agent, id: s.id, in: to }).then(() => status(t("Opening in session terminal"), "ok"), (err) => status(err.message, "err"));
-      }, "Continue in another agent", "sess-carry-menu", "right");
+      }, "Continue this conversation in another agent", "sess-carry-menu", "right");
       iconItems(opts);
     };
     return b;
@@ -1777,7 +1814,7 @@ agentferry.plugin("sessions", (ctx) => {
       return;
     }
     if (got.busy) { box.replaceChildren(el("p", "cx-none", t("Reading…"))); return; }
-    if (got.err) { box.replaceChildren(el("p", "cx-none", got.err)); talks.delete(k); return; }
+    if (got.err) { box.replaceChildren(el("p", "cx-none", got.err || t("This agent's conversation cannot be read yet"))); talks.delete(k); return; }
     const parts = got.tr?.parts || [];
     const out = [];
     // read from where the words were said, the start left out
@@ -2384,7 +2421,7 @@ agentferry.plugin("sessions", (ctx) => {
         r.append(icon(x.icon));
         const who = el("div", "who");
         who.append(el("div", "name", x.title || x.id));
-        who.append(el("div", "sub", [x.name, x.forgot ? t("Taken off the list") : x.gateway ? t("Seen through the gateway") : x.cwd ? baseName(x.cwd) : "", t("deleted {when}", { when: ago(x.deleted) }),
+        who.append(el("div", "sub", [x.name, x.forgot ? t("Taken off the list") : x.gateway ? t("Seen through the gateway") : x.cwd ? baseName(x.cwd) : "", t("deleted {when}", { when: knownTime(x.deleted) ? ago(x.deleted) : t("Time not recorded") }),
           x.forgot ? "" : x.gateway ? (x.size ? t("{size} recorded", { size: fmtBytes(x.size) }) : "") : fmtBytes(x.size)].filter(Boolean).join(" · ")));
         who.title = (x.items || []).map((i) => i.from).join("\n");
         r.append(who);
@@ -2583,5 +2620,6 @@ agentferry.plugin("sessions", (ctx) => {
     open: () => load(),
     relang: () => load(),
     reveal,
+    view,
   });
 });

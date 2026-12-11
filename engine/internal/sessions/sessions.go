@@ -581,6 +581,28 @@ func (s *state) unuse(date, model string, t Tokens) {
 	}
 }
 
+// RecordedAt is when a session last changed, or when it started if nothing
+// recorded a later time. The zero time means neither was recorded.
+func RecordedAt(s Session) time.Time {
+	if y := s.Last.Year(); y > 1 {
+		return s.Last
+	}
+	if y := s.Start.Year(); y > 1 {
+		return s.Start
+	}
+	return time.Time{}
+}
+
+// Newer reports whether a should be listed before b. A session with a
+// recorded time comes before one without. Two with none keep their order.
+func Newer(a, b Session) bool {
+	ta, tb := RecordedAt(a), RecordedAt(b)
+	if ta.IsZero() != tb.IsZero() {
+		return !ta.IsZero()
+	}
+	return ta.After(tb)
+}
+
 // saw notes the time of a line and, in a session's own file, the work
 // since the line before.
 func (s *state) saw(t time.Time, main bool) {
@@ -2345,7 +2367,7 @@ func listing(limit, made int) ([]Session, int, bool) {
 			}
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Last.After(out[j].Last) })
+	sort.SliceStable(out, func(i, j int) bool { return Newer(out[i], out[j]) })
 	keepList(out)
 	return out, keptList.made, false
 }
@@ -2538,7 +2560,17 @@ func assembleListed(fs []file, price func(string) *catalog.Price, codexTitle fun
 		return a.Model < b.Model
 	})
 	if s.Last.IsZero() {
-		s.Last = fs[0].mod.Time()
+		// Only the session's own file. A side file's modification time is
+		// not this session's.
+		for _, f := range fs {
+			if !f.main {
+				continue
+			}
+			if t := f.mod.Time(); !t.IsZero() && t.Year() > 1 {
+				s.Last = t
+				break
+			}
+		}
 	}
 	if s.Title == "" && s.Tokens.zero() && !sharedUsage {
 		return s, false // nothing was said in it

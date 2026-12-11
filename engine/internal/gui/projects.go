@@ -34,7 +34,7 @@ type projectAgentJSON struct {
 	Name  string    `json:"name"`
 	Icon  string    `json:"icon"`
 	Count int       `json:"count"`
-	Last  time.Time `json:"last"`
+	Last  time.Time `json:"last,omitzero"`
 	// Latest and Recent: this agent's own newest sessions here, so the page
 	// lists one agent's projects and their sessions without the others'
 	Latest projectSessionJSON   `json:"latest"`
@@ -44,11 +44,16 @@ type projectAgentJSON struct {
 // projectSessionJSON is a session as a project's row lists it: enough to
 // open it in Sessions, and, for the newest, the agents it can go on in.
 type projectSessionJSON struct {
-	Agent string           `json:"agent"`
-	ID    string           `json:"id"`
-	Title string           `json:"title"`
-	Last  time.Time        `json:"last"`
-	Carry []sessions.Carry `json:"carry,omitempty"`
+	Agent      string           `json:"agent"`
+	ID         string           `json:"id"`
+	Title      string           `json:"title"`
+	Last       time.Time        `json:"last,omitzero"`
+	Carry      []sessions.Carry `json:"carry,omitempty"`
+	Transcript bool             `json:"transcript,omitempty"`
+}
+
+func projectSession(s sessions.Session) projectSessionJSON {
+	return projectSessionJSON{Agent: s.Agent, ID: s.ID, Title: s.Title, Last: sessions.RecordedAt(s), Carry: s.Carry, Transcript: s.Transcript}
 }
 
 type projectJSON struct {
@@ -92,7 +97,7 @@ func projectFromSessions(ss []sessions.Session, looks map[string]agent.Look) (pr
 	p := projectJSON{Sessions: len(convs), Agents: []projectAgentJSON{}, Recent: []projectSessionJSON{}}
 	at := map[string]int{}
 	for i, s := range convs {
-		j := projectSessionJSON{Agent: s.Agent, ID: s.ID, Title: s.Title, Last: s.Last, Carry: s.Carry}
+		j := projectSession(s)
 		k, ok := at[s.Agent]
 		if !ok {
 			k = len(p.Agents)
@@ -104,20 +109,20 @@ func projectFromSessions(ss []sessions.Session, looks map[string]agent.Look) (pr
 			p.Agents = append(p.Agents, a)
 		}
 		p.Agents[k].Count++
-		if s.Last.After(p.Agents[k].Last) {
-			p.Agents[k].Last = s.Last
+		if when := sessions.RecordedAt(s); when.After(p.Agents[k].Last) {
+			p.Agents[k].Last = when
 		}
-		if i == 0 || s.Last.After(p.Latest.Last) {
+		if i == 0 || sessions.Newer(s, sessions.Session{Last: p.Latest.Last}) {
 			p.Latest = j
 		}
 	}
 	recent := slices.Clone(convs)
-	sort.SliceStable(recent, func(i, j int) bool { return recent[i].Last.After(recent[j].Last) })
+	sort.SliceStable(recent, func(i, j int) bool { return sessions.Newer(recent[i], recent[j]) })
 	for i, s := range recent {
 		if i == projectRecent {
 			break
 		}
-		p.Recent = append(p.Recent, projectSessionJSON{Agent: s.Agent, ID: s.ID, Title: s.Title, Last: s.Last, Carry: s.Carry})
+		p.Recent = append(p.Recent, projectSession(s))
 	}
 	return p, true
 }
@@ -203,7 +208,7 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 			}
 			at := map[string]int{}
 			for i, s := range convs {
-				j := projectSessionJSON{Agent: s.Agent, ID: s.ID, Title: s.Title, Last: s.Last, Carry: s.Carry}
+				j := projectSession(s)
 				k, ok := at[s.Agent]
 				if !ok {
 					k = len(p.Agents)
@@ -215,10 +220,10 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 					p.Agents = append(p.Agents, a)
 				}
 				p.Agents[k].Count++
-				if s.Last.After(p.Agents[k].Last) {
-					p.Agents[k].Last = s.Last
+				if when := sessions.RecordedAt(s); when.After(p.Agents[k].Last) {
+					p.Agents[k].Last = when
 				}
-				if i == 0 || s.Last.After(p.Latest.Last) {
+				if i == 0 || sessions.Newer(s, sessions.Session{Last: p.Latest.Last}) {
 					p.Latest = j
 				}
 			}
@@ -235,10 +240,10 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 			}
 			for k := range p.Agents {
 				mine := slices.Clone(byAgent[p.Agents[k].Agent])
-				sort.SliceStable(mine, func(i, j int) bool { return mine[i].Last.After(mine[j].Last) })
+				sort.SliceStable(mine, func(i, j int) bool { return sessions.Newer(mine[i], mine[j]) })
 				p.Agents[k].Recent = []projectSessionJSON{}
 				for i, s := range mine {
-					j := projectSessionJSON{Agent: s.Agent, ID: s.ID, Title: s.Title, Last: s.Last, Carry: s.Carry}
+					j := projectSession(s)
 					if i == 0 {
 						p.Agents[k].Latest = j
 					}
@@ -249,12 +254,12 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 			}
 			// the newest few, for the project's fold
 			recent := slices.Clone(convs)
-			sort.SliceStable(recent, func(i, j int) bool { return recent[i].Last.After(recent[j].Last) })
+			sort.SliceStable(recent, func(i, j int) bool { return sessions.Newer(recent[i], recent[j]) })
 			for i, s := range recent {
 				if i == projectRecent {
 					break
 				}
-				p.Recent = append(p.Recent, projectSessionJSON{Agent: s.Agent, ID: s.ID, Title: s.Title, Last: s.Last, Carry: s.Carry})
+				p.Recent = append(p.Recent, projectSession(s))
 			}
 			out.Projects = append(out.Projects, p)
 		}
@@ -266,7 +271,7 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 		sort.SliceStable(out.Projects, func(i, j int) bool {
 			a, b := out.Projects[i], out.Projects[j]
 			if !a.Latest.Last.Equal(b.Latest.Last) {
-				return a.Latest.Last.After(b.Latest.Last)
+				return sessions.Newer(sessions.Session{Last: a.Latest.Last}, sessions.Session{Last: b.Latest.Last})
 			}
 			return a.Cwd < b.Cwd
 		})
@@ -481,7 +486,7 @@ func projectSeed(cwd string, list []sessions.Session) string {
 		}
 	}
 	mine = sessions.Conversations(mine)
-	sort.SliceStable(mine, func(i, j int) bool { return mine[i].Last.After(mine[j].Last) })
+	sort.SliceStable(mine, func(i, j int) bool { return sessions.Newer(mine[i], mine[j]) })
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s\n\n", name)
@@ -502,8 +507,8 @@ func projectSeed(cwd string, list []sessions.Session) string {
 			break
 		}
 		when := ""
-		if !s.Last.IsZero() {
-			when = " (" + s.Last.Format("2006-01-02") + ")"
+		if t := sessions.RecordedAt(s); !t.IsZero() {
+			when = " (" + t.Format("2006-01-02") + ")"
 		}
 		lines = append(lines, "- "+title+when)
 	}
@@ -557,11 +562,11 @@ func newestRelay(list []sessions.Session, cwd, from, to string) *projectfork.Rel
 		}
 	}
 	mine = sessions.Conversations(mine)
-	sort.SliceStable(mine, func(i, j int) bool { return mine[i].Last.After(mine[j].Last) })
+	sort.SliceStable(mine, func(i, j int) bool { return sessions.Newer(mine[i], mine[j]) })
 	for _, s := range mine {
 		for _, c := range s.Carry {
 			if c.Agent == to && c.Convert {
-				return &projectfork.Relay{Agent: s.Agent, ID: s.ID, Title: s.Title, Last: s.Last}
+				return &projectfork.Relay{Agent: s.Agent, ID: s.ID, Title: s.Title, Last: sessions.RecordedAt(s)}
 			}
 		}
 	}

@@ -5006,6 +5006,7 @@ function ledSaid(p, model) {
   const head = el("div", "cx-h");
   head.append(el("span", "cx-role " + p.role, t(LED_KINDS[p.kind] || LED_ROLES[p.role] || p.role)));
   if (p.name) head.append(el("code", "cx-name", p.name));
+  if (knownTime(p.at)) head.append(el("span", "cx-when", stamp(p.at)));
   if (model) {
     const m = el("span", "cx-model", model);
     m.title = t("Model") + ": " + model;
@@ -6086,7 +6087,7 @@ function renderSessTop() {
     // subagent's, its file in a temp folder) has no folder and no prompt
     // unless gateway conversations are recorded: say so, not "(no prompt)"
     who.append(el("div", "name", s.title || t(s.gateway ? "(prompt not recorded)" : "(no prompt)")));
-    const sub = el("div", "sub", [s.cwd ? baseName(s.cwd) : s.gateway ? t("Gateway session") : "", names[s.agent] || s.agent, s.models?.[0], ago(s.last)].filter(Boolean).join(" · "));
+    const sub = el("div", "sub", [s.cwd ? baseName(s.cwd) : s.gateway ? t("Gateway session") : "", names[s.agent] || s.agent, s.models?.[0], shownWhen(s)].filter(Boolean).join(" · "));
     sub.title = s.cwd || (s.gateway ? t("Seen only through the gateway: the agent kept no session file agentferry can read. Turn on Record gateway conversations in Sessions to keep its prompts.") : "");
     who.append(sub);
     r.append(who);
@@ -6389,7 +6390,7 @@ function sessionItem(s) {
   r.append(icon(s.icon || "generic"));
   const who = el("div", "who");
   who.append(el("div", "name", s.title || t("(no prompt)")));
-  const sub = el("div", "sub", [s.cwd ? baseName(s.cwd) : "", sessModelsText(s), ago(s.last)].filter(Boolean).join(" · "));
+  const sub = el("div", "sub", [s.cwd ? baseName(s.cwd) : "", sessModelsText(s), shownWhen(s)].filter(Boolean).join(" · "));
   sub.title = [s.cwd, ...(s.via || []).map(viaText)].filter(Boolean).join("\n");
   if (s.wsl) sub.prepend(wslBadge(s), " ");
   who.append(sub);

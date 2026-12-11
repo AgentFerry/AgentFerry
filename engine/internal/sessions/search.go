@@ -432,7 +432,7 @@ func SearchSession(ctx context.Context, s Session, needle string) (Hit, bool, er
 // it, and a Devin session's may be its database's rows (db#id).
 func linesFile(s Session) bool {
 	switch s.Agent {
-	case "opencode", "zcode", "antigravity", "devin":
+	case "opencode", "zcode", "antigravity", "devin", "alma", "dsh":
 		return false
 	case "cursor":
 		return strings.HasSuffix(s.Path, ".jsonl")

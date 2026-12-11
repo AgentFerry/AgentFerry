@@ -56,7 +56,7 @@ var ErrNoTranscript = errors.New("this agent's conversations can't be shown")
 // transcript.
 func HasTranscript(agent string) bool {
 	switch agent {
-	case "claude", "qoder", "qoder-cn", "codex", "pi", "raft", "cindy", "stepcode", "omp", "cursor", "opencode", "zcode", "kimi", "agy", "antigravity", "openmausbot", "catpaw", "dim", "liveagent", "workbuddy", "workbuddy-ai", "codebuddy", "hermes", "devin", "grok", "gemini", "minimax-code":
+	case "claude", "qoder", "qoder-cn", "codex", "pi", "raft", "cindy", "stepcode", "omp", "cursor", "opencode", "zcode", "kimi", "agy", "antigravity", "openmausbot", "catpaw", "dim", "liveagent", "workbuddy", "workbuddy-ai", "codebuddy", "hermes", "devin", "grok", "gemini", "minimax-code", "dsh", "cline", "droid", "alma":
 		return true
 	}
 	return false
@@ -294,6 +294,14 @@ func readTranscriptOf(s Session, keep func([]byte) bool, add func(bool, Part) bo
 		return geminiTranscript(s.Path, add)
 	case "minimax-code":
 		return minimaxTranscript(s.Path, add)
+	case "droid":
+		return droidTranscript(s.Path, add)
+	case "cline":
+		return clineTranscript(s.Path, add)
+	case "dsh":
+		return dshTranscript(s.Path, add)
+	case "alma":
+		return almaTranscript(s, add)
 	default:
 		if s.BranchOf != "" && keep == nil {
 			return branchTranscript(s, add)

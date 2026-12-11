@@ -249,8 +249,8 @@ agentferry.plugin("projects", (ctx) => {
     b.type = "button";
     b.setAttribute("aria-haspopup", "menu");
     b.setAttribute("aria-expanded", "false");
-    b.title = t("Continue this session in another agent");
-    b.append(el("span", "", t("Continue in")), svg(CHEV, 11, 1.6));
+    b.title = t("Continues the newest conversation in another agent");
+    b.append(el("span", "", t("Continue newest conversation")), svg(CHEV, 11, 1.6));
     b.onclick = (e) => {
       e.stopPropagation();
       const opts = s.carry.map((c) => ({
@@ -267,7 +267,7 @@ agentferry.plugin("projects", (ctx) => {
             reveal({ agent: r.agent, id: r.id }, p.cwd);
           }, (err) => status(err.message, "err"));
         } else copy(c.command, t("Command"));
-      }, "Continue in another agent", "sess-carry-menu", "right");
+      }, "Continue the newest conversation in another agent", "sess-carry-menu", "right");
       document.querySelectorAll(".proto-menu .pm-item").forEach((b2, i) => b2.firstChild.after(icon(lookOf(opts[i]?.v).icon)));
     };
     return b;
@@ -293,8 +293,8 @@ agentferry.plugin("projects", (ctx) => {
     b.type = "button";
     b.setAttribute("aria-haspopup", "menu");
     b.setAttribute("aria-expanded", "false");
-    b.title = t("Copy this project's instructions, skills and servers to another agent");
-    b.append(el("span", "", t("Switch agent")), svg(CHEV, 11, 1.6));
+    b.title = t("Gives the project setup to another agent");
+    b.append(el("span", "", t("Fork project setup")), svg(CHEV, 11, 1.6));
     b.onclick = (e) => {
       e.stopPropagation();
       const opts = targets.map((a) => ({
@@ -305,7 +305,7 @@ agentferry.plugin("projects", (ctx) => {
       openProtoMenu(b, opts, "", (to) => {
         b.focus({ preventScroll: true });
         previewSwitch(p, to);
-      }, t("Give this project to another agent"), "pj-switch-menu", "right");
+      }, "Gives the project setup to another agent", "pj-switch-menu", "right");
       document.querySelectorAll(".proto-menu .pm-item").forEach((b2, i) => b2.firstChild.after(icon(targets[i]?.icon)));
     };
     return b;
@@ -475,7 +475,7 @@ agentferry.plugin("projects", (ctx) => {
       redraw();
     };
     const when = el("span", "sm-when");
-    if (latest.last) when.append(el("span", "sm-ago", ago(latest.last)));
+    when.append(el("span", "sm-ago", shownWhen(latest)));
     when.append(el("span", "note", t(count === 1 ? "{n} session" : "{n} sessions", { n: count })));
     r.append(fold, when);
     if (latest.carry?.length && !p.unattributed) r.append(carryPick(p, latest));
@@ -499,14 +499,38 @@ agentferry.plugin("projects", (ctx) => {
 
   // sessionRow opens the Sessions page on a session of the project.
   function sessionRow(p, s) {
-    const b = el("button", "row pj-sess");
+    const row = el("div", "row pj-sess");
+    const b = el("button", "pj-sess-open");
     b.type = "button";
     b.append(icon(p.agents.find((a) => a.agent === s.agent)?.icon || "generic"));
     const who = el("div", "who");
     who.append(el("div", "name", s.title || t("(no prompt)")));
-    who.append(el("div", "sub", [agentName(p, s.agent), s.last ? ago(s.last) : ""].filter(Boolean).join(" · ")));
+    who.append(el("div", "sub", [agentName(p, s.agent), shownWhen(s)].filter(Boolean).join(" · ")));
     b.append(who);
     b.onclick = (e) => reveal(s, p.cwd, e);
+    row.append(b, projectView(p, s));
+    return row;
+  }
+
+  // projectView opens the conversation. A session that cannot be read
+  // still has the button, disabled, and says why.
+  function projectView(p, s) {
+    const b = el("button", "text sess-view");
+    b.type = "button";
+    b.textContent = t("Show conversation");
+    if (!s.transcript) {
+      const why = t("This agent's conversation cannot be read yet");
+      b.disabled = true;
+      b.title = why;
+      b.setAttribute("aria-label", t("Show conversation") + ": " + why);
+      b.onclick = (e) => e.stopPropagation();
+      return b;
+    }
+    b.title = t("Show this conversation");
+    b.onclick = (e) => {
+      e.stopPropagation();
+      agentferry.call("sessions", "view", { agent: s.agent, id: s.id, cwd: p.cwd }, e);
+    };
     return b;
   }
 

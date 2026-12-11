@@ -965,7 +965,7 @@ agentferry.plugin("server", (ctx) => {
     const who = el("div", "who");
     who.append(
       el("div", "name", s.title || s.key),
-      el("div", "sub", [t(s.turns === 1 ? "{n} turn" : "{n} turns", { n: s.turns || 0 }), s.last ? ago(s.last) : ""].filter(Boolean).join(" · ")),
+      el("div", "sub", [t(s.turns === 1 ? "{n} turn" : "{n} turns", { n: s.turns || 0 }), shownWhen(s)].filter(Boolean).join(" · ")),
     );
     go.append(icon(s.agent), who);
     go.onclick = () => showSession(s, deviceID);

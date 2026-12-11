@@ -20,7 +20,8 @@
 .pj-agent em::before { content: "·"; margin-right: 3px; }
 .pj-carry { flex: none; }
 /* a session of an open project is a row of its own, set in under it */
-.row.pj-sess { width: 100%; min-height: 40px; gap: 8px; padding-left: 29px; border-top: 1px solid var(--line-2); text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.row.pj-sess { width: 100%; min-height: 40px; gap: 8px; padding-left: 29px; border-top: 1px solid var(--line-2); text-align: left; font: inherit; color: inherit; }
+.pj-sess-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 body.window .sm-group .row.pj-sess { padding-left: 32px; }
 .row.pj-sess .who { display: flex; flex-direction: column; min-width: 0; }
 .row.pj-sess .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

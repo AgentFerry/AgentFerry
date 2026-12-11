@@ -59,6 +59,22 @@ type Part struct {
 	// that path inside the session's project, when it is inside it.
 	FileRaw string `json:"file_raw,omitempty"`
 	FileRel string `json:"file_rel,omitempty"`
+	// At is when this part was written, as the file recorded it (RFC3339).
+	// Empty when the file has no time for it.
+	At string `json:"at,omitempty"`
+}
+
+// withAt sets At on parts that have none.
+func withAt(parts []Part, at string) []Part {
+	if at == "" {
+		return parts
+	}
+	for i := range parts {
+		if parts[i].At == "" {
+			parts[i].At = at
+		}
+	}
+	return parts
 }
 
 // Content is what a call was given and what it said, in the order of the file.
@@ -212,6 +228,7 @@ func claudeContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part
 		}
 		var l struct {
 			Type         string          `json:"type"`
+			Timestamp    string          `json:"timestamp"`
 			IsMeta       bool            `json:"isMeta"`
 			Entrypoint   string          `json:"entrypoint"`
 			TurnOrigin   string          `json:"turnOrigin"`
@@ -230,7 +247,7 @@ func claudeContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part
 		switch {
 		case l.Type == "user" && !l.IsMeta:
 			by := ccBy(l.Entrypoint, l.TurnOrigin, l.PromptSource, ccOriginKind(l.Origin))
-			for _, p := range claudeParts(l.Message.Content, "user") {
+			for _, p := range withAt(claudeParts(l.Message.Content, "user"), l.Timestamp) {
 				if p.Role == "user" {
 					p.By = by
 				}
@@ -243,7 +260,7 @@ func claudeContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part
 			if model == "<synthetic>" {
 				model = ""
 			}
-			for _, p := range claudeParts(l.Message.Content, "assistant") {
+			for _, p := range withAt(claudeParts(l.Message.Content, "assistant"), l.Timestamp) {
 				if p.Role == "assistant" {
 					p.Model = model
 				}

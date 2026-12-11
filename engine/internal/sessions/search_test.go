@@ -69,8 +69,9 @@ func TestSearchSessionCutsALongPart(t *testing.T) {
 }
 
 func TestSearchSessionWithoutATranscript(t *testing.T) {
-	// minimax-code's conversations are read now; droid's are not.
-	if _, _, err := SearchSession(context.Background(), Session{Agent: "droid", Path: "x"}, "a"); err != ErrNoTranscript {
+	// A listed session with no file is not searched. droid's conversations
+	// are read when the file is there.
+	if _, _, err := SearchSession(context.Background(), Session{Agent: "droid", Path: ""}, "a"); err != ErrNoTranscript {
 		t.Fatalf("err = %v", err)
 	}
 }
