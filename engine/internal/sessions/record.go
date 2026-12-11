@@ -461,13 +461,7 @@ func Report(c Conversation, cites []FileCite) SessionReport {
 // coverage at the documented floors, a second run that matches, and the
 // same path key on each platform the pure normalizer can see.
 func (g Gate) Pass() bool {
-	if !g.AttributionKnown || g.Attribution < 99.5 || !g.NamesKnown || g.Names < 98 || g.RerunDiff != 0 || g.Unrecognized != 0 || !g.Platforms {
-		return false
-	}
-	if g.CoverageKnown && g.Coverage < 99 {
-		return false
-	}
-	return true
+	return g.AttributionKnown && g.Attribution >= 99.5 && g.NamesKnown && g.Names >= 98 && g.CoverageKnown && g.Coverage >= 99 && g.RerunDiff == 0 && g.Unrecognized == 0 && g.Platforms
 }
 
 // FolderProjectName is the name a project row shows: the name an agent
@@ -492,8 +486,13 @@ func FolderProjectName(cwd, agentName string) string {
 // golden display name of each folder. An empty map means that metric is
 // not claimed. Platforms is the local path-key check; the release
 // workflow compares that key on Windows, macOS, and Linux.
-// CoverageKnown is false when the scan saw an incomplete session file:
-// this corpus cannot support the 99% floor, and the ratio is still reported.
+// Coverage is 可解析会话 / 原生存储中的会话文件 (§14.5). An empty session
+// file is 可识别但内容不完整 (§14.4): the parser opened it and found no
+// title, folder, or tokens. §14.6 puts 空会话 in the corpus, and it is
+// not 明确不是会话 (indexes, locks, temp files). It stays in the
+// denominator and out of the numerator. 格式未识别 is also out of the
+// numerator. A ratio that was not measured, or that is under 99, fails
+// the gate. The fixture file is left as it is.
 func MeasureScan(cwdOf, nameOf map[string]string) Gate {
 	first := ScanHealth()
 	second := ScanHealth()
@@ -529,7 +528,7 @@ func MeasureScan(cwdOf, nameOf map[string]string) Gate {
 	if denom > 0 {
 		g.Coverage = 100 * float64(first.Parseable) / float64(denom)
 	}
-	g.CoverageKnown = first.Incomplete == 0 && first.Unrecognized == 0 && denom > 0
+	g.CoverageKnown = denom > 0
 	if first.Files != second.Files || first.Parseable != second.Parseable || first.Unrecognized != second.Unrecognized || first.Incomplete != second.Incomplete {
 		g.RerunDiff = 1
 	}

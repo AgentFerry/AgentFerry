@@ -388,16 +388,16 @@ func TestMeasuredScanFeedsTheGate(t *testing.T) {
 		"/work/app":  "app",
 		"/work/it's": "it's",
 	})
-	if !g.AttributionKnown || !g.NamesKnown || !g.Pass() {
-		t.Fatalf("measured scan missed a floor the fixtures can support: %+v", g)
+	if !g.AttributionKnown || !g.NamesKnown {
+		t.Fatalf("attribution or names were not measured: %+v", g)
 	}
 	h := ScanHealth()
 	denom := h.Parseable + h.Incomplete + h.Unrecognized
 	if denom == 0 || h.Incomplete == 0 {
-		t.Fatal("the fixture corpus no longer contains the empty session file coverage cannot clear")
+		t.Fatal("the fixture corpus no longer contains the empty session file")
 	}
-	if g.CoverageKnown || g.Coverage >= 99 {
-		t.Fatalf("coverage was claimed at the floor: %+v health %+v", g, h)
+	if !g.CoverageKnown || g.Coverage >= 99 || g.Pass() {
+		t.Fatalf("a low coverage passed: %+v health %+v", g, h)
 	}
 	want := 100 * float64(h.Parseable) / float64(denom)
 	if g.Coverage != want {
@@ -405,6 +405,23 @@ func TestMeasuredScanFeedsTheGate(t *testing.T) {
 	}
 	if PlatformKey() == "" || PlatformKey() != PlatformKey() {
 		t.Fatal("platform key")
+	}
+}
+
+func TestReleaseStopsOnAMissedFloor(t *testing.T) {
+	if os.Getenv("AGENTFERRY_RELEASE_GATE") == "" {
+		t.Skip("the release workflow sets AGENTFERRY_RELEASE_GATE")
+	}
+	setup(t)
+	g := MeasureScan(map[string]string{
+		"11111111-2222-3333-4444-555555555555": "/work/app",
+		"01a0bdc9-b5fd-7e63-9658-68bc8dce5ecd": "/work/it's",
+	}, map[string]string{
+		"/work/app":  "app",
+		"/work/it's": "it's",
+	})
+	if !g.Pass() {
+		t.Fatalf("release refused: coverage %.1f (empty session files stay in the denominator): %+v", g.Coverage, g)
 	}
 }
 
@@ -435,6 +452,7 @@ func TestReleaseMetrics(t *testing.T) {
 		measured(Gate{Attribution: 99.5, Names: 98, Coverage: 99, RerunDiff: 1, Platforms: true}),
 		measured(Gate{Attribution: 99.5, Names: 98, Coverage: 99, Platforms: false}),
 		measured(Gate{Attribution: 99.5, Names: 98, Coverage: 99, Unrecognized: 1, Platforms: true}),
+		{Attribution: 100, Names: 100, Coverage: 75, RerunDiff: 0, Platforms: true, AttributionKnown: true, NamesKnown: true},
 	} {
 		if g.Pass() {
 			t.Fatalf("a miss was allowed: %+v", g)

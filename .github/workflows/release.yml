@@ -89,7 +89,7 @@ jobs:
           GOTOOLCHAIN: auto
           PLATFORM_KEY_OUT: ${{ runner.temp }}/platform-key.txt
         run: go test -tags nogui ./internal/sessions -run 'TestMeasuredScanFeedsTheGate|TestWritePlatformKey|TestReleaseMetrics|TestGateBlocksAShortScan' -count=1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: platform-key-${{ matrix.os }}
           path: ${{ runner.temp }}/platform-key.txt
@@ -100,7 +100,7 @@ jobs:
     needs: gate
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: platform-key-*
           path: keys
@@ -116,9 +116,26 @@ jobs:
           cmp "${files[0]}" "${files[1]}"
           cmp "${files[0]}" "${files[2]}"
 
+  release-bar:
+    name: measured floors
+    needs: gate-compare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: engine/go.mod
+          cache-dependency-path: engine/go.sum
+      - name: Stop when coverage or another floor is missed
+        working-directory: engine
+        env:
+          GOTOOLCHAIN: auto
+          AGENTFERRY_RELEASE_GATE: "1"
+        run: go test -tags nogui ./internal/sessions -run TestReleaseStopsOnAMissedFloor -count=1
+
   build:
     name: build ${{ matrix.name }}
-    needs: [meta, gate-compare]
+    needs: [meta, release-bar]
     runs-on: ${{ matrix.os }}
     # A retired runner label queues forever instead of failing, so cap the job.
     timeout-minutes: 90
