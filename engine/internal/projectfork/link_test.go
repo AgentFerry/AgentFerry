@@ -104,6 +104,42 @@ func TestForkKeepsBothSides(t *testing.T) {
 	}
 }
 
+func TestMetadataLastWriteWinsKeepsTheOtherTitle(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "app")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(dir, "CLAUDE.md")
+	if err := os.WriteFile(src, []byte("rules\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	when := time.Date(2024, 3, 2, 4, 5, 6, 0, time.UTC)
+	ss := []FerrySession{{Agent: "claude", ID: "s-1", Title: "One", At: when, Rev: "body"}}
+	other := []FerrySession{{Agent: "kimi", ID: "s-1", Title: "One", At: when, Rev: "body"}}
+	req := Request{Dir: dir, From: "claude", To: "kimi", Bidirectional: true, Sessions: ss, Other: other}
+	if _, err := Apply(req, nil); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(src)
+	req.Sessions = []FerrySession{{Agent: "claude", ID: "s-1", Title: "Earlier", At: when.Add(time.Hour), Rev: "body"}}
+	req.Other = []FerrySession{{Agent: "kimi", ID: "s-1", Title: "Later", At: when.Add(2 * time.Hour), Rev: "body"}}
+	got, err := Apply(req, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Tally.Reasons) == 0 || !strings.Contains(got.Tally.Reasons[0], "last-write-wins") {
+		t.Fatalf("%+v", got.Tally)
+	}
+	after, _ := os.ReadFile(src)
+	if string(after) != string(before) {
+		t.Fatal("a title change rewrote the source")
+	}
+	link, ok := readLink(dir)
+	if !ok || len(link.Meta) != 1 || link.Meta[0].Title != "Later" || link.Meta[0].Other != "Earlier" {
+		t.Fatalf("%+v", link.Meta)
+	}
+}
+
 func TestDeleteWhileTheOtherEditsWritesNothing(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "app")
 	if err := os.MkdirAll(dir, 0o755); err != nil {

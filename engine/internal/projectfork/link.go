@@ -17,6 +17,15 @@ type SideItem struct {
 	ID    string    `json:"id"`
 	Title string    `json:"title,omitempty"`
 	At    time.Time `json:"at,omitzero"`
+	Rev   string    `json:"rev,omitempty"`
+}
+
+// MetaWin is a title last-write-wins kept beside the title it did not pick.
+type MetaWin struct {
+	ID    string    `json:"id"`
+	Title string    `json:"title"`
+	At    time.Time `json:"at,omitzero"`
+	Other string    `json:"other,omitempty"`
 }
 
 // Side is one project's sessions as a ferry compares them: how many, the
@@ -36,11 +45,11 @@ func SummaryOf(ss []FerrySession) Side {
 	var lastAt time.Time
 	items := make([]SideItem, 0, len(ss))
 	for _, s := range ss {
-		fmt.Fprintf(h, "%s\n%s\n%s\n", s.ID, s.Title, s.At.UTC().Format("2006-01-02T15:04:05Z"))
+		fmt.Fprintf(h, "%s\n%s\n%s\n%s\n", s.ID, s.Title, s.At.UTC().Format("2006-01-02T15:04:05Z"), s.Rev)
 		if last == "" || s.At.After(lastAt) {
 			last, lastAt = s.ID, s.At
 		}
-		items = append(items, SideItem{ID: s.ID, Title: s.Title, At: s.At})
+		items = append(items, SideItem{ID: s.ID, Title: s.Title, At: s.At, Rev: s.Rev})
 	}
 	return Side{Count: len(ss), Last: last, Hash: hex.EncodeToString(h.Sum(nil)), Items: items}
 }
@@ -48,7 +57,7 @@ func SummaryOf(ss []FerrySession) Side {
 func sessionsOf(items []SideItem) []FerrySession {
 	out := make([]FerrySession, 0, len(items))
 	for _, it := range items {
-		out = append(out, FerrySession{ID: it.ID, Title: it.Title, At: it.At})
+		out = append(out, FerrySession{ID: it.ID, Title: it.Title, At: it.At, Rev: it.Rev})
 	}
 	return out
 }
@@ -63,8 +72,11 @@ func indexSessions(ss []FerrySession) map[string]FerrySession {
 	return m
 }
 
-func sessionChanged(a, b FerrySession) bool {
-	return a.Title != b.Title || !a.At.Equal(b.At)
+func contentChanged(a, b FerrySession) bool {
+	if a.Rev != "" || b.Rev != "" {
+		return a.Rev != b.Rev
+	}
+	return !a.At.Equal(b.At)
 }
 
 // ClassifySessions names what two sides did since the last sync.
@@ -85,8 +97,13 @@ func ClassifySessions(beforeA, beforeB, nowA, nowB []FerrySession) string {
 		}
 		other, inB := b1[id]
 		oldB, hadB := b0[id]
-		if inB && hadB && sessionChanged(prev, now) && sessionChanged(oldB, other) {
-			return "fork"
+		if inB && hadB {
+			if contentChanged(prev, now) && contentChanged(oldB, other) {
+				return "fork"
+			}
+			if !contentChanged(prev, now) && !contentChanged(oldB, other) && prev.Title != now.Title && oldB.Title != other.Title {
+				return "meta"
+			}
 		}
 	}
 	for id := range a0 {
@@ -94,7 +111,7 @@ func ClassifySessions(beforeA, beforeB, nowA, nowB []FerrySession) string {
 			continue
 		}
 		if other, inB := b1[id]; inB {
-			if old, ok := b0[id]; !ok || sessionChanged(old, other) {
+			if old, ok := b0[id]; !ok || contentChanged(old, other) || old.Title != other.Title {
 				return "delete-edit"
 			}
 		}
@@ -104,7 +121,7 @@ func ClassifySessions(beforeA, beforeB, nowA, nowB []FerrySession) string {
 			continue
 		}
 		if now, inA := a1[id]; inA {
-			if old, ok := a0[id]; !ok || sessionChanged(old, now) {
+			if old, ok := a0[id]; !ok || contentChanged(old, now) || old.Title != now.Title {
 				return "delete-edit"
 			}
 		}
@@ -112,14 +129,43 @@ func ClassifySessions(beforeA, beforeB, nowA, nowB []FerrySession) string {
 	return "both-new"
 }
 
+// MetaWinners picks the later title when both sides renamed the same
+// session and neither conversation body changed. The other title is kept.
+func MetaWinners(beforeA, beforeB, nowA, nowB []FerrySession) []MetaWin {
+	a0, b0 := indexSessions(beforeA), indexSessions(beforeB)
+	a1, b1 := indexSessions(nowA), indexSessions(nowB)
+	var out []MetaWin
+	for id, now := range a1 {
+		prev, had := a0[id]
+		other, inB := b1[id]
+		oldB, hadB := b0[id]
+		if !had || !inB || !hadB {
+			continue
+		}
+		if contentChanged(prev, now) || contentChanged(oldB, other) {
+			continue
+		}
+		if prev.Title == now.Title || oldB.Title == other.Title {
+			continue
+		}
+		win, loser := now, other
+		if other.At.After(now.At) {
+			win, loser = other, now
+		}
+		out = append(out, MetaWin{ID: id, Title: win.Title, At: win.At, Other: loser.Title})
+	}
+	return out
+}
+
 // Link is the last ferry between two folders. Leaving bidirectional
 // clears Bidirectional and does not delete files.
 type Link struct {
-	From          string `json:"from"`
-	To            string `json:"to"`
-	Bidirectional bool   `json:"bidirectional,omitempty"`
-	Source        Side   `json:"source"`
-	Target        Side   `json:"target"`
+	From          string    `json:"from"`
+	To            string    `json:"to"`
+	Bidirectional bool      `json:"bidirectional,omitempty"`
+	Source        Side      `json:"source"`
+	Target        Side      `json:"target"`
+	Meta          []MetaWin `json:"meta,omitempty"`
 }
 
 func linkPath(dir string) string {

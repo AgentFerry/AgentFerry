@@ -135,6 +135,9 @@ type FerrySession struct {
 	ID    string    `json:"id"`
 	Title string    `json:"title"`
 	At    time.Time `json:"at,omitzero"`
+	// Rev is a fingerprint of the conversation body. A title change with
+	// the same Rev is metadata. A Rev change on both sides is a fork.
+	Rev string `json:"rev,omitempty"`
 }
 
 // ForkInfo names a switch recorded in a folder, for the plan and the
@@ -1319,9 +1322,15 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 	if r.Bidirectional {
 		if link, ok := readLink(r.Dir); ok && link.Bidirectional && link.Source.Hash != sum.Hash && link.Target.Hash != other.Hash && other.Hash != "" {
 			kind := ClassifySessions(sessionsOf(link.Source.Items), sessionsOf(link.Target.Items), r.Sessions, r.Other)
-			if kind == "both-new" {
-				_ = saveLink(r.Dir, Link{From: r.From, To: r.To, Bidirectional: true, Source: sum, Target: other})
-				return Applied{Tally: Tally{Source: len(r.Sessions), Skipped: len(r.Sessions), Reasons: []string{"both sides added different sessions"}}}, nil
+			if kind == "both-new" || kind == "meta" {
+				saved := Link{From: r.From, To: r.To, Bidirectional: true, Source: sum, Target: other}
+				reason := "both sides added different sessions"
+				if kind == "meta" {
+					saved.Meta = MetaWinners(sessionsOf(link.Source.Items), sessionsOf(link.Target.Items), r.Sessions, r.Other)
+					reason = "metadata last-write-wins; the other title is kept"
+				}
+				_ = saveLink(r.Dir, saved)
+				return Applied{Tally: Tally{Source: len(r.Sessions), Skipped: len(r.Sessions), Reasons: []string{reason}}}, nil
 			}
 			note := "both sides changed; nothing was written"
 			if kind != "" {
