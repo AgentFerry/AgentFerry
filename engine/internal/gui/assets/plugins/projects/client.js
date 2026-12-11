@@ -14,7 +14,9 @@
 agentferry.plugin("projects", (ctx) => {
   let page = null;
   let data = null;      // /api/projects
-  let scan = null;      // /api/sessions/health, the scan status on this page
+  let scan = null;
+  let timelineOn = false;
+  let timeline = [];      // /api/sessions/health, the scan status on this page
   let failed = "";
   let query = "";
   let shownFor = "";    // the query shown was drawn for
@@ -216,12 +218,25 @@ agentferry.plugin("projects", (ctx) => {
     const box = el("div", "pj-scope");
     box.setAttribute("role", "group");
     box.setAttribute("aria-label", t("Show one agent's projects"));
-    const all = el("button", "pj-tab" + (agent ? "" : " on"));
+    const all = el("button", "pj-tab" + (!agent && !timelineOn ? " on" : ""));
     all.type = "button";
-    all.setAttribute("aria-pressed", String(!agent));
+    all.setAttribute("aria-pressed", String(!agent && !timelineOn));
     all.append(el("span", "", t("All agents")));
     all.onclick = () => pickAgent("");
     box.append(all);
+    const tl = el("button", "pj-tab" + (timelineOn ? " on" : ""));
+    tl.type = "button";
+    tl.setAttribute("aria-pressed", String(timelineOn));
+    tl.append(el("span", "", t("Timeline")));
+    tl.onclick = async () => {
+      timelineOn = true;
+      agent = "";
+      try { timeline = await api("sessions/timeline"); }
+      catch (e) { timeline = []; status(e.message, "err"); }
+      if (!Array.isArray(timeline)) timeline = [];
+      draw();
+    };
+    box.append(tl);
     for (const a of scopeAgents()) {
       const b = el("button", "pj-tab" + (agent === a.agent ? " on" : ""));
       b.type = "button";
@@ -235,7 +250,8 @@ agentferry.plugin("projects", (ctx) => {
   }
 
   function pickAgent(id) {
-    if (agent === id) return;
+    timelineOn = false;
+    if (agent === id) { draw(); return; }
     agent = id;
     drawn = 0;
     const old = page.querySelector(".pj-scope");
@@ -742,6 +758,30 @@ agentferry.plugin("projects", (ctx) => {
     agentferry.call("sessions", "reveal", { agent: s.agent, id: s.id, cwd }, e);
   }
 
+  function timelineBody() {
+    const box = el("div", "sm-body pj-body");
+    const list = el("div", "list sm-folders");
+    const rows = Array.isArray(timeline) ? timeline : [];
+    if (!rows.length) {
+      box.append(el("div", "empty-state", t("No conversations yet")));
+      return box;
+    }
+    for (const s of rows) {
+      const row = el("div", "row pj-sess");
+      const b = el("button", "pj-sess-open");
+      b.type = "button";
+      const who = el("div", "who");
+      who.append(el("div", "name", s.title || s.id || t("(no prompt)")));
+      who.append(el("div", "sub", [s.agent, shownWhen(s)].filter(Boolean).join(" · ")));
+      b.append(who);
+      b.onclick = () => agentferry.call("sessions", "view", { agent: s.agent, id: s.id, title: s.title || s.id, transcript: !!s.transcript });
+      row.append(b);
+      list.append(row);
+    }
+    box.append(list);
+    return box;
+  }
+
   function body() {
     const box = el("div", "sm-body pj-body");
     if (failed) {
@@ -758,6 +798,7 @@ agentferry.plugin("projects", (ctx) => {
       box.append(consentCard());
       return box;
     }
+    if (timelineOn) return timelineBody();
     const list = shown();
     if (!list.length) {
       const e = el("div", "empty-state");

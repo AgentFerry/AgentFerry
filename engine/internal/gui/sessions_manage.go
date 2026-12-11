@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"sort"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/agentferry/agentferry/engine/internal/agent"
 	"github.com/agentferry/agentferry/engine/internal/gateway"
+	"github.com/agentferry/agentferry/engine/internal/marks"
 	"github.com/agentferry/agentferry/engine/internal/sessions"
 	"github.com/agentferry/agentferry/engine/internal/settings"
 	"github.com/agentferry/agentferry/engine/internal/usage"
@@ -349,9 +351,37 @@ func sessionManageRoutes(mux *http.ServeMux, w Windows) {
 	// search is the sessions of ?agent= whose conversation says ?q=, newest
 	// first, each with the words round its first match (YOU on Discord). A
 	// new query from the page cancels the request, and with it the search.
+	mux.HandleFunc("GET /api/sessions/timeline", func(rw http.ResponseWriter, r *http.Request) {
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		if limit < 1 || limit > 200 {
+			limit = 40
+		}
+		writeJSON(rw, sessionTimeline(limit))
+	})
+	mux.HandleFunc("GET /api/sessions/marks", func(rw http.ResponseWriter, r *http.Request) {
+		list, err := marks.Load(marksPath())
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, map[string]any{"marks": list})
+	})
+	mux.HandleFunc("PUT /api/sessions/marks", func(rw http.ResponseWriter, r *http.Request) {
+		var m marks.Mark
+		if err := json.NewDecoder(r.Body).Decode(&m); err != nil {
+			fail(rw, err)
+			return
+		}
+		if err := marks.Save(marksPath(), m); err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, map[string]any{"ok": true})
+	})
 	mux.HandleFunc("GET /api/sessions/search", func(rw http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		writeJSON(rw, searchSessions(r.Context(), q.Get("agent"), q.Get("q"), searchBudget))
+		from, to := searchTime(q.Get("from")), searchTime(q.Get("to"))
+		writeJSON(rw, searchSessions(r.Context(), q.Get("agent"), q.Get("q"), from, to, searchBudget))
 	})
 	// said is the sessions of every agent (or ?agent='s) whose
 	// conversation says ?q=, from the index of what was said in them
@@ -514,7 +544,38 @@ type searchJSON struct {
 // searchSessions reads an agent's sessions, newest first, a few at once, and
 // keeps those that say what was asked; every one is read only to its first
 // match.
-func searchSessions(ctx context.Context, agentID, query string, budget time.Duration) searchJSON {
+func marksPath() string {
+	return filepath.Join(settings.Dir(), "session-marks.json")
+}
+
+func sessionTimeline(limit int) []map[string]any {
+	list := sessions.Conversations(sessions.List(sessions.All))
+	sort.SliceStable(list, func(i, j int) bool { return sessions.Newer(list[i], list[j]) })
+	if len(list) > limit {
+		list = list[:limit]
+	}
+	out := make([]map[string]any, 0, len(list))
+	for _, s := range list {
+		out = append(out, map[string]any{
+			"agent": s.Agent, "id": s.ID, "title": s.Title, "last": s.Last, "start": s.Start,
+			"cwd": s.Cwd, "cwd_from": s.CwdFrom, "transcript": s.Transcript,
+		})
+	}
+	return out
+}
+
+func searchTime(s string) time.Time {
+	if s == "" {
+		return time.Time{}
+	}
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return time.Time{}
+	}
+	return t
+}
+
+func searchSessions(ctx context.Context, agentID, query string, from, to time.Time, budget time.Duration) searchJSON {
 	out := searchJSON{Hits: []searchHitJSON{}}
 	needle := sessions.NeedleOf(query)
 	if agentID == "" || utf8.RuneCountInString(needle) < 2 {
@@ -549,6 +610,19 @@ func searchSessions(ctx context.Context, agentID, query string, budget time.Dura
 		if g.Agent == agentID && !native[g.ID] {
 			jobs = append(jobs, job{sessions.Session{Gateway: true, Agent: g.Agent, ID: g.ID}, g.Last})
 		}
+	}
+	if !from.IsZero() || !to.IsZero() {
+		kept := jobs[:0]
+		for _, j := range jobs {
+			if !from.IsZero() && j.last.Before(from) {
+				continue
+			}
+			if !to.IsZero() && j.last.After(to) {
+				continue
+			}
+			kept = append(kept, j)
+		}
+		jobs = kept
 	}
 	sort.SliceStable(jobs, func(i, j int) bool { return jobs[i].last.After(jobs[j].last) })
 	out.Total = len(jobs)

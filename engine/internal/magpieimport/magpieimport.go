@@ -233,7 +233,47 @@ func Run(src, dst string, opts Options) (Report, error) {
 		}
 	}
 	sort.SliceStable(rep.Items, func(i, j int) bool { return rep.Items[i].Path < rep.Items[j].Path })
+	if !opts.DryRun {
+		if err := ReadBack(rep); err != nil {
+			return rep, err
+		}
+	}
 	return rep, nil
+}
+
+// ReadBack opens every file the import added, merged or replaced and
+// checks it can be read. A missing file is a failed import.
+func ReadBack(rep Report) error {
+	var bad []string
+	for _, it := range rep.Items {
+		if it.Action != Added && it.Action != Merged && it.Action != Replaced {
+			continue
+		}
+		p := filepath.Join(rep.Dest, filepath.FromSlash(it.Path))
+		st, err := os.Stat(p)
+		if err != nil || st.IsDir() {
+			if err == nil && st.IsDir() {
+				continue
+			}
+			bad = append(bad, it.Path)
+			continue
+		}
+		f, err := os.Open(p)
+		if err != nil {
+			bad = append(bad, it.Path)
+			continue
+		}
+		buf := make([]byte, 1)
+		_, err = f.Read(buf)
+		f.Close()
+		if err != nil && !errors.Is(err, io.EOF) {
+			bad = append(bad, it.Path)
+		}
+	}
+	if len(bad) > 0 {
+		return fmt.Errorf("read back failed: %s", strings.Join(bad, ", "))
+	}
+	return nil
 }
 
 // usable refuses a source and destination that would read what they write.
