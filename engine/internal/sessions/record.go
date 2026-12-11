@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -200,6 +201,9 @@ func (s *Session) NoteOrigin() {
 
 func (t *Transcript) finish() {
 	level := scanFidelity()
+	if n, ok := ProjectFidelity(t.project); ok {
+		level = n
+	}
 	var cites []FileCite
 	for _, p := range t.Parts {
 		if p.FileRaw == "" {
@@ -664,6 +668,54 @@ func SaveScanPrefs(p ScanPrefs) error {
 }
 
 func scanFidelity() int { return LoadScanPrefs().Fidelity }
+
+func projectLevelPath(dir string) string {
+	return filepath.Join(dir, ".agentferry", "level")
+}
+
+// ProjectFidelity is the L0–L3 this folder asked for. The second result
+// is false when the folder has no choice of its own.
+func ProjectFidelity(dir string) (int, bool) {
+	b, err := os.ReadFile(projectLevelPath(dir))
+	if err != nil {
+		return 0, false
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil || n < LevelText || n > LevelSnap {
+		return 0, false
+	}
+	return n, true
+}
+
+// SetProjectFidelity records the level for one folder. It does not change
+// the level used everywhere else.
+func SetProjectFidelity(dir string, level int) error {
+	if dir == "" || level < LevelText || level > LevelSnap {
+		return errors.New("fidelity is 0 to 3")
+	}
+	if err := os.MkdirAll(filepath.Dir(projectLevelPath(dir)), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(projectLevelPath(dir), []byte(strconv.Itoa(level)+"\n"), 0o600)
+}
+
+// EstimateBytes is the space a folder's session files would take at level.
+// L2 is the files themselves. L0 and L1 keep less. L3 adds a small snapshot.
+func EstimateBytes(fileBytes int64, level int) int64 {
+	if fileBytes < 0 {
+		fileBytes = 0
+	}
+	switch level {
+	case LevelText:
+		return fileBytes / 10
+	case LevelSummary:
+		return fileBytes / 4
+	case LevelSnap:
+		return fileBytes + fileBytes/10
+	default:
+		return fileBytes
+	}
+}
 
 func privacyOn() bool { return LoadScanPrefs().Privacy }
 

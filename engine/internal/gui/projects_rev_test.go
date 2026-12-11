@@ -69,6 +69,65 @@ func TestWinningTitleShowsOnTheProjectRow(t *testing.T) {
 	}
 }
 
+func TestProjectListShowsSyncArrows(t *testing.T) {
+	h := sandboxHome(t)
+	claude := filepath.Join(h, ".claude")
+	t.Setenv("CLAUDE_CONFIG_DIR", claude)
+	dir := filepath.Join("/workspace", "af-arrow")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	id := "arrow-1"
+	f := filepath.Join(claude, "projects", "-arrow", id+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	line := fmt.Sprintf(`{"type":"user","timestamp":"2026-09-20T12:00:00Z","message":{"role":"user","content":"work here"},"cwd":%q,"sessionId":%q}`, dir, id)
+	if err := os.WriteFile(f, []byte(line+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := projectfork.SaveLinkForTest(dir, projectfork.Link{
+		From: "claude", To: "kimi", Bidirectional: true,
+		Source: projectfork.Side{Items: []projectfork.SideItem{{ID: id}}},
+		Forks:  []string{"fork-1"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	sessionsReset(t)
+	mux := http.NewServeMux()
+	projectRoutes(mux, folderOnly{})
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/projects", nil))
+	if w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body.Bytes())
+	}
+	var body struct {
+		Projects []projectJSON `json:"projects"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	var found *projectJSON
+	for i := range body.Projects {
+		if filepath.Clean(body.Projects[i].Cwd) == filepath.Clean(dir) {
+			found = &body.Projects[i]
+		}
+	}
+	if found == nil || found.Latest.Arrow != "out" || found.Fidelity != sessions.LevelFull || found.Bytes <= 0 {
+		t.Fatalf("%+v", body.Projects)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/projects/fidelity", strings.NewReader(`{"cwd":"`+dir+`","fidelity":0}`))
+	w = httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+	if w.Code != 200 {
+		t.Fatalf("fidelity %d %s", w.Code, w.Body.Bytes())
+	}
+	if n, ok := sessions.ProjectFidelity(dir); !ok || n != 0 {
+		t.Fatalf("saved %d %v", n, ok)
+	}
+}
+
 func TestProjectListNamesTheFolder(t *testing.T) {
 	h := sandboxHome(t)
 	claude := filepath.Join(h, ".claude")

@@ -757,9 +757,10 @@ agentferry.plugin("projects", (ctx) => {
     const sub = p.unattributed ? t("No folder was recorded, so these sessions are not filed under a project") : [whereOf(p.cwd), p.remote].filter(Boolean).join(" · ");
     line.append(el("span", "name", title), el("span", "sub sm-path", sub));
     if (p.fork?.from) {
-      const label = p.fork.bidirectional
+      let label = p.fork.bidirectional
         ? t("Both ways, from {from} to {to}", { from: agentName(p, p.fork.from), to: agentName(p, p.fork.to) })
         : t("From {agent}", { agent: agentName(p, p.fork.from) });
+      if (p.fork.bidirectional) label = "↔ " + label + (p.fork.at ? " · " + shownWhen({ last: p.fork.at }) : "");
       line.append(el("span", "note pj-src", label));
     }
     words.append(line, agentChips(p));
@@ -777,6 +778,7 @@ agentferry.plugin("projects", (ctx) => {
     if (sw) r.append(sw);
     const ferry = ferryPick(p);
     if (ferry) r.append(ferry);
+    if (p.cwd && !p.unattributed) r.append(levelPick(p));
     if (p.fork) r.append(undoPick(p));
     if (p.fork?.bidirectional) r.append(leavePick(p));
     r.title = p.remote ? p.cwd + " · " + p.remote : p.cwd;
@@ -795,10 +797,47 @@ agentferry.plugin("projects", (ctx) => {
   }
 
   // sessionRow opens the Sessions page on a session of the project.
+  function levelPick(p) {
+    const b = el("button", "text pj-level", "L" + (p.fidelity ?? 2) + " · " + bytesOf(p.bytes || 0));
+    b.type = "button";
+    b.title = t("Fidelity for this project");
+    b.onclick = async (e) => {
+      e.stopPropagation();
+      b.disabled = true;
+      try {
+        await api("projects/fidelity", { cwd: p.cwd, fidelity: ((p.fidelity ?? 2) + 1) % 4 });
+        await load();
+      } catch (err) {
+        b.disabled = false;
+        status(err.message, "err");
+      }
+    };
+    return b;
+  }
+
+  function bytesOf(n) {
+    if (n < 1024) return n + " B";
+    if (n < 1048576) return (n / 1024).toFixed(1) + " KB";
+    return (n / 1048576).toFixed(1) + " MB";
+  }
+
+  function arrowMark(p, s) {
+    if (s.arrow === "fork") return { glyph: "⇄", title: t("Both sides continued this session") };
+    if (s.arrow === "in") return { glyph: "←", title: t("Came from {agent}", { agent: agentName(p, p.fork?.from || "") }) };
+    if (s.arrow === "out") return { glyph: "→", title: t("Synced to {agent}", { agent: agentName(p, p.fork?.to || "") }) };
+    return null;
+  }
+
   function sessionRow(p, s) {
     const row = el("div", "row pj-sess");
     const b = el("button", "pj-sess-open");
     b.type = "button";
+    const mark = arrowMark(p, s);
+    if (mark) {
+      const a = el("span", "pj-arrow", mark.glyph);
+      a.title = mark.title;
+      b.append(a);
+    }
     b.append(icon(asList(p.agents).find((a) => a.agent === s.agent)?.icon || "generic"));
     const who = el("div", "who");
     who.append(el("div", "name", s.title || t("(no prompt)")));

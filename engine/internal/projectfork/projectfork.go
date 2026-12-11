@@ -1365,6 +1365,10 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 	if r.Bidirectional {
 		if link, ok := readLink(r.Dir); ok && link.Bidirectional && link.Source.Hash != sum.Hash && link.Target.Hash != other.Hash && other.Hash != "" {
 			kind := ClassifySessions(sessionsOf(link.Source.Items), sessionsOf(link.Target.Items), r.Sessions, r.Other)
+			if kind == "fork" {
+				link.Forks = ForkIDs(sessionsOf(link.Source.Items), sessionsOf(link.Target.Items), r.Sessions, r.Other)
+				_ = saveLink(r.Dir, link)
+			}
 			if kind == "both-new" || kind == "meta" {
 				saved := Link{From: r.From, To: r.To, Bidirectional: true, Source: sum, Target: other}
 				reason := "both sides added different sessions"

@@ -70,6 +70,21 @@ func TestBranchAndReport(t *testing.T) {
 	}
 }
 
+func TestProjectFidelityHidesTools(t *testing.T) {
+	dir := t.TempDir()
+	if err := SetProjectFidelity(dir, LevelText); err != nil {
+		t.Fatal(err)
+	}
+	tr := Transcript{Parts: []Part{{Kind: "text", Text: "hi"}, {Kind: "tool_use", Name: "bash", Text: "ls"}}, project: dir}
+	tr.finish()
+	if len(tr.Parts) != 1 || tr.Parts[0].Kind != "text" {
+		t.Fatalf("%+v", tr.Parts)
+	}
+	if EstimateBytes(1000, LevelText) >= EstimateBytes(1000, LevelFull) {
+		t.Fatal("L0 was not smaller")
+	}
+}
+
 func TestFidelityDropsWhatTheLevelDoesNotKeep(t *testing.T) {
 	parts := []Part{
 		{Kind: "text", Text: "hi"},

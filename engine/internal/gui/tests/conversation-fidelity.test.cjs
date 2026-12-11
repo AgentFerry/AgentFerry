@@ -139,8 +139,12 @@ test("project row stops syncing both ways", async (t) => {
   const errors = [];
   const posts = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  const marked = { ...session, arrow: "out" };
   const both = {
     ...project,
+    fidelity: 2, bytes: 2048,
+    latest: marked, recent: [marked],
+    agents: [{ agent: "claude", name: "Claude", icon: "claude", count: 1, latest: marked, recent: [marked] }],
     fork: { id: "m1", from: "claude", to: "kimi", bidirectional: true, at: last },
   };
   await page.route("**/*", (route) => {
@@ -165,7 +169,11 @@ test("project row stops syncing both ways", async (t) => {
     return files(route, url);
   });
   await page.goto("http://agentferry.test/?view=projects");
-  await page.getByText("Both ways, from Claude to Kimi").waitFor();
+  await page.getByText("↔ Both ways, from Claude to Kimi").waitFor();
+  await page.getByRole("button", { name: /L2/ }).waitFor();
+  await page.locator(".pj-row .fold").click();
+  await page.locator(".pj-arrow", { hasText: "→" }).waitFor();
+  assert.match(await page.locator(".pj-arrow").getAttribute("title"), /Synced to Kimi/);
   await page.getByRole("button", { name: "Stop syncing both ways" }).click();
   assert.equal(posts.length, 1);
   assert.equal(posts[0].leave, true);
