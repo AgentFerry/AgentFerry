@@ -79,8 +79,11 @@ All sizes are generated from the swallow mark by `cd engine && make icons`:
   app's own artwork;
 - `engine/internal/gui/tray.png`, `trayflap/`, `traylinux/` — the tray.
 
-Run `make icons` on macOS to rebuild `Assets.car` (it needs Xcode's `actool`);
-the compiled file is committed so other platforms need neither.
+`Assets.car` is compiled from `AppIcon.icon` by Xcode's `actool` on every
+macOS build (`npm run build`, `make app`, `make icons` and
+`node scripts/release.mjs --macos`), so a changed mark cannot ship as a stale
+`.car`. The compiled file is also committed, so a build made on a machine
+without Xcode still has one.
 
 ## Checking a build
 

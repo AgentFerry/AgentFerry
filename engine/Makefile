@@ -116,8 +116,18 @@ test-ui:
 	@test -n "$(UI_TESTS)" || { echo "no GUI tests found under internal/gui/tests" >&2; exit 1; }
 	node --test --test-concurrency=$(UI_TEST_CONCURRENCY) --test-timeout=$(UI_TEST_TIMEOUT) --test-force-exit $(UI_TESTS)
 
+# macOS 26 draws the app icon from Assets.car, compiled by Xcode's actool
+# from AppIcon.icon. Compile it before bundling so a changed mark never ships
+# as the stale .car kept in the tree.
+assets-car:
+	@rm -rf build/darwin/actool && mkdir -p build/darwin/actool
+	@xcrun actool build/darwin/AppIcon.icon --compile build/darwin/actool --platform macosx \
+		--minimum-deployment-target 11.0 --app-icon AppIcon --output-partial-info-plist build/darwin/actool/partial.plist >/dev/null
+	@mv build/darwin/actool/Assets.car build/darwin/Assets.car && rm -rf build/darwin/actool
+
 # macOS bundle: menu bar app with no Dock icon (LSUIElement).
 app: build-release
+	@$(MAKE) --no-print-directory assets-car
 	@rm -rf agentferry.app
 	@mkdir -p agentferry.app/Contents/MacOS agentferry.app/Contents/Resources
 	@cp agentferry agentferry.app/Contents/MacOS/agentferry
@@ -151,12 +161,9 @@ icons:
 	@go run build/icon/gen.go glyph 512 internal/desktopiso/agentferry.png
 	@# macOS 26 draws the Dock icon from AppIcon.icon (Xcode 26's actool) in every icon
 	@# style: light, dark, and clear or tinted, where the mark's luminance takes the tint;
-	@# the compiled Assets.car is kept in the tree so a release needn't have it
+	@# the compiled Assets.car is kept in the tree for builds made without Xcode.
 	@go run build/icon/gen.go glyph 1024 build/darwin/AppIcon.icon/Assets/agentferry.png
-	@rm -rf build/darwin/actool && mkdir -p build/darwin/actool
-	@xcrun actool build/darwin/AppIcon.icon --compile build/darwin/actool --platform macosx \
-		--minimum-deployment-target 11.0 --app-icon AppIcon --output-partial-info-plist build/darwin/actool/partial.plist >/dev/null
-	@mv build/darwin/actool/Assets.car build/darwin/Assets.car && rm -rf build/darwin/actool
+	@$(MAKE) --no-print-directory assets-car
 
 release: clean build-release
 	@mkdir -p dist

@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Fixed
+
+- **macOS packages carry the current mark.** macOS 26 draws an app's icon from
+  `Assets.car`, and the compiled file checked into the tree had fallen behind
+  the `.icns`. Every macOS build (`npm run build`, `make app`,
+  `node scripts/release.mjs --macos`) now recompiles `Assets.car` from
+  `AppIcon.icon` with `actool`, so a release cannot ship the previous icon.
+- **The README and the site explain the macOS "damaged" prompt.** Release
+  builds are unsigned and not notarized, so Gatekeeper quarantines the app and
+  reports it as damaged. Both give the one-time fix:
+  `xattr -dr com.apple.quarantine /Applications/AgentFerry.app`.
+
 ### Changed
 
 - **One client stack, the same as Magpie.** The desktop app is now the Go/Wails
