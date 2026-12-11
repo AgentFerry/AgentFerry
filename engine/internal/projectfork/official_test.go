@@ -209,6 +209,10 @@ func TestClaudeDesktopProjectIsReadBack(t *testing.T) {
 				t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
 				t.Setenv("LOCALAPPDATA", filepath.Join(home, "AppData", "Local"))
 			}
+			if goos == "linux" {
+				t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+			}
+			seedDesktopAccount(t, home, goos)
 			dir := filepath.Join(t.TempDir(), "app")
 			if err := os.MkdirAll(dir, 0o755); err != nil {
 				t.Fatal(err)
@@ -236,8 +240,52 @@ func TestClaudeDesktopProjectIsReadBack(t *testing.T) {
 			if body, err := os.ReadFile(src); err != nil || string(body) != "# rules\n" {
 				t.Fatalf("source changed %q", body)
 			}
+			written := filepath.Join(desktopAccountFor(t, home, goos), "local_")
+			matches, _ := filepath.Glob(written + "*.json")
+			var ferry string
+			for _, p := range matches {
+				if !strings.Contains(filepath.Base(p), "existing") {
+					ferry = p
+				}
+			}
+			b, err := os.ReadFile(ferry)
+			if err != nil || strings.Contains(string(b), "userSelectedFolders") || !strings.Contains(string(b), `"cwd"`) {
+				t.Fatalf("code record %s %v", b, err)
+			}
+			if strings.Contains(string(b), "cliSessionId") {
+				t.Fatal("cliSessionId without a conversation jsonl")
+			}
 		})
 	}
+}
+
+func seedDesktopAccount(t *testing.T, home, goos string) {
+	t.Helper()
+	dir := desktopAccountFor(t, home, goos)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	body := []byte(`{"sessionId":"local_existing","cliSessionId":"existing","cwd":"/tmp/old","originCwd":"/tmp/old","createdAt":1700000000000,"lastActivityAt":1700000000000,"isArchived":false,"title":"Old"}`)
+	if err := os.WriteFile(filepath.Join(dir, "local_existing.json"), body, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func desktopAccountFor(t *testing.T, home, goos string) string {
+	t.Helper()
+	var data string
+	switch goos {
+	case "darwin":
+		data = filepath.Join(home, "Library", "Application Support", "Claude")
+	case "windows":
+		t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
+		t.Setenv("LOCALAPPDATA", filepath.Join(home, "AppData", "Local"))
+		data = filepath.Join(home, "AppData", "Roaming", "Claude")
+	default:
+		t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+		data = filepath.Join(home, ".config", "Claude")
+	}
+	return filepath.Join(data, "claude-code-sessions", "acct", "org")
 }
 
 func TestProjectLevelFerryCopiesSessions(t *testing.T) {

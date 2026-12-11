@@ -365,7 +365,7 @@ agentferry.plugin("projects", (ctx) => {
       e.stopPropagation();
       const opts = targets.map((a) => ({
         v: a.agent, name: a.name,
-        note: a.project ? t("Its own project list, with the conversations") : t("Conversations only. This agent has no project list to read back."),
+        note: a.list ? t("Its own project list, with the conversations") : a.project ? t("This agent opens this folder as the project.") : t("Conversations only. This agent has no project list to read back."),
         title: t("Ferry this project to {agent}", { agent: a.name }),
       }));
       openProtoMenu(b, opts, "", (to) => {

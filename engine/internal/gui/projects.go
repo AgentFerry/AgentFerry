@@ -85,9 +85,12 @@ type projectLook struct {
 	Agent string `json:"agent,omitempty"`
 	Name  string `json:"name"`
 	Icon  string `json:"icon"`
-	// Project is set when this agent has a project list a project ferry
-	// can write and read back.
+	// Project is set when a project ferry can land where this agent opens
+	// a project: its own list, or the file it reads in the working folder.
 	Project bool `json:"project,omitempty"`
+	// List is set when that landing is the agent's own project list.
+	// A folder agent has Project and not List.
+	List bool `json:"list,omitempty"`
 	// Talk is set when a conversation can be written into this agent's
 	// store even if it has no project list.
 	Talk bool `json:"talk,omitempty"`
@@ -581,7 +584,7 @@ func switchTargets(projects []projectJSON) []projectLook {
 			return
 		}
 		seen[id] = true
-		out = append(out, projectLook{Agent: id, Name: name, Icon: icon, Project: project, Talk: talk})
+		out = append(out, projectLook{Agent: id, Name: name, Icon: icon, Project: project, List: projectfork.HasOfficialList(id), Talk: talk})
 	}
 	for _, a := range agent.Detected() {
 		add(a.ID, a.SharedName(), a.Icon)

@@ -49,7 +49,7 @@ func TestCarryFromRaftCindyQoder(t *testing.T) {
 
 	a, _ := raftSetup(t, "")
 	rf := find(t, List(0), "raft", raftParent)
-	if got := carryNames(rf.Carry); got != "omp(native),claude,codex,opencode,grok,pi" {
+	if got := carryNames(rf.Carry); got != "omp(native),claude,codex,opencode,grok,pi,claude-desktop" {
 		t.Fatalf("raft carries %s", got)
 	}
 	if !strings.Contains(rf.Carry[0].Command, "omp --fork ") || !strings.Contains(rf.Carry[0].Command, argQuote(rf.Path)) {
@@ -71,7 +71,7 @@ func TestCarryFromRaftCindyQoder(t *testing.T) {
 
 	cindySetup(t)
 	cn := find(t, List(0), "cindy", raftParent)
-	if got := carryNames(cn.Carry); got != "omp(native),claude,codex,opencode,grok,pi" {
+	if got := carryNames(cn.Carry); got != "omp(native),claude,codex,opencode,grok,pi,claude-desktop" {
 		t.Fatalf("cindy carries %s", got)
 	}
 	r, err = CarryOver(cn, "pi")
@@ -91,7 +91,7 @@ func TestCarryFromRaftCindyQoder(t *testing.T) {
 		{"qoder-cn", "7a2e4c6b-8d1f-4a3e-b5c7-9e0d2f4a6b83", "claude"},
 	} {
 		q := find(t, List(0), c.agent, c.id)
-		if got := carryNames(q.Carry); got != "claude,codex,opencode,grok,pi,omp" {
+		if got := carryNames(q.Carry); got != "claude,codex,opencode,grok,pi,omp,claude-desktop" {
 			t.Fatalf("%s carries %s", c.agent, got)
 		}
 		r, err := CarryOver(q, c.to)

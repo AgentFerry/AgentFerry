@@ -1,6 +1,7 @@
 package sessions
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agentferry/agentferry/engine/internal/desktopdir"
 )
@@ -20,16 +22,52 @@ func TestDesktopProjectRecordIsWhatDesktopLists(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 	old := desktopdir.OS
 	t.Cleanup(func() { desktopdir.OS = old })
+	code := `{"sessionId":"local_existing","cliSessionId":"existing","cwd":"/tmp/old","originCwd":"/tmp/old","createdAt":1700000000000,"lastActivityAt":1700000000000,"isArchived":false,"title":"Old"}`
 	for _, goos := range []string{"linux", "darwin", "windows"} {
 		t.Run(goos, func(t *testing.T) {
 			desktopdir.OS = goos
-			if goos == "windows" {
-				t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
-				t.Setenv("LOCALAPPDATA", filepath.Join(home, "AppData", "Local"))
-			}
+			data := desktopData(t, home, goos)
+			older := filepath.Join(data, "claude-code-sessions", "acct-old", "org-old")
+			newer := filepath.Join(data, "claude-code-sessions", "acct-new", "org-new")
+			writeAt(t, filepath.Join(older, "local_old.json"), code, time.Unix(1_700_000_000, 0))
+			writeAt(t, filepath.Join(newer, "local_new.json"), code, time.Unix(1_700_000_100, 0))
+			// a folder named agentferry is not an account, even with a newer file
+			writeAt(t, filepath.Join(data, "claude-code-sessions", "agentferry", "org", "local_decoy.json"), code, time.Unix(1_800_000_000, 0))
 			dir := filepath.Join(t.TempDir(), "Work")
-			if _, err := WriteDesktopProject(dir, "Work", "cli-1"); err != nil {
+			path, err := WriteDesktopProject(dir, "Work", "cli-1")
+			if err != nil {
 				t.Fatal(err)
+			}
+			if filepath.Dir(path) != newer {
+				t.Fatalf("wrote %s, want %s", path, newer)
+			}
+			if strings.Contains(filepath.ToSlash(path), "/agentferry/") {
+				t.Fatal("wrote into agentferry")
+			}
+			b, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var rec map[string]any
+			if json.Unmarshal(b, &rec) != nil {
+				t.Fatal(string(b))
+			}
+			for _, key := range []string{"sessionId", "cwd", "originCwd", "createdAt", "lastActivityAt", "isArchived", "title"} {
+				if _, ok := rec[key]; !ok {
+					t.Fatalf("missing %s in %s", key, b)
+				}
+			}
+			if _, ok := rec["cliSessionId"]; ok {
+				t.Fatalf("cliSessionId without a jsonl: %s", b)
+			}
+			if _, ok := rec["userSelectedFolders"]; ok {
+				t.Fatalf("cowork field on a code record: %s", b)
+			}
+			if rec["cwd"] != filepath.Clean(dir) || rec["title"] != "Work" || rec["isArchived"] != false {
+				t.Fatalf("record %s", b)
+			}
+			if _, ok := rec["createdAt"].(float64); !ok {
+				t.Fatalf("createdAt type %T", rec["createdAt"])
 			}
 			var found bool
 			for _, p := range DesktopListedProjects() {
@@ -38,9 +76,118 @@ func TestDesktopProjectRecordIsWhatDesktopLists(t *testing.T) {
 				}
 			}
 			if !found {
-				t.Fatalf("Desktop's records do not list %s: %v", dir, DesktopListedProjects())
+				t.Fatalf("Desktop's account does not list %s: %v", dir, DesktopListedProjects())
 			}
 		})
+	}
+}
+
+func TestDesktopProjectNeedsASignedInAccount(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	old := desktopdir.OS
+	t.Cleanup(func() { desktopdir.OS = old })
+	desktopdir.OS = "linux"
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	dir := filepath.Join(t.TempDir(), "Work")
+	if _, err := WriteDesktopProject(dir, "Work", ""); err == nil || !strings.Contains(err.Error(), "no signed-in account") {
+		t.Fatal(err)
+	}
+	decoy := filepath.Join(home, ".config", "Claude", "claude-code-sessions", "agentferry")
+	if _, err := os.Stat(decoy); !os.IsNotExist(err) {
+		t.Fatal("an account folder was invented")
+	}
+}
+
+func TestDesktopProjectUsesTheClaudeJSONL(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
+	old := desktopdir.OS
+	t.Cleanup(func() { desktopdir.OS = old })
+	desktopdir.OS = "linux"
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	data := filepath.Join(home, ".config", "Claude")
+	account := filepath.Join(data, "local-agent-mode-sessions", "acct", "org")
+	writeAt(t, filepath.Join(account, "local_old.json"), `{"sessionId":"local_old","cwd":"/old","originCwd":"/old","createdAt":"2026-01-01T00:00:00Z","lastActivityAt":"2026-01-01T00:00:00Z","isArchived":false,"title":"Old"}`, time.Unix(1_700_000_000, 0))
+	id := "11111111-2222-4333-8444-555555555555"
+	jsonl := filepath.Join(home, ".claude", "projects", "-work", id+".jsonl")
+	writeAt(t, jsonl, "{}\n", time.Now())
+	dir := filepath.Join(home, "work")
+	path, err := WriteDesktopProject(dir, "Work", id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Dir(path) != account {
+		t.Fatalf("wrote %s", path)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rec map[string]any
+	if json.Unmarshal(b, &rec) != nil || rec["cliSessionId"] != id {
+		t.Fatalf("record %s", b)
+	}
+	if _, ok := rec["createdAt"].(string); !ok {
+		t.Fatalf("createdAt should follow the existing string timestamp: %T", rec["createdAt"])
+	}
+}
+
+func TestDesktopProjectPrefersTheNewerWindowsFolder(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	roaming := filepath.Join(home, "AppData", "Roaming")
+	local := filepath.Join(home, "AppData", "Local")
+	t.Setenv("APPDATA", roaming)
+	t.Setenv("LOCALAPPDATA", local)
+	old := desktopdir.OS
+	t.Cleanup(func() { desktopdir.OS = old })
+	desktopdir.OS = "windows"
+	code := `{"sessionId":"local_x","cwd":"D:\\old","originCwd":"D:\\old","createdAt":1,"lastActivityAt":1,"isArchived":false,"title":"x"}`
+	app := filepath.Join(roaming, "Claude", "claude-code-sessions", "acct", "org")
+	pkg := filepath.Join(local, "Packages", "Claude_pzs8sxrjxfjjc", "LocalCache", "Roaming", "Claude", "claude-code-sessions", "acct", "org")
+	writeAt(t, filepath.Join(app, "local_a.json"), code, time.Unix(1_700_000_000, 0))
+	writeAt(t, filepath.Join(pkg, "local_b.json"), code, time.Unix(1_700_000_500, 0))
+	writeAt(t, filepath.Join(pkg, "..", "..", "Local State"), `{}`, time.Now())
+	dir := filepath.Join(home, "Work")
+	path, err := WriteDesktopProject(dir, "Work", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Dir(path) != pkg {
+		t.Fatalf("wrote %s, want the MSIX account %s", path, pkg)
+	}
+}
+
+func desktopData(t *testing.T, home, goos string) string {
+	t.Helper()
+	switch goos {
+	case "darwin":
+		return filepath.Join(home, "Library", "Application Support", "Claude")
+	case "windows":
+		t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
+		t.Setenv("LOCALAPPDATA", filepath.Join(home, "AppData", "Local"))
+		return filepath.Join(home, "AppData", "Roaming", "Claude")
+	default:
+		t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+		return filepath.Join(home, ".config", "Claude")
+	}
+}
+
+func writeAt(t *testing.T, path, body string, at time.Time) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, at, at); err != nil {
+		t.Fatal(err)
 	}
 }
 

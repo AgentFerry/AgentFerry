@@ -90,7 +90,7 @@ func TestCarryClaudeToCodex(t *testing.T) {
 	if !ok {
 		t.Fatal("claude session not found")
 	}
-	if carryNames(s.Carry) != "codex,opencode,grok,pi,omp" {
+	if carryNames(s.Carry) != "codex,opencode,grok,pi,omp,claude-desktop" {
 		t.Fatalf("carry %+v", s.Carry)
 	}
 	r, err := CarryOver(s, "codex")
@@ -246,7 +246,7 @@ func TestCarryCodexToClaude(t *testing.T) {
 		t.Fatalf("listed %+v (found %v)", c, ok)
 	}
 	// and it is carried back the way it came
-	if carryNames(c.Carry) != "codex,opencode,grok,pi,omp" {
+	if carryNames(c.Carry) != "codex,opencode,grok,pi,omp,claude-desktop" {
 		t.Fatalf("carry back %+v", c.Carry)
 	}
 }
@@ -256,13 +256,13 @@ func TestCarryCodexToClaude(t *testing.T) {
 func TestCarryConvertOffered(t *testing.T) {
 	carrySetup(t)
 	base := Session{Agent: "claude", ID: "c", Cwd: "/w", Path: "/w/c.jsonl"}
-	if c := carries(base); carryNames(c) != "codex,opencode,grok,pi,omp" {
+	if c := carries(base); carryNames(c) != "codex,opencode,grok,pi,omp,claude-desktop" {
 		t.Fatalf("carries %+v", c)
 	}
 	old := ompThere
 	ompThere = func() bool { return false }
 	t.Cleanup(func() { ompThere = old })
-	for agent, want := range map[string]string{"codex": "claude,opencode,grok,pi,omp", "opencode": "claude,codex,grok,pi,omp", "grok": "claude,codex,opencode,pi,omp", "pi": "claude,codex,opencode,grok", "omp": "claude,codex,opencode,grok,pi"} {
+	for agent, want := range map[string]string{"codex": "claude,opencode,grok,pi,omp,claude-desktop", "opencode": "claude,codex,grok,pi,omp,claude-desktop", "grok": "claude,codex,opencode,pi,omp,claude-desktop", "pi": "claude,codex,opencode,grok,claude-desktop", "omp": "claude,codex,opencode,grok,pi,claude-desktop"} {
 		var got []string
 		for _, c := range carries(Session{Agent: agent, ID: "x", Cwd: "/w", Path: "/w/x"}) {
 			got = append(got, c.Agent)

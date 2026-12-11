@@ -102,43 +102,144 @@ func DesktopProjects(ids []string) map[string]DesktopProject {
 	return out
 }
 
-// desktopFerryRoot is the Desktop data folder a ferry record is written in:
-// the first folder Desktop's readers walk, or the platform default when
-// none has been created yet.
-func desktopFerryRoot() string {
-	if dirs := DesktopDataDirs(); len(dirs) > 0 && dirs[0] != "" {
-		return dirs[0]
+// desktopNoAccount is why a project ferry cannot land in Desktop: its Code
+// tab only lists local_*.json under a signed-in <account>/<org>, and none
+// of those folders is on this computer yet.
+const desktopNoAccount = "Claude Desktop has no signed-in account folder yet"
+
+// desktopSearchRoots are the data folders Desktop may keep a signed-in
+// account in, on this system: the readers' list, or the platform default
+// when that list is empty. Nothing here is created.
+func desktopSearchRoots() []string {
+	if dirs := DesktopDataDirs(); len(dirs) > 0 {
+		return dirs
 	}
-	return desktopdir.Here().Data
+	if d := desktopdir.Here().Data; d != "" {
+		return []string{d}
+	}
+	return nil
 }
 
-// DesktopProjectFile is the local_*.json a project ferry writes for dir.
-// Desktop lists the folder from userSelectedFolders in that record.
-func DesktopProjectFile(dir string) string {
+// desktopAccountDir is the <account>/<org> Desktop's Code tab is using:
+// claude-code-sessions/<account>/<org> or the older
+// local-agent-mode-sessions/<account>/<org>, already holding local_*.json.
+// When several exist, the one whose records were modified most recently.
+// A folder named agentferry is not an account. No directory is created.
+func desktopAccountDir() (string, error) {
+	var best string
+	var bestAt time.Time
+	found := false
+	for _, root := range desktopSearchRoots() {
+		for _, kind := range desktopSessionKinds {
+			base := filepath.Join(root, kind)
+			accounts, err := os.ReadDir(base)
+			if err != nil {
+				continue
+			}
+			for _, acct := range accounts {
+				if !acct.IsDir() || acct.Name() == "agentferry" || strings.HasPrefix(acct.Name(), ".") {
+					continue
+				}
+				orgs, err := os.ReadDir(filepath.Join(base, acct.Name()))
+				if err != nil {
+					continue
+				}
+				for _, org := range orgs {
+					if !org.IsDir() || strings.HasPrefix(org.Name(), ".") {
+						continue
+					}
+					dir := filepath.Join(base, acct.Name(), org.Name())
+					at, ok := newestLocalRecord(dir)
+					if !ok {
+						continue
+					}
+					if !found || at.After(bestAt) {
+						found = true
+						best, bestAt = dir, at
+					}
+				}
+			}
+		}
+	}
+	if !found {
+		return "", errors.New(desktopNoAccount)
+	}
+	return best, nil
+}
+
+func newestLocalRecord(dir string) (time.Time, bool) {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return time.Time{}, false
+	}
+	var best time.Time
+	ok := false
+	for _, e := range ents {
+		if !localSessionFile(e.Name(), e.IsDir()) {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		if !ok || info.ModTime().After(best) {
+			ok = true
+			best = info.ModTime()
+		}
+	}
+	return best, ok
+}
+
+func localSessionFile(name string, dir bool) bool {
+	return !dir && strings.HasPrefix(name, "local_") && strings.HasSuffix(name, ".json")
+}
+
+func desktopLocalName(dir string) string {
 	sum := sha256.Sum256([]byte(filepath.Clean(dir)))
-	id := hex.EncodeToString(sum[:8])
-	return filepath.Join(desktopFerryRoot(), "claude-code-sessions", "agentferry", "org", "local_"+id+".json")
+	return "local_" + hex.EncodeToString(sum[:8]) + ".json"
 }
 
-// WriteDesktopProject writes the session record Desktop already reads, then
-// reads it back. cliID is the Claude Code session id when there is one.
+// DesktopProjectFile is the local_*.json a project ferry writes for dir,
+// inside the signed-in account folder Desktop already lists. Empty when
+// that folder does not exist yet.
+func DesktopProjectFile(dir string) string {
+	account, err := desktopAccountDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(account, desktopLocalName(dir))
+}
+
+// claudeJSONLExists says id is a Claude Code session file under
+// ~/.claude/projects (or CLAUDE_CONFIG_DIR). A hash with no such file is
+// not a cliSessionId.
+func claudeJSONLExists(id string) bool {
+	id = strings.TrimSpace(id)
+	if id == "" || strings.ContainsAny(id, `/\:`) {
+		return false
+	}
+	matches, err := filepath.Glob(filepath.Join(ClaudeDir(), "projects", "*", id+".jsonl"))
+	return err == nil && len(matches) > 0
+}
+
+// WriteDesktopProject writes a Code-tab session record into the signed-in
+// account folder, then reads that same folder back. cliID is stored only
+// when it is the id of a Claude Code jsonl already on disk. No account
+// folder is invented.
 func WriteDesktopProject(dir, title, cliID string) (string, error) {
-	path := DesktopProjectFile(dir)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	account, err := desktopAccountDir()
+	if err != nil {
 		return "", err
 	}
-	id := strings.TrimSuffix(filepath.Base(path), ".json")
-	if cliID == "" {
-		cliID = strings.TrimPrefix(id, "local_")
+	if !claudeJSONLExists(cliID) {
+		cliID = ""
 	}
+	path := filepath.Join(account, desktopLocalName(dir))
+	id := strings.TrimSuffix(filepath.Base(path), ".json")
 	if title == "" {
 		title = filepath.Base(dir)
 	}
-	rec := desktopTitle{
-		Session: id, CLI: cliID, Title: title,
-		Folders: []string{dir},
-		Mounts:  map[string]string{dir: filepath.Base(dir)},
-	}
+	rec := codeRecord(newestCodeSample(account), id, cliID, dir, title, time.Now().UTC())
 	b, err := json.MarshalIndent(rec, "", "  ")
 	if err != nil {
 		return "", err
@@ -146,12 +247,7 @@ func WriteDesktopProject(dir, title, cliID string) (string, error) {
 	if err := os.WriteFile(path, append(b, '\n'), 0o644); err != nil {
 		return "", err
 	}
-	got, err := os.ReadFile(path)
-	if err != nil {
-		return "", err
-	}
-	var back desktopTitle
-	if json.Unmarshal(got, &back) != nil || !desktopFolderListed(back.Folders, dir) {
+	if !desktopAccountLists(account, dir) {
 		return "", errors.New("Claude Desktop's session record does not list this folder")
 	}
 	desktopTitles.Lock()
@@ -160,42 +256,149 @@ func WriteDesktopProject(dir, title, cliID string) (string, error) {
 	return path, nil
 }
 
-func desktopFolderListed(folders []string, dir string) bool {
-	for _, f := range folders {
-		if f == dir || filepath.Clean(f) == filepath.Clean(dir) {
+// newestCodeSample is the newest local_*.json in dir that is a Code record
+// (it has cwd). A folder of only Cowork records still returns the newest
+// file, so a timestamp can follow that file's type.
+func newestCodeSample(dir string) map[string]json.RawMessage {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var best map[string]json.RawMessage
+	var bestAt time.Time
+	bestCode := false
+	for _, e := range ents {
+		if !localSessionFile(e.Name(), e.IsDir()) {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			continue
+		}
+		var m map[string]json.RawMessage
+		if json.Unmarshal(b, &m) != nil || len(m) == 0 {
+			continue
+		}
+		code := len(m["cwd"]) > 0 || len(m["originCwd"]) > 0
+		if best == nil || (code && !bestCode) || (code == bestCode && info.ModTime().After(bestAt)) {
+			best, bestAt, bestCode = m, info.ModTime(), code
+		}
+	}
+	return best
+}
+
+// codeRecord is a Code-tab session: sessionId, cliSessionId when a jsonl
+// exists, cwd, originCwd, createdAt, lastActivityAt, isArchived, title.
+// Timestamps follow the type already used in this account folder. Cowork's
+// userSelectedFolders is not written.
+func codeRecord(sample map[string]json.RawMessage, sessionID, cliID, dir, title string, now time.Time) map[string]any {
+	cwd := filepath.Clean(dir)
+	if raw := sample["cwd"]; len(raw) > 0 {
+		var s string
+		if json.Unmarshal(raw, &s) == nil && strings.Contains(s, `\`) && !strings.Contains(s, "/") {
+			cwd = strings.ReplaceAll(cwd, "/", `\`)
+		}
+	}
+	rec := map[string]any{
+		"sessionId":      sessionID,
+		"cwd":            cwd,
+		"originCwd":      cwd,
+		"createdAt":      stampLike(sample["createdAt"], now),
+		"lastActivityAt": stampLike(sample["lastActivityAt"], now),
+		"isArchived":     false,
+		"title":          title,
+	}
+	if cliID != "" {
+		rec["cliSessionId"] = cliID
+	}
+	return rec
+}
+
+func stampLike(raw json.RawMessage, now time.Time) any {
+	if len(raw) == 0 || string(raw) == "null" {
+		return now.UnixMilli()
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return now.UTC().Format(time.RFC3339Nano)
+	}
+	return now.UnixMilli()
+}
+
+// DesktopListedProjects are the folders named as cwd in the signed-in
+// account folder a ferry writes into. Records in any other folder, including
+// one named agentferry, are not this list.
+func DesktopListedProjects() []string {
+	account, err := desktopAccountDir()
+	if err != nil {
+		return nil
+	}
+	return projectsInAccount(account)
+}
+
+func projectsInAccount(dir string) []string {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, e := range ents {
+		if !localSessionFile(e.Name(), e.IsDir()) {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			continue
+		}
+		var rec struct {
+			Cwd    string `json:"cwd"`
+			Origin string `json:"originCwd"`
+		}
+		if json.Unmarshal(b, &rec) != nil {
+			continue
+		}
+		folder := rec.Cwd
+		if folder == "" {
+			folder = rec.Origin
+		}
+		if folder == "" || seen[filepath.Clean(folder)] {
+			continue
+		}
+		seen[filepath.Clean(folder)] = true
+		out = append(out, folder)
+	}
+	return out
+}
+
+func desktopAccountLists(account, dir string) bool {
+	for _, folder := range projectsInAccount(account) {
+		if desktopPathsEqual(folder, dir) {
 			return true
 		}
 	}
 	return false
 }
 
-// DesktopListedProjects are the folders named in Desktop's own session
-// records (userSelectedFolders), on every data folder it uses.
-func DesktopListedProjects() []string {
-	var out []string
-	seen := map[string]bool{}
-	for _, root := range DesktopDataDirs() {
-		for _, kind := range desktopSessionKinds {
-			for _, path := range coworkPaths(filepath.Join(root, kind), "local_*.json", 1, 5) {
-				b, err := os.ReadFile(path)
-				if err != nil {
-					continue
-				}
-				var d desktopTitle
-				if json.Unmarshal(b, &d) != nil {
-					continue
-				}
-				for _, folder := range d.Folders {
-					if folder == "" || seen[filepath.Clean(folder)] {
-						continue
-					}
-					seen[filepath.Clean(folder)] = true
-					out = append(out, folder)
-				}
-			}
-		}
+// desktopPathsEqual is one folder on the system Desktop is running on.
+// Windows accepts either separator, and Windows and macOS keep case as the
+// writer left it.
+func desktopPathsEqual(a, b string) bool {
+	if a == b || filepath.Clean(a) == filepath.Clean(b) {
+		return true
 	}
-	return out
+	if desktopdir.OS != "windows" && desktopdir.OS != "darwin" {
+		return false
+	}
+	norm := func(p string) string {
+		p = strings.ReplaceAll(p, `\`, "/")
+		return strings.ToLower(filepath.Clean(p))
+	}
+	return norm(a) == norm(b)
 }
 
 // desktopSessionKinds are the folders under Desktop's userData that hold its
