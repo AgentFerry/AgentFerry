@@ -108,7 +108,7 @@ h1 {
 }
 
 :lang(zh) .hero-copy h1 {
-  font-size: clamp(2rem, 3.2vw, 2.9rem);
+  font-size: clamp(1.75rem, 3.2vw, 2.9rem);
   letter-spacing: -0.02em;
 }
 
