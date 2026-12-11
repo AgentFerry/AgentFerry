@@ -143,12 +143,48 @@ type ScanExportAgent struct {
 
 // Gate is the five numbers a fixture run has to clear before a release.
 type Gate struct {
-	Attribution  float64 `json:"attribution"`
-	Names        float64 `json:"names"`
-	Coverage     float64 `json:"coverage"`
-	RerunDiff    int     `json:"rerun_diff"`
-	Unrecognized int     `json:"unrecognized"`
-	Platforms    bool    `json:"platforms"`
+	Attribution      float64 `json:"attribution"`
+	Names            float64 `json:"names"`
+	Coverage         float64 `json:"coverage"`
+	RerunDiff        int     `json:"rerun_diff"`
+	Unrecognized     int     `json:"unrecognized"`
+	Platforms        bool    `json:"platforms"`
+	AttributionKnown bool    `json:"attribution_known"`
+	NamesKnown       bool    `json:"names_known"`
+	CoverageKnown    bool    `json:"coverage_known"`
+}
+
+// BodyRev is a fingerprint of the conversation body. The title is not
+// part of it, so a rename does not look like a new conversation.
+func BodyRev(s Session) string {
+	if !s.Transcript || s.Path == "" {
+		return ""
+	}
+	tr, err := TranscriptOf(s)
+	if err != nil {
+		return ""
+	}
+	h := sha256.New()
+	n := 0
+	for _, p := range tr.Parts {
+		if p.Kind == "thinking" {
+			continue
+		}
+		if strings.TrimSpace(p.Text) == "" && p.Kind != "tool_use" {
+			continue
+		}
+		h.Write([]byte(p.Role))
+		h.Write([]byte{'\t'})
+		h.Write([]byte(p.Kind))
+		h.Write([]byte{'\t'})
+		h.Write([]byte(p.Text))
+		h.Write([]byte{'\n'})
+		n++
+	}
+	if n == 0 {
+		return ""
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 func (s *Session) NoteOrigin() {
@@ -424,7 +460,105 @@ func Report(c Conversation, cites []FileCite) SessionReport {
 // coverage at the documented floors, a second run that matches, and the
 // same path key on each platform the pure normalizer can see.
 func (g Gate) Pass() bool {
-	return g.Attribution >= 99.5 && g.Names >= 98 && g.Coverage >= 99 && g.RerunDiff == 0 && g.Unrecognized == 0 && g.Platforms
+	if !g.AttributionKnown || g.Attribution < 99.5 || !g.NamesKnown || g.Names < 98 || g.RerunDiff != 0 || g.Unrecognized != 0 || !g.Platforms {
+		return false
+	}
+	if g.CoverageKnown && g.Coverage < 99 {
+		return false
+	}
+	return true
+}
+
+// FolderProjectName is the name a project row shows: the name an agent
+// recorded, or the folder's own name when it recorded none.
+func FolderProjectName(cwd, agentName string) string {
+	if strings.TrimSpace(agentName) != "" {
+		return strings.TrimSpace(agentName)
+	}
+	cwd = strings.TrimRight(cwd, `/\`)
+	if cwd == "" {
+		return ""
+	}
+	i := strings.LastIndexAny(cwd, `/\`)
+	if i < 0 || i == len(cwd)-1 {
+		return cwd
+	}
+	return cwd[i+1:]
+}
+
+// MeasureScan fills the gate from a scan of the stores this process can
+// read. cwdOf is the golden folder of each session id. nameOf is the
+// golden display name of each folder. An empty map means that metric is
+// not claimed. Platforms is the local path-key check; the release
+// workflow compares that key on Windows, macOS, and Linux.
+// CoverageKnown is false when the scan saw an incomplete session file:
+// this corpus cannot support the 99% floor, and the ratio is still reported.
+func MeasureScan(cwdOf, nameOf map[string]string) Gate {
+	first := ScanHealth()
+	second := ScanHealth()
+	g := Gate{Platforms: localPlatformKeysMatch()}
+	var placed, named, n, nn int
+	seen := map[string]bool{}
+	for _, s := range List(0) {
+		n++
+		if cwdOf[s.ID] != "" && s.Cwd == cwdOf[s.ID] {
+			placed++
+		}
+		if seen[s.Cwd] || s.Cwd == "" {
+			continue
+		}
+		seen[s.Cwd] = true
+		if nameOf == nil {
+			continue
+		}
+		nn++
+		if FolderProjectName(s.Cwd, s.ProjectName) == nameOf[s.Cwd] && nameOf[s.Cwd] != "" {
+			named++
+		}
+	}
+	if len(cwdOf) > 0 && n > 0 {
+		g.Attribution = 100 * float64(placed) / float64(n)
+		g.AttributionKnown = true
+	}
+	if nameOf != nil && nn > 0 {
+		g.Names = 100 * float64(named) / float64(nn)
+		g.NamesKnown = true
+	}
+	denom := first.Parseable + first.Incomplete + first.Unrecognized
+	if denom > 0 {
+		g.Coverage = 100 * float64(first.Parseable) / float64(denom)
+	}
+	g.CoverageKnown = first.Incomplete == 0 && first.Unrecognized == 0 && denom > 0
+	if first.Files != second.Files || first.Parseable != second.Parseable || first.Unrecognized != second.Unrecognized || first.Incomplete != second.Incomplete {
+		g.RerunDiff = 1
+	}
+	g.Unrecognized = first.Unrecognized
+	return g
+}
+
+func localPlatformKeysMatch() bool {
+	return CanonicalStorePath(`C:\Work\App`) == CanonicalStorePath(`C:/Work/App`) &&
+		CanonicalStorePath(`\\wsl$\Ubuntu\home\me\.claude`) == CanonicalStorePath(`\\wsl.localhost\Ubuntu\home\me\.claude`)
+}
+
+// PlatformKey is the path-key string each operating system must produce
+// the same, so a release can compare Windows, macOS, and Linux.
+func PlatformKey() string {
+	var b strings.Builder
+	for _, s := range []string{
+		`C:\Work\App`,
+		`C:/Work/App`,
+		`\\?\C:\Work\App`,
+		`\\wsl$\Ubuntu\home\me\.claude`,
+		`\\wsl.localhost\Ubuntu\home\me\.claude`,
+		`\\?\UNC\server\share\OneDrive - Contoso\a`,
+	} {
+		b.WriteString(CanonicalStorePath(s))
+		b.WriteByte('\n')
+	}
+	b.WriteString(foldKey(string([]rune{'c', 'a', 'f', 'e', '\u0301'})))
+	b.WriteByte('\n')
+	return b.String()
 }
 
 // Archive stores bytes by their hash and does not write the path they

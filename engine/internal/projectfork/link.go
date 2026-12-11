@@ -184,6 +184,10 @@ func readLink(dir string) (Link, bool) {
 	return l, true
 }
 
+// SaveLinkForTest writes a link the way a sync does, for a test of the
+// page that reads it.
+func SaveLinkForTest(dir string, l Link) error { return saveLink(dir, l) }
+
 func saveLink(dir string, l Link) error {
 	if err := os.MkdirAll(filepath.Dir(linkPath(dir)), 0o755); err != nil {
 		return err
@@ -193,6 +197,21 @@ func saveLink(dir string, l Link) error {
 		return err
 	}
 	return os.WriteFile(linkPath(dir), append(b, '\n'), 0o644)
+}
+
+// WinningTitle is the later title kept for id, when a metadata conflict
+// was resolved. The conversation body is not part of this.
+func WinningTitle(dir, id string) (string, bool) {
+	l, ok := readLink(dir)
+	if !ok {
+		return "", false
+	}
+	for _, m := range l.Meta {
+		if m.ID == id && m.Title != "" {
+			return m.Title, true
+		}
+	}
+	return "", false
 }
 
 func leaveLink(dir string) error {

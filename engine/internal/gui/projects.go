@@ -215,7 +215,7 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 					break
 				}
 			}
-			p := projectJSON{Cwd: cwd, Name: name, Remote: g.remote, Sessions: len(convs), Agents: []projectAgentJSON{}, Recent: []projectSessionJSON{}}
+			p := projectJSON{Cwd: cwd, Name: sessions.FolderProjectName(cwd, name), Remote: g.remote, Sessions: len(convs), Agents: []projectAgentJSON{}, Recent: []projectSessionJSON{}}
 			if fork, err := projectfork.Last(cwd); err == nil {
 				p.Fork = fork
 			}
@@ -274,6 +274,7 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 				}
 				p.Recent = append(p.Recent, projectSession(s))
 			}
+			applyWinningTitles(cwd, &p)
 			out.Projects = append(out.Projects, p)
 		}
 		if looseP, ok := projectFromSessions(loose, looks); ok {
@@ -454,6 +455,26 @@ func sameFolder(a, b string) bool {
 	return false
 }
 
+// applyWinningTitles shows a metadata last-write-wins title on the
+// project row. The session file is not rewritten.
+func applyWinningTitles(dir string, p *projectJSON) {
+	win := func(j *projectSessionJSON) {
+		if t, ok := projectfork.WinningTitle(dir, j.ID); ok {
+			j.Title = t
+		}
+	}
+	win(&p.Latest)
+	for i := range p.Recent {
+		win(&p.Recent[i])
+	}
+	for k := range p.Agents {
+		win(&p.Agents[k].Latest)
+		for i := range p.Agents[k].Recent {
+			win(&p.Agents[k].Recent[i])
+		}
+	}
+}
+
 // projectSessions are the source agent's conversations in this folder,
 // newest first, with the time the session itself recorded.
 func projectSessions(list []sessions.Session, cwd, from string) []projectfork.FerrySession {
@@ -467,7 +488,7 @@ func projectSessions(list []sessions.Session, cwd, from string) []projectfork.Fe
 	sort.SliceStable(mine, func(i, j int) bool { return sessions.Newer(mine[i], mine[j]) })
 	out := make([]projectfork.FerrySession, 0, len(mine))
 	for _, s := range mine {
-		out = append(out, projectfork.FerrySession{Agent: s.Agent, ID: s.ID, Title: s.Title, At: sessions.RecordedAt(s)})
+		out = append(out, projectfork.FerrySession{Agent: s.Agent, ID: s.ID, Title: s.Title, At: sessions.RecordedAt(s), Rev: sessions.BodyRev(s)})
 	}
 	return out
 }
