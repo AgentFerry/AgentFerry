@@ -379,16 +379,18 @@ func catpawTranscript(s Session, add func(bool, Part) bool) error {
 		return err
 	}
 	defer tx.Rollback()
-	rows, err := tx.Query(`SELECT message_type, COALESCE(content, '') FROM t_ui_messages WHERE conversation_id = ? ORDER BY create_time, id`, s.ID)
+	rows, err := tx.Query(`SELECT message_type, COALESCE(content, ''), COALESCE(create_time, 0) FROM t_ui_messages WHERE conversation_id = ? ORDER BY create_time, id`, s.ID)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var typ, raw string
-		if err := rows.Scan(&typ, &raw); err != nil {
+		var atMS int64
+		if err := rows.Scan(&typ, &raw, &atMS); err != nil {
 			return err
 		}
+		at := atTime(catpawTime(atMS))
 		var m catpawMsg
 		if json.Unmarshal([]byte(raw), &m) != nil {
 			continue
@@ -397,15 +399,17 @@ func catpawTranscript(s Session, add func(bool, Part) bool) error {
 		switch typ {
 		case "user_prompt":
 			if text := catpawPrompt(m); strings.TrimSpace(text) != "" {
-				more = add(true, textPart("user", text))
+				p := textPart("user", text)
+				p.At = at
+				more = add(true, p)
 			}
 		case "text":
 			if strings.TrimSpace(m.Content) != "" {
-				more = add(false, Part{Role: "assistant", Kind: "text", Text: m.Content})
+				more = add(false, Part{Role: "assistant", Kind: "text", Text: m.Content, At: at})
 			}
 		case "thinking":
 			if m.Thinking != nil && strings.TrimSpace(m.Thinking.Content) != "" {
-				more = add(false, Part{Role: "assistant", Kind: "thinking", Text: m.Thinking.Content})
+				more = add(false, Part{Role: "assistant", Kind: "thinking", Text: m.Thinking.Content, At: at})
 			}
 		case "tool":
 			name := catpawTool(m)
@@ -419,7 +423,7 @@ func catpawTranscript(s Session, add func(bool, Part) bool) error {
 			if strings.TrimSpace(in) == "" || in == "null" {
 				in = name
 			}
-			more = add(false, Part{Role: "assistant", Kind: "tool_use", Name: name, Text: in})
+			more = add(false, Part{Role: "assistant", Kind: "tool_use", Name: name, Text: in, At: at})
 			out := ""
 			switch {
 			case len(m.Result) > 0 && string(m.Result) != "null":
@@ -430,7 +434,7 @@ func catpawTranscript(s Session, add func(bool, Part) bool) error {
 				out = m.Expand
 			}
 			if more && strings.TrimSpace(out) != "" {
-				more = add(true, Part{Role: "tool", Kind: "tool_result", Name: name, Text: out})
+				more = add(true, Part{Role: "tool", Kind: "tool_result", Name: name, Text: out, At: at})
 			}
 		}
 		if !more {

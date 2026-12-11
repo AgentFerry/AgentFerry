@@ -394,7 +394,7 @@ func liveagentTranscript(path string, add func(bool, Part) bool) error {
 		if json.Unmarshal(b, &l) != nil || l.Type != "message" {
 			return true
 		}
-		for _, p := range liveagentParts(l.Payload.Message, names) {
+		for _, p := range withAt(liveagentParts(l.Payload.Message, names), liveagentAt(l.Payload.Message)) {
 			if !add(p.Role != "assistant", p) {
 				return false
 			}
@@ -402,6 +402,13 @@ func liveagentTranscript(path string, add func(bool, Part) bool) error {
 		return true
 	})
 	return err
+}
+
+func liveagentAt(m liveagentMessage) string {
+	if m.SentAt == nil {
+		return ""
+	}
+	return atTime(*m.SentAt)
 }
 
 // liveagentParts are what one message said.

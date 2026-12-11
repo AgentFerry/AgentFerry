@@ -442,16 +442,14 @@ func codexContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part)
 		var l struct {
 			Timestamp string `json:"timestamp"`
 			Payload   struct {
-				Type      string          `json:"type"`
-				Role      string          `json:"role"`
-				Name      string          `json:"name"`
-				Arguments string          `json:"arguments"`
-				Input     string          `json:"input"`
-				Output    json.RawMessage `json:"output"`
-				Content   []struct {
-					Text string `json:"text"`
-				} `json:"content"`
-				Summary []struct {
+				Type      string            `json:"type"`
+				Role      string            `json:"role"`
+				Name      string            `json:"name"`
+				Arguments string            `json:"arguments"`
+				Input     string            `json:"input"`
+				Output    json.RawMessage   `json:"output"`
+				Content   []json.RawMessage `json:"content"`
+				Summary   []struct {
 					Text string `json:"text"`
 				} `json:"summary"`
 				Action struct {
@@ -466,21 +464,27 @@ func codexContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part)
 			stamp = atTime(t)
 		}
 		p := &l.Payload
-		words := func() string {
-			var s []string
-			for _, x := range p.Content {
-				s = append(s, x.Text)
-			}
-			return strings.Join(s, "\n")
-		}
 		switch p.Type {
 		case "message":
+			role := ""
 			switch p.Role {
 			case "user":
-				return add(true, textPart("user", words()))
+				role = "user"
 			case "assistant":
-				return add(false, textPart("assistant", words()))
+				role = "assistant"
+			default:
+				return true
 			}
+			parts := codexBlocks(role, p.Content)
+			if len(parts) == 0 {
+				return true
+			}
+			for _, part := range parts {
+				if !add(role == "user", part) {
+					return false
+				}
+			}
+			return true
 		case "reasoning", "agentferry_reasoning": // agentferry_reasoning: PortCodexRolloutsLeft
 			var s []string
 			for _, x := range p.Summary {
@@ -494,6 +498,18 @@ func codexContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part)
 		case "local_shell_call":
 			return add(false, Part{Role: "assistant", Kind: "tool_use", Name: "shell", Text: strings.Join(p.Action.Command, " ")})
 		case "function_call_output", "custom_tool_call_output":
+			var blocks []json.RawMessage
+			if json.Unmarshal(p.Output, &blocks) == nil && len(blocks) > 0 {
+				parts := codexBlocks("tool", blocks)
+				if len(parts) > 0 {
+					for _, part := range parts {
+						if !add(true, part) {
+							return false
+						}
+					}
+					return true
+				}
+			}
 			return add(true, Part{Role: "tool", Kind: "tool_result", Text: codexOutput(p.Output)})
 		default:
 			if p.Type != "" {
@@ -503,6 +519,41 @@ func codexContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part)
 		return true
 	})
 	return err
+}
+
+// codexBlocks are a message's content blocks: words, an image, or a block
+// this read does not recognize.
+func codexBlocks(role string, raws []json.RawMessage) []Part {
+	var parts []Part
+	for _, raw := range raws {
+		var b struct {
+			Type     string `json:"type"`
+			Text     string `json:"text"`
+			ImageURL string `json:"image_url"`
+		}
+		if json.Unmarshal(raw, &b) != nil {
+			parts = append(parts, Part{Role: role, Kind: "unknown", Extra: string(raw)})
+			continue
+		}
+		switch b.Type {
+		case "", "text", "input_text", "output_text":
+			if strings.TrimSpace(b.Text) == "" {
+				continue
+			}
+			p := textPart(role, b.Text)
+			if role == "tool" {
+				p.Kind = "tool_result"
+			}
+			parts = append(parts, p)
+		case "input_image", "image":
+			parts = append(parts, Part{Role: role, Kind: "image", Text: "[image]", Placeholder: true})
+		default:
+			if b.Type != "" {
+				parts = append(parts, Part{Role: role, Kind: "unknown", Name: b.Type, Text: b.Text, Extra: string(raw)})
+			}
+		}
+	}
+	return parts
 }
 
 // codexOutput is what a tool answered: words, or an object with them in.

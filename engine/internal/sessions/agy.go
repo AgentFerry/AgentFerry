@@ -682,21 +682,25 @@ func agyStepsIn(path string, keep func([]byte) bool) (order []int, steps map[int
 }
 
 func agyParts(l agyLine) []Part {
+	at := ""
+	if t, err := time.Parse(time.RFC3339Nano, l.CreatedAt); err == nil {
+		at = atTime(t)
+	}
 	var out []Part
 	switch {
 	case l.Source == "USER_EXPLICIT" && l.Type == "USER_INPUT":
 		if t := agyRequest(l.Content); t != "" {
-			out = append(out, Part{Role: "user", Kind: "text", Text: t})
+			out = append(out, Part{Role: "user", Kind: "text", Text: t, At: at})
 		}
 	case l.Source == "MODEL" && l.Type == "PLANNER_RESPONSE":
 		if l.Thinking != "" {
-			out = append(out, Part{Role: "assistant", Kind: "thinking", Text: l.Thinking})
+			out = append(out, Part{Role: "assistant", Kind: "thinking", Text: l.Thinking, At: at})
 		}
 		if l.Content != "" {
-			out = append(out, Part{Role: "assistant", Kind: "text", Text: l.Content})
+			out = append(out, Part{Role: "assistant", Kind: "text", Text: l.Content, At: at})
 		}
 		for _, tc := range l.ToolCalls {
-			out = append(out, Part{Role: "assistant", Kind: "tool_use", Name: tc.Name, Text: string(tc.Args)})
+			out = append(out, Part{Role: "assistant", Kind: "tool_use", Name: tc.Name, Text: string(tc.Args), At: at})
 		}
 	case l.Source == "MODEL" && l.Content != "":
 		// a tool's result, after the times agy heads it with
@@ -707,7 +711,7 @@ func agyParts(l agyLine) []Part {
 			}
 		}
 		if text = strings.TrimSpace(text); text != "" {
-			out = append(out, Part{Role: "tool", Kind: "tool_result", Text: text})
+			out = append(out, Part{Role: "tool", Kind: "tool_result", Text: text, At: at})
 		}
 	}
 	return out

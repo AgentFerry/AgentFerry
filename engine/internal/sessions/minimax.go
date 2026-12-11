@@ -208,8 +208,11 @@ func minimaxTranscript(path string, add func(bool, Part) bool) error {
 				return
 			}
 			found = true
-			add(true, textPart("user", text))
+			p := textPart("user", text)
+			p.At = atTime(ms(m.Timestamp))
+			add(true, p)
 		case "assistant":
+			at := atTime(ms(m.Timestamp))
 			for _, p := range m.parts() {
 				switch p.Type {
 				case "", "text":
@@ -219,9 +222,18 @@ func minimaxTranscript(path string, add func(bool, Part) bool) error {
 					found = true
 					part := textPart("assistant", p.Text)
 					part.Model = m.Model
+					part.At = at
 					add(false, part)
+				case "thinking":
+					if strings.TrimSpace(p.Thinking) != "" {
+						add(false, Part{Role: "assistant", Kind: "thinking", Text: p.Thinking, At: at})
+					}
 				case "toolCall":
-					add(false, Part{Role: "assistant", Kind: "tool_use", Name: p.Name, Text: minimaxArgs(p.Arguments)})
+					add(false, Part{Role: "assistant", Kind: "tool_use", Name: p.Name, Text: minimaxArgs(p.Arguments), At: at})
+				default:
+					if p.Type != "" {
+						add(false, Part{Role: "assistant", Kind: "unknown", Name: p.Type, Text: p.Text, At: at})
+					}
 				}
 			}
 		case "toolResult":
@@ -229,7 +241,7 @@ func minimaxTranscript(path string, add func(bool, Part) bool) error {
 			if strings.TrimSpace(text) == "" {
 				return
 			}
-			add(false, Part{Role: "tool", Kind: "tool_result", Name: m.ToolName, Text: text})
+			add(false, Part{Role: "tool", Kind: "tool_result", Name: m.ToolName, Text: text, At: atTime(ms(m.Timestamp))})
 		}
 	})
 	if err != nil {

@@ -185,21 +185,24 @@ func devinTranscript(path string, add func(bool, Part) bool) error {
 				return true
 			}
 			p := textPart("user", text)
+			p.At = atTime(m.at())
 			if !m.Metadata.UserInput {
 				p.Kind = "context"
 			}
 			return add(true, p)
 		case "assistant":
 			model, _ := provider.DevinModelEffort(m.Metadata.Model)
+			at := atTime(m.at())
 			if strings.TrimSpace(text) != "" {
 				p := textPart("assistant", text)
 				p.Model = model
+				p.At = at
 				if !add(false, p) {
 					return false
 				}
 			}
 			for _, c := range m.Tools {
-				if !add(false, Part{Role: "assistant", Kind: "tool_use", Name: c.Name, Text: pretty(c.Args), Model: model}) {
+				if !add(false, Part{Role: "assistant", Kind: "tool_use", Name: c.Name, Text: pretty(c.Args), Model: model, At: at}) {
 					return false
 				}
 			}

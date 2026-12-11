@@ -3,6 +3,7 @@ package sessions
 import (
 	"encoding/json"
 	"sort"
+	"strings"
 )
 
 // openCodeTranscript reads the conversation in message order from the same
@@ -52,7 +53,7 @@ func openCodeTranscriptOf(agent string, s Session, add func(bool, Part) bool) er
 			return ErrNoTranscript
 		}
 		if v, ok := f.m().oc.(ocV2DB); ok {
-			rows, err := v.db.Query("SELECT type,data FROM session_message WHERE session_id=? AND type IN ('user','assistant') ORDER BY seq", s.ID)
+			rows, err := v.db.Query("SELECT type, data, time_created FROM session_message WHERE session_id=? AND type IN ('user','assistant') ORDER BY seq", s.ID)
 			if err != nil {
 				return err
 			}
@@ -60,28 +61,48 @@ func openCodeTranscriptOf(agent string, s Session, add func(bool, Part) bool) er
 			for rows.Next() {
 				var role string
 				var raw []byte
-				if err := rows.Scan(&role, &raw); err != nil {
+				var created int64
+				if err := rows.Scan(&role, &raw, &created); err != nil {
 					return err
 				}
 				var m struct {
 					Text    string            `json:"text"`
 					Content []json.RawMessage `json:"content"`
-					Model   struct {
+					Time    struct {
+						Created int64 `json:"created"`
+					} `json:"time"`
+					Model struct {
 						ID string `json:"id"`
 					} `json:"model"`
 				}
 				if err := json.Unmarshal(raw, &m); err != nil {
 					return err
 				}
+				at := atTime(ms(m.Time.Created))
+				if at == "" {
+					at = atTime(ms(created))
+				}
 				if role == "user" {
+					if len(m.Content) > 0 {
+						for _, p := range m.Content {
+							if !openCodeTranscriptPart(role, "", at, p, add) {
+								return nil
+							}
+						}
+						continue
+					}
+					if strings.TrimSpace(m.Text) == "" {
+						continue
+					}
 					p := textPart(role, m.Text)
+					p.At = at
 					if !add(true, p) {
 						return nil
 					}
 					continue
 				}
 				for _, p := range m.Content {
-					if !openCodeTranscriptPart(role, m.Model.ID, "", p, add) {
+					if !openCodeTranscriptPart(role, m.Model.ID, at, p, add) {
 						return nil
 					}
 				}

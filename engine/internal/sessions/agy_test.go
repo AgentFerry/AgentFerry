@@ -177,8 +177,13 @@ func TestAgyTranscript(t *testing.T) {
 		t.Fatalf("parts %+v", tr.Parts)
 	}
 	for i, p := range want {
-		if tr.Parts[i] != p {
-			t.Errorf("part %d %+v, want %+v", i, tr.Parts[i], p)
+		got := tr.Parts[i]
+		if got.At == "" {
+			t.Errorf("part %d has no time", i)
+		}
+		got.At = ""
+		if got != p {
+			t.Errorf("part %d %+v, want %+v", i, got, p)
 		}
 	}
 	// agy's system notices aren't said

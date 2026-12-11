@@ -336,7 +336,16 @@ func dshOne(path string, sub bool, add func(bool, Part) bool) error {
 			}
 		case "assistant/message":
 			model := e.Data.Message.Source.Model
-			parts := withAt(claudeParts(e.Data.Content, "assistant"), at)
+			raw := e.Data.Content
+			if len(bytes.TrimSpace(raw)) == 0 || string(raw) == "null" {
+				raw = e.Data.Message.Content
+			}
+			parts := withAt(claudeParts(raw, "assistant"), at)
+			if len(parts) == 0 {
+				if text := dshStreamText(e.Data.Stream); text != "" {
+					parts = []Part{{Role: "assistant", Kind: "text", Model: model, Text: text, At: at}}
+				}
+			}
 			if len(parts) == 0 {
 				parts = []Part{{
 					Role:  "assistant",
@@ -391,6 +400,33 @@ func dshOne(path string, sub bool, add func(bool, Part) bool) error {
 		}
 	}
 	return sc.Err()
+}
+
+// dshStreamText is the reply a newer assistant/message stored as chunks
+// when message.content is empty: text-chunks.texts, and a block-end's text.
+func dshStreamText(raw json.RawMessage) string {
+	var chunks []struct {
+		Type  string   `json:"type"`
+		Texts []string `json:"texts"`
+		Chunk struct {
+			Block struct {
+				Text string `json:"text"`
+			} `json:"block"`
+		} `json:"chunk"`
+	}
+	if json.Unmarshal(raw, &chunks) != nil {
+		return ""
+	}
+	var b strings.Builder
+	for _, c := range chunks {
+		for _, t := range c.Texts {
+			b.WriteString(t)
+		}
+		if c.Type != "text-chunks" && c.Chunk.Block.Text != "" && b.Len() == 0 {
+			b.WriteString(c.Chunk.Block.Text)
+		}
+	}
+	return b.String()
 }
 
 func dshJSONString(b []byte, key string) string {

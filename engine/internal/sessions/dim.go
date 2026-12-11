@@ -550,18 +550,18 @@ func dimTranscript(s Session, add func(bool, Part) bool) error {
 	}
 	defer rows.Close()
 	var said strings.Builder // the deltas of the text or thinking being said
-	sayKind, sayReq := "", ""
+	sayKind, sayReq, sayAt := "", "", ""
 	more := true
 	flush := func() {
 		if said.Len() > 0 && more && strings.TrimSpace(said.String()) != "" {
-			more = add(false, Part{Role: "assistant", Kind: sayKind, Text: said.String()})
+			more = add(false, Part{Role: "assistant", Kind: sayKind, Text: said.String(), At: sayAt})
 		}
 		said.Reset()
-		sayKind, sayReq = "", ""
+		sayKind, sayReq, sayAt = "", "", ""
 	}
 	names := map[string]string{} // call id → tool
 	answered := map[string]bool{}
-	result := func(id string, r gjson.Result) {
+	result := func(id, at string, r gjson.Result) {
 		if id == "" || answered[id] || !more {
 			return
 		}
@@ -571,7 +571,7 @@ func dimTranscript(s Session, add func(bool, Part) bool) error {
 			out = r.String()
 		}
 		if strings.TrimSpace(out) != "" {
-			more = add(true, Part{Role: "tool", Kind: "tool_result", Name: names[id], Text: out})
+			more = add(true, Part{Role: "tool", Kind: "tool_result", Name: names[id], Text: out, At: at})
 		}
 	}
 	for rows.Next() && more {
@@ -584,6 +584,7 @@ func dimTranscript(s Session, add func(bool, Part) bool) error {
 				return // a call's own events: what it answered is said
 			}
 			data := ev.Get("data")
+			at := atTime(ms(ev.Get("create_at").Int()))
 			switch kind {
 			case "step/text", "step/thinking":
 				k := "text"
@@ -592,7 +593,7 @@ func dimTranscript(s Session, add func(bool, Part) bool) error {
 				}
 				if k != sayKind || data.Get("request_id").String() != sayReq {
 					flush()
-					sayKind, sayReq = k, data.Get("request_id").String()
+					sayKind, sayReq, sayAt = k, data.Get("request_id").String(), at
 				}
 				said.WriteString(data.Get("delta").String())
 				return
@@ -601,7 +602,9 @@ func dimTranscript(s Session, add func(bool, Part) bool) error {
 			switch kind {
 			case "input/message":
 				if text, ok := dimPromptOf(ev); ok && strings.TrimSpace(text) != "" {
-					more = add(true, textPart("user", text))
+					p := textPart("user", text)
+					p.At = at
+					more = add(true, p)
 				}
 			case "step/tool-call":
 				data.Get("calls").ForEach(func(_, c gjson.Result) bool {
@@ -611,14 +614,14 @@ func dimTranscript(s Session, add func(bool, Part) bool) error {
 					if strings.TrimSpace(in) == "" || in == "{}" {
 						in = name
 					}
-					more = add(false, Part{Role: "assistant", Kind: "tool_use", Name: name, Text: in})
+					more = add(false, Part{Role: "assistant", Kind: "tool_use", Name: name, Text: in, At: at})
 					return more
 				})
 			case "step/tool-completed":
-				result(data.Get("call_id").String(), data.Get("result"))
+				result(data.Get("call_id").String(), at, data.Get("result"))
 			case "step/tool-result":
 				data.Get("results").ForEach(func(_, r gjson.Result) bool {
-					result(r.Get("call_id").String(), r.Get("result"))
+					result(r.Get("call_id").String(), at, r.Get("result"))
 					return more
 				})
 			}

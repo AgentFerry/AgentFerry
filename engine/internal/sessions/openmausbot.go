@@ -390,22 +390,26 @@ func ombTranscript(s Session, add func(bool, Part) bool) error {
 		return err
 	}
 	defer tx.Rollback()
-	rows, err := tx.Query("SELECT role, kind, COALESCE(text, ''), json FROM messages WHERE thread_id = ? ORDER BY at, rowid", s.ID)
+	rows, err := tx.Query("SELECT COALESCE(at, 0), role, kind, COALESCE(text, ''), json FROM messages WHERE thread_id = ? ORDER BY at, rowid", s.ID)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
+		var atMS int64
 		var role, kind, text, raw string
-		if err := rows.Scan(&role, &kind, &text, &raw); err != nil {
+		if err := rows.Scan(&atMS, &role, &kind, &text, &raw); err != nil {
 			return err
 		}
+		at := atTime(ms(atMS))
 		more := true
 		switch {
 		case role == "user" && kind == "text":
-			more = add(true, textPart("user", text))
+			p := textPart("user", text)
+			p.At = at
+			more = add(true, p)
 		case role == "bot" && (kind == "text" || kind == "options"):
-			more = add(false, Part{Role: "assistant", Kind: "text", Text: text})
+			more = add(false, Part{Role: "assistant", Kind: "text", Text: text, At: at})
 		case role == "bot" && kind == "activity":
 			var m struct {
 				Tool struct {
@@ -424,9 +428,9 @@ func ombTranscript(s Session, add func(bool, Part) bool) error {
 				// OpenMausBot kept no arguments: its one-line summary, else the name
 				in = cmp.Or(m.Tool.Summary, m.Tool.Name)
 			}
-			more = add(false, Part{Role: "assistant", Kind: "tool_use", Name: m.Tool.Name, Text: in})
+			more = add(false, Part{Role: "assistant", Kind: "tool_use", Name: m.Tool.Name, Text: in, At: at})
 			if more && len(m.Tool.Output) > 0 && string(m.Tool.Output) != "null" {
-				more = add(true, Part{Role: "tool", Kind: "tool_result", Name: m.Tool.Name, Text: resultText(m.Tool.Output)})
+				more = add(true, Part{Role: "tool", Kind: "tool_result", Name: m.Tool.Name, Text: resultText(m.Tool.Output), At: at})
 			}
 		}
 		if !more {

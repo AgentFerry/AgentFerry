@@ -32,8 +32,10 @@ import (
 // prompt typed when its source's kind is "user" (else instructions, a
 // plugin's, a subagent's report…), a "session/title" names the session,
 // an "assistant/message" carries its model and its usage — input
-// without the cache, output with the reasoning — and a "tool/call" is a
-// tool called, {name, arguments}; a skill is a call of the skill tool,
+// without the cache, output with the reasoning. A newer file also
+// stores the reply in message.content, and the same words in stream
+// when the reply was chunked. A "tool/call" is a tool called,
+// {name, arguments}; a skill is a call of the skill tool,
 // or, typed as /<skill>, a "user/message" whose source is
 // {kind: "skill-invocation", name: <skill>}. A session forked from
 // another starts with that one's events: before format 2 the first
@@ -254,9 +256,14 @@ type dshEvent struct {
 			Content json.RawMessage `json:"content"`
 		} `json:"messages"`
 		Message struct {
-			Source dshSource `json:"source"`
+			Role    string          `json:"role"`
+			Content json.RawMessage `json:"content"`
+			Source  dshSource       `json:"source"`
 		} `json:"message"`
-		Usage *struct {
+		// Stream is a newer reply's chunks. The words are also in
+		// Message.Content when the reply was stored whole.
+		Stream json.RawMessage `json:"stream"`
+		Usage  *struct {
 			Input      int `json:"inputTokens"`
 			Output     int `json:"outputTokens"`
 			CacheRead  int `json:"cacheReadTokens"`

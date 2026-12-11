@@ -38,8 +38,13 @@ func wantAgAppTools(t *testing.T, s Session) {
 		t.Fatalf("parts %+v", tr.Parts)
 	}
 	for i, p := range agAppToolsParts {
-		if tr.Parts[i] != p {
-			t.Errorf("part %d %+v, want %+v", i, tr.Parts[i], p)
+		got := tr.Parts[i]
+		if got.At == "" {
+			t.Errorf("part %d has no time", i)
+		}
+		got.At = ""
+		if got != p {
+			t.Errorf("part %d %+v, want %+v", i, got, p)
 		}
 	}
 }

@@ -222,7 +222,6 @@ func editorMessages(db *sql.DB, id string, add func(string, string, time.Time) b
 	}
 	const chunkSz = 200
 	prefix := "bubbleId:" + id + ":"
-	fallbackAt := ms(max(meta.Created, meta.Updated))
 	for start := 0; start < len(meta.Headers); start += chunkSz {
 		chunk := meta.Headers[start:min(start+chunkSz, len(meta.Headers))]
 		args := make([]any, 0, len(chunk))
@@ -274,9 +273,6 @@ func editorMessages(db *sql.DB, id string, add func(string, string, time.Time) b
 				role = "assistant"
 			}
 			at, _ := time.Parse(time.RFC3339Nano, b.Created)
-			if at.IsZero() {
-				at = fallbackAt
-			}
 			if role != "" && !add(role, b.Text, at) {
 				return nil
 			}
@@ -355,12 +351,17 @@ func cursorTranscript(path string, add func(bool, Part) bool) error {
 		}
 		if m.Role == "user" {
 			typed, _ := cursorTyped(cursorParts(m.Content))
-			if !emit(m.Role, typed, time.Time{}) {
+			at, _ := time.Parse(time.RFC3339Nano, m.at())
+			if !emit(m.Role, typed, at) {
 				return nil
 			}
 			continue
 		}
+		at := m.at()
 		for _, p := range cursorTranscriptParts(m) {
+			if p.At == "" {
+				p.At = at
+			}
 			if !add(false, p) {
 				return nil
 			}

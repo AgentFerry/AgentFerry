@@ -366,8 +366,17 @@ func pbFields(b []byte, bytesField, varField int) (vals [][]byte, varint uint64)
 
 // cursorMessage is a message as the AI SDK keeps it.
 type cursorMessage struct {
-	Role    string          `json:"role"`
-	Content json.RawMessage `json:"content"`
+	Role      string          `json:"role"`
+	Content   json.RawMessage `json:"content"`
+	Created   string          `json:"createdAt"`
+	CreatedMs int64           `json:"createdAtMs"`
+}
+
+func (m cursorMessage) at() string {
+	if t, err := time.Parse(time.RFC3339Nano, m.Created); err == nil {
+		return atTime(t)
+	}
+	return atTime(ms(m.CreatedMs))
 }
 
 type cursorPart struct {
