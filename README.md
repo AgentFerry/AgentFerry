@@ -64,7 +64,7 @@ It runs on any 64-bit Linux host with Docker Compose v2: a Synology or QNAP NAS 
 1. **Get the deployment files.** The source archive on the [release page](https://github.com/agentferry/agentferry/releases) contains them, or clone the tag:
 
    ```sh
-   git clone --depth 1 --branch v0.1.3 https://github.com/AgentFerry/AgentFerry.git
+   git clone --depth 1 --branch v0.1.4 https://github.com/AgentFerry/AgentFerry.git
    cd AgentFerry/server
    ```
 
@@ -76,9 +76,9 @@ It runs on any 64-bit Linux host with Docker Compose v2: a Synology or QNAP NAS 
    sudo chown -R 10001:10001 data/files   # the server container runs as uid 10001
    ```
 
-   In `.env`: set `POSTGRES_PASSWORD` to a long random password, `AGENTFERRY_ADMIN_USER` / `AGENTFERRY_ADMIN_PASSWORD` to the first administrator's, and `AGENTFERRY_VERSION` to the release you deploy (`0.1.3`). `.env` stays on the host and is ignored by git.
+   In `.env`: set `POSTGRES_PASSWORD` to a long random password, `AGENTFERRY_ADMIN_USER` / `AGENTFERRY_ADMIN_PASSWORD` to the first administrator's, and `AGENTFERRY_VERSION` to the release you deploy (`0.1.4`). `.env` stays on the host and is ignored by git.
 
-3. **Start it.** This pulls `ghcr.io/agentferry/agentferry-server:v0.1.3` (linux/amd64 and linux/arm64) and `pgvector/pgvector`, applies the schema, and creates the first administrator:
+3. **Start it.** This pulls `ghcr.io/agentferry/agentferry-server:v0.1.4` (linux/amd64 and linux/arm64) and `pgvector/pgvector`, applies the schema, and creates the first administrator:
 
    ```sh
    docker compose pull

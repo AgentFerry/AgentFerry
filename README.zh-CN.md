@@ -76,7 +76,7 @@ docker compose up -d
 1. **取得部署文件。** [Release 页面](https://github.com/agentferry/agentferry/releases)的源码包里有，或者直接克隆标签：
 
    ```sh
-   git clone --depth 1 --branch v0.1.3 https://github.com/AgentFerry/AgentFerry.git
+   git clone --depth 1 --branch v0.1.4 https://github.com/AgentFerry/AgentFerry.git
    cd AgentFerry/server
    ```
 
@@ -88,9 +88,9 @@ docker compose up -d
    sudo chown -R 10001:10001 data/files   # 服务端容器以 uid 10001 运行
    ```
 
-   `.env` 里把 `POSTGRES_PASSWORD` 改成长随机密码，`AGENTFERRY_ADMIN_USER` / `AGENTFERRY_ADMIN_PASSWORD` 设为第一个管理员账号，`AGENTFERRY_VERSION` 设为你部署的版本（`0.1.3`）。`.env` 只留在主机上，已被 git 忽略。
+   `.env` 里把 `POSTGRES_PASSWORD` 改成长随机密码，`AGENTFERRY_ADMIN_USER` / `AGENTFERRY_ADMIN_PASSWORD` 设为第一个管理员账号，`AGENTFERRY_VERSION` 设为你部署的版本（`0.1.4`）。`.env` 只留在主机上，已被 git 忽略。
 
-3. **启动。** 会拉取 `ghcr.io/agentferry/agentferry-server:v0.1.3`（linux/amd64 与 linux/arm64）和 `pgvector/pgvector`，自动建表并创建第一个管理员：
+3. **启动。** 会拉取 `ghcr.io/agentferry/agentferry-server:v0.1.4`（linux/amd64 与 linux/arm64）和 `pgvector/pgvector`，自动建表并创建第一个管理员：
 
    ```sh
    docker compose pull
