@@ -1,6 +1,6 @@
 data/
 .env
-agentferry-server
+/agentferry-server
 
 # The backup sidecar and scripts write here
 backups/
