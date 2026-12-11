@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/json"
+	"hash/fnv"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -88,11 +90,14 @@ func agySummariesOn(dir, goos string) map[string]agySummary {
 	path := filepath.Join(dir, "conversation_summaries.db")
 	rev := ""
 	for _, p := range []string{path, path + "-wal"} {
-		if fi, err := os.Stat(p); err == nil {
-			rev += strconv.FormatInt(fi.ModTime().UnixNano(), 10) + ":" + strconv.FormatInt(fi.Size(), 10) + ";"
-		} else if p == path {
-			return nil
+		stamp, ok := agyFileStamp(p)
+		if !ok {
+			if p == path {
+				return nil
+			}
+			continue
 		}
+		rev += stamp + ";"
 	}
 	agySummaries.Lock()
 	defer agySummaries.Unlock()
@@ -109,6 +114,27 @@ func agySummariesOn(dir, goos string) map[string]agySummary {
 	}
 	agySummaries.read[path] = agySummaryRead{rev, rows}
 	return rows
+}
+
+// agyFileStamp is the size, the modification time, and a hash of the
+// bytes. SQLite often rewrites a page without changing the file's size,
+// and a filesystem can report the same modification time for two writes
+// in one tick. The hash is what makes the second write visible.
+func agyFileStamp(path string) (string, bool) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", false
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return "", false
+	}
+	h := fnv.New64a()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", false
+	}
+	return strconv.FormatInt(fi.ModTime().UnixNano(), 10) + ":" + strconv.FormatInt(fi.Size(), 10) + ":" + strconv.FormatUint(h.Sum64(), 16), true
 }
 
 // readAgySummaries opens the database for the one read and closes it: it

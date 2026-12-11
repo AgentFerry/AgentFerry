@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 )
 
 const (
@@ -136,6 +137,52 @@ func TestAgySubagentFolded(t *testing.T) {
 // runs beside its parent's: read as a subagent's, a conversation counts
 // its tokens and tools but no prompts, replies or active time. A
 // conversation read before as one of its own is read again as one.
+// Two writes in one clock tick used to keep the first parent. The file's
+// size and modification time can both stay put while SQLite rewrites a
+// page, so the listing must hash the bytes.
+func TestAgyParentChangeWithAStuckClock(t *testing.T) {
+	inZone(t, 0)
+	dir := putAgy(t)
+	putAgySubagents(t, dir)
+	Reset()
+	db, err := sql.Open("sqlite", filepath.Join(dir, "conversation_summaries.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	stuck := time.Unix(1_700_000_000, 0)
+	stamp := func() {
+		t.Helper()
+		for _, name := range []string{"conversation_summaries.db", "conversation_summaries.db-wal"} {
+			p := filepath.Join(dir, name)
+			if _, err := os.Stat(p); err != nil {
+				continue
+			}
+			if err := os.Chtimes(p, stuck, stuck); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, err := db.Exec(`UPDATE conversation_summaries SET parent_conversation_id = '' WHERE conversation_id = ?`, agyChild); err != nil {
+		t.Fatal(err)
+	}
+	stamp()
+	find(t, List(0), "agy", agyChild)
+	if _, err := db.Exec(`UPDATE conversation_summaries SET parent_conversation_id = ? WHERE conversation_id = ?`, agyTwoTurns, agyChild); err != nil {
+		t.Fatal(err)
+	}
+	stamp()
+	ss := List(0)
+	if n := count(ss, "agy"); n != 4 {
+		t.Fatalf("want 4 agy sessions (3 and the orphan), got %d", n)
+	}
+	for _, s := range ss {
+		if s.Agent == "agy" && (s.ID == agyChild || s.ID == agyGrandchild) {
+			t.Fatalf("a subagent listed on its own: %+v", s)
+		}
+	}
+}
+
 func TestAgySubagentCounts(t *testing.T) {
 	inZone(t, 0)
 	dir := putAgy(t)
