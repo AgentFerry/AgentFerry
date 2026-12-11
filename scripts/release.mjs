@@ -11,7 +11,7 @@
 // until a release is signed with the maintainer's certificates.
 
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -156,7 +156,16 @@ function compileAssetsCar() {
     "--app-icon", "AppIcon",
     "--output-partial-info-plist", path.join(staging, "partial.plist"),
   ]);
-  cpSync(path.join(staging, "Assets.car"), path.join(icons, "Assets.car"));
+  const compiled = path.join(staging, "Assets.car");
+  if (!existsSync(compiled)) {
+    rmSync(staging, { recursive: true, force: true });
+    console.error(
+      "actool produced no Assets.car: AppIcon.icon needs Xcode 26 (Icon Composer); " +
+        "the older actool exits 0 and writes nothing.",
+    );
+    process.exit(1);
+  }
+  cpSync(compiled, path.join(icons, "Assets.car"));
   rmSync(staging, { recursive: true, force: true });
 }
 
