@@ -51,6 +51,17 @@ func officialPath(home, agent string) (string, bool) {
 			return "", false
 		}
 		return filepath.Join(home, ".gemini", "projects.json"), true
+	case "qwen":
+		// Qwen Code's home is the Gemini CLI storage it forked
+		// (getGlobalQwenDir). The project list is projects.json there,
+		// the same map Gemini CLI reads.
+		if d := os.Getenv("QWEN_HOME"); d != "" {
+			return filepath.Join(d, "projects.json"), true
+		}
+		if home == "" {
+			return "", false
+		}
+		return filepath.Join(home, ".qwen", "projects.json"), true
 	case "codex":
 		if d := os.Getenv("CODEX_HOME"); d != "" {
 			return filepath.Join(d, "config.toml"), true
@@ -95,7 +106,7 @@ func ReadOfficial(home, agent string) ([]Official, error) {
 			}
 		}
 		return out, nil
-	case "gemini":
+	case "gemini", "qwen":
 		var m struct {
 			Projects map[string]string `json:"projects"`
 		}
@@ -198,7 +209,7 @@ func writeOfficial(home, agent, dir string) error {
 			return err
 		}
 		root["projects"] = pb
-	case "gemini":
+	case "gemini", "qwen":
 		projects := map[string]string{}
 		if raw := root["projects"]; len(raw) > 0 {
 			if err := json.Unmarshal(raw, &projects); err != nil {
@@ -315,7 +326,7 @@ func dropOfficial(agent, path, dir string) error {
 			return err
 		}
 		root["projects"] = pb
-	case "gemini":
+	case "gemini", "qwen":
 		projects := map[string]string{}
 		if json.Unmarshal(root["projects"], &projects) != nil {
 			return nil

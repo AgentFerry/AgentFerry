@@ -15,12 +15,13 @@ func emptyHome(t *testing.T) string {
 	t.Setenv("USERPROFILE", h)
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(h, ".claude"))
 	t.Setenv("CODEX_HOME", filepath.Join(h, ".codex"))
+	t.Setenv("QWEN_HOME", filepath.Join(h, ".qwen"))
 	return h
 }
 
 func TestOfficialListIsReadBack(t *testing.T) {
 	home := emptyHome(t)
-	for _, agent := range []string{"claude", "gemini", "codex"} {
+	for _, agent := range []string{"claude", "gemini", "codex", "qwen"} {
 		t.Run(agent, func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "app")
 			if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -75,7 +76,7 @@ func TestOfficialListIsReadBack(t *testing.T) {
 			if !officialHas(listed, dir) {
 				t.Fatalf("official list = %+v, want %s", listed, dir)
 			}
-			names := []string{"AGENTS.md", "GEMINI.md", "CLAUDE.md"}
+			names := []string{"QWEN.md", "AGENTS.md", "GEMINI.md", "CLAUDE.md"}
 			var body []byte
 			for _, n := range names {
 				b, err := os.ReadFile(filepath.Join(dir, n))
