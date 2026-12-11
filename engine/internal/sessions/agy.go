@@ -90,7 +90,7 @@ func agySummariesOn(dir, goos string) map[string]agySummary {
 	path := filepath.Join(dir, "conversation_summaries.db")
 	rev := ""
 	for _, p := range []string{path, path + "-wal"} {
-		stamp, ok := agyFileStamp(p)
+		stamp, ok := fileContentStamp(p)
 		if !ok {
 			if p == path {
 				return nil
@@ -116,11 +116,11 @@ func agySummariesOn(dir, goos string) map[string]agySummary {
 	return rows
 }
 
-// agyFileStamp is the size, the modification time, and a hash of the
+// fileContentStamp is the size, the modification time, and a hash of the
 // bytes. SQLite often rewrites a page without changing the file's size,
 // and a filesystem can report the same modification time for two writes
 // in one tick. The hash is what makes the second write visible.
-func agyFileStamp(path string) (string, bool) {
+func fileContentStamp(path string) (string, bool) {
 	f, err := os.Open(path)
 	if err != nil {
 		return "", false

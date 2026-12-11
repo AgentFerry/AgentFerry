@@ -75,7 +75,7 @@ type storeSpec struct {
 // storeSpecs are the agents a user-named folder can be read for, by the
 // order the pages list them.
 func storeSpecs() []storeSpec {
-	return []storeSpec{
+	specs := []storeSpec{
 		{agent: "claude", vars: []string{"CLAUDE_CONFIG_DIR"}, several: true, accounts: true, defaults: appdir.ClaudeHomes()},
 		{agent: "codex", vars: []string{"CODEX_HOME"}, several: true, accounts: true, defaults: appdir.CodexHomes()},
 		{agent: "dsh", vars: []string{"DSH_HOME"}, defaults: []string{dshBaseDir()}},
@@ -106,6 +106,17 @@ func storeSpecs() []storeSpec {
 		{agent: "agy", defaults: []string{agyBaseDir()}},
 		{agent: "devin", vars: []string{"DEVIN_SESSIONS_DIR"}, several: true, defaults: devinCLIBaseDirs()},
 	}
+	// The variable names come from docs/agents/agents.yaml. A name added
+	// there is one the scanner reads; the list above is only the fallback
+	// when the map has no entry.
+	for i := range specs {
+		a, ok := agentdocs.ByID(specs[i].agent)
+		if !ok {
+			continue
+		}
+		specs[i].vars = append([]string(nil), a.Vars...)
+	}
+	return specs
 }
 
 // storeOverride is the folders the user named for agent, or nil.

@@ -150,3 +150,45 @@ func TestDevinDBReadAgain(t *testing.T) {
 		t.Fatalf("the new call: %+v (of %d)", c, len(cs))
 	}
 }
+
+// A second write in the same clock tick, with the database file the same
+// size, still has to show the new call. Size and modification time alone
+// used to keep the first read.
+func TestDevinDBReadAgainWithAStuckClock(t *testing.T) {
+	cli := devinSetup(t)
+	if n := len(devinCalls(t)); n != 7 {
+		t.Fatalf("want 7 calls, got %d", n)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(cli, "sessions.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	stuck := time.Unix(1_700_000_000, 0)
+	stamp := func() {
+		t.Helper()
+		for _, name := range []string{"sessions.db", "sessions.db-wal"} {
+			p := filepath.Join(cli, name)
+			if _, err := os.Stat(p); err != nil {
+				continue
+			}
+			if err := os.Chtimes(p, stuck, stuck); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	stamp()
+	_ = devinCalls(t)
+	if _, err := db.Exec(`INSERT INTO message_nodes (row_id, session_id, node_id, parent_node_id, chat_message, created_at, metadata)
+		VALUES (901, 'plucky-switch', 901, 0, '{"role":"assistant","content":"ok","metadata":{"request_id":"r-stuck","generation_model":"swe-2-high","created_at":"2026-11-13T05:01:00Z","metrics":{"input_tokens":6,"output_tokens":2,"cache_read_tokens":null,"cache_creation_tokens":null}}}', 1794546060, NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE sessions SET last_activity_at = 1794546060 WHERE id = 'plucky-switch'`); err != nil {
+		t.Fatal(err)
+	}
+	stamp()
+	cs := devinCalls(t)
+	if c, ok := cs["devin:r-stuck"]; !ok || c.Tokens != (Tokens{Input: 6, Output: 2}) {
+		t.Fatalf("the new call: %+v (of %d)", c, len(cs))
+	}
+}
