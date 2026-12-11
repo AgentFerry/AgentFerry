@@ -391,6 +391,18 @@ agentferry.plugin("projects", (ctx) => {
     fullWords.append(el("span", "name", t("Import every conversation")), el("span", "sub", t("Copies each of this project's conversations into the target. Leave this off for a handoff only.")));
     fullLab.append(fullBox, fullWords);
     body.append(fullLab);
+    const inc = el("input");
+    inc.type = "checkbox";
+    const incLab = el("label", "pj-switch-carry");
+    incLab.append(inc, el("span", "who", t("Only what changed")));
+    incLab.title = t("Skip the write when this project's sessions match the last ferry.");
+    body.append(incLab);
+    const both = el("input");
+    both.type = "checkbox";
+    const bothLab = el("label", "pj-switch-carry");
+    bothLab.append(both, el("span", "who", t("Sync both ways")));
+    bothLab.title = t("Either side may be the source. If both changed, nothing is written.");
+    body.append(bothLab);
     if (plan.relay) {
       const lab = el("label", "pj-switch-carry");
       carryBox = el("input");
@@ -426,7 +438,7 @@ agentferry.plugin("projects", (ctx) => {
       go.disabled = true;
       go.classList.add("busy");
       try {
-        const r = await api("projects/switch", { cwd: p.cwd, from: plan.from, to: plan.to, carry: !!carryBox?.checked && !fullBox.checked, full: fullBox.checked, mode: mode.value });
+        const r = await api("projects/switch", { cwd: p.cwd, from: plan.from, to: plan.to, carry: !!carryBox?.checked && !fullBox.checked, full: fullBox.checked, mode: mode.value, incremental: inc.checked, bidirectional: both.checked });
         closeModal();
         const tally = r.tally ? t("{source} source, {written} written, {skipped} skipped, {failed} failed", r.tally) : "";
         const steps = (r.steps || []).map((s) => t(s.done ? "{name} done" : "{name} not done", { name: t(stepName(s.name)) })).join(" · ");

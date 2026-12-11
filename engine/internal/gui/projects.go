@@ -301,9 +301,10 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 	// newest conversation is carried over only when the page asked for it.
 	mux.HandleFunc("POST /api/projects/switch", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct {
-			Cwd, From, To, Mode string
-			Carry               bool
-			Full                bool
+			Cwd, From, To, Mode        string
+			Carry, Full                bool
+			Incremental, Bidirectional bool
+			Leave                      bool
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			fail(rw, err)
@@ -317,6 +318,9 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 		req.Carry = in.Carry && !in.Full
 		req.Full = in.Full
 		req.Mode = in.Mode
+		req.Incremental = in.Incremental
+		req.Bidirectional = in.Bidirectional
+		req.Leave = in.Leave
 		var carry func(projectfork.Relay) (projectfork.Session, error)
 		if req.Carry || req.Full {
 			carry = func(got projectfork.Relay) (projectfork.Session, error) {
@@ -472,7 +476,7 @@ func switchRequest(cwd, from, to string) (projectfork.Request, error) {
 		return projectfork.Request{}, errors.New("no session of that agent's ran in this folder")
 	}
 	home, _ := os.UserHomeDir()
-	req := projectfork.Request{Dir: cwd, From: from, To: to, Home: home, Sessions: projectSessions(list, cwd, from)}
+	req := projectfork.Request{Dir: cwd, From: from, To: to, Home: home, Sessions: projectSessions(list, cwd, from), Other: projectSessions(list, cwd, to)}
 	req.Relay = newestRelay(list, cwd, from, to)
 	// a project with no instructions file gets one made from what
 	// agentferry knows of it, so the target has a project memory to read

@@ -111,6 +111,10 @@ agentferry.strings({
     "Project list": "项目列表",
     "Mark": "标记",
     "Read back": "回读",
+    "Only what changed": "只写有变化的",
+    "Skip the write when this project's sessions match the last ferry.": "这个项目的会话和上次摆渡一样时，不再写入。",
+    "Sync both ways": "双向同步",
+    "Either side may be the source. If both changed, nothing is written.": "任一侧都可以是来源。两边都改过时，什么都不写。",
   },
   "zh-TW": {
     "Switch agent": "切換 Agent",
@@ -146,6 +150,10 @@ agentferry.strings({
     "Project list": "專案清單",
     "Mark": "標記",
     "Read back": "回讀",
+    "Only what changed": "只寫有變化的",
+    "Skip the write when this project's sessions match the last ferry.": "這個專案的會話和上次擺渡一樣時，不再寫入。",
+    "Sync both ways": "雙向同步",
+    "Either side may be the source. If both changed, nothing is written.": "任一側都可以是來源。兩邊都改過時，什麼都不寫。",
   },
   ja: {
     "Switch agent": "エージェントを切り替え",
@@ -181,6 +189,10 @@ agentferry.strings({
     "Project list": "プロジェクト一覧",
     "Mark": "印",
     "Read back": "読み返し",
+    "Only what changed": "変わった分だけ",
+    "Skip the write when this project's sessions match the last ferry.": "このプロジェクトの会話が前回の受け渡しと同じなら、書きません。",
+    "Sync both ways": "双方向で同期",
+    "Either side may be the source. If both changed, nothing is written.": "どちら側も元になれます。両方変わったときは何も書きません。",
   },
   de: {
     "Switch agent": "Agent wechseln",
@@ -216,6 +228,10 @@ agentferry.strings({
     "Project list": "Projektliste",
     "Mark": "Markierung",
     "Read back": "Zurücklesen",
+    "Only what changed": "Nur was sich geändert hat",
+    "Skip the write when this project's sessions match the last ferry.": "Wenn die Sitzungen dieses Projekts der letzten Übergabe gleichen, wird nichts geschrieben.",
+    "Sync both ways": "In beide Richtungen",
+    "Either side may be the source. If both changed, nothing is written.": "Jede Seite kann die Quelle sein. Haben sich beide geändert, wird nichts geschrieben.",
   },
 });
 

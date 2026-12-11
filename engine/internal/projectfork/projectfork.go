@@ -101,6 +101,15 @@ type Request struct {
 	// Sessions are this project's conversations, newest first. A ferry
 	// counts every one. Full writes them; the default leaves them in the source.
 	Sessions []FerrySession `json:"sessions,omitempty"`
+	// Incremental writes only when this project's session summary changed
+	// since the last ferry to the same target. Bidirectional records that
+	// either side may be the source. Leave stops that without deleting
+	// what was already written. Other is the target side's own sessions,
+	// used to see a conflict.
+	Incremental   bool           `json:"incremental,omitempty"`
+	Bidirectional bool           `json:"bidirectional,omitempty"`
+	Leave         bool           `json:"leave,omitempty"`
+	Other         []FerrySession `json:"other,omitempty"`
 	// Mode is where the target's files go. share (the default) writes into
 	// the same folder. copy duplicates the folder beside it and writes
 	// there. unbound makes an empty folder that holds only what is ferried.
@@ -1011,6 +1020,28 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 	if err != nil {
 		return Applied{}, err
 	}
+	if r.Leave {
+		if err := leaveLink(r.Dir); err != nil {
+			return Applied{}, err
+		}
+		return Applied{Result: plan, Delivery: "L1+L2+L4", Steps: ferrySteps("bidirectional sync stopped; files already written stay", false, "L1+L2+L4")}, nil
+	}
+	sum := SummaryOf(r.Sessions)
+	other := SummaryOf(r.Other)
+	if r.Incremental {
+		if link, ok := readLink(r.Dir); ok && link.Source.Hash == sum.Hash && (!r.Bidirectional || link.Target.Hash == other.Hash) {
+			tally := Tally{Source: len(r.Sessions), Skipped: len(r.Sessions), Reasons: []string{"summary unchanged"}}
+			if len(r.Sessions) == 0 {
+				tally = Tally{}
+			}
+			return Applied{Result: plan, Tally: tally, Delivery: "L1+L2+L4", Steps: ferrySteps("summary unchanged", false, "L1+L2+L4")}, nil
+		}
+	}
+	if r.Bidirectional {
+		if link, ok := readLink(r.Dir); ok && link.Bidirectional && link.Source.Hash != sum.Hash && link.Target.Hash != other.Hash && other.Hash != "" {
+			return Applied{}, errors.New("both sides changed; nothing was written")
+		}
+	}
 	sessionWork := r.Full && len(r.Sessions) > 0 || r.Carry && plan.Relay != nil
 	if !hasWork(plan.Items) && !sessionWork {
 		return Applied{}, errors.New("nothing to switch: the target already has this project's setup")
@@ -1162,6 +1193,9 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 	}
 	if m.Relay != nil {
 		out.Session = &carried[0]
+	}
+	if r.Incremental || r.Bidirectional {
+		_ = saveLink(r.Dir, Link{From: r.From, To: r.To, Bidirectional: r.Bidirectional, Source: sum, Target: other})
 	}
 	return out, nil
 }
