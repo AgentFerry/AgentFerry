@@ -68,7 +68,7 @@
           <p>No import wizard, no export file. AgentFerry opens the stores each agent already writes, read-only, so the first launch shows everything this machine has lived through.</p>
         </div>
         <div class="agents">
-          <span class="agents-label">Reads, and writes back to:</span>
+          <span class="agents-label">Finds sessions from:</span>
           <span class="agent"><img src="assets/claudecode-color.svg" alt="" width="20" height="20">Claude Code</span>
           <span class="agent"><img src="assets/codex-color.svg" alt="" width="20" height="20">Codex</span>
           <span class="agent"><img src="assets/cursor.svg" alt="" width="20" height="20">Cursor</span>
@@ -76,6 +76,7 @@
           <span class="agent"><img src="assets/opencode.svg" alt="" width="20" height="20">OpenCode</span>
           <span class="agent"><img src="assets/kimi.svg" alt="" width="20" height="20">Kimi</span>
           <span class="agent"><img src="assets/grok.svg" alt="" width="20" height="20">Grok</span>
+          <p class="agents-note"><strong>Ferries into:</strong> Claude Code, Codex, OpenCode, Grok, Pi and oh-my-pi, written in each agent's own session format.</p>
         </div>
       </div>
     </section>
@@ -264,6 +265,12 @@
           </div>
         </div>
         <p class="dl-note">The desktop app is one binary. The shared server is a container image, <code>ghcr.io/agentferry/agentferry-server:latest</code>, for linux/amd64 and linux/arm64.</p>
+        <div class="note">
+          <strong>macOS says “AgentFerry is damaged and can’t be opened.”</strong>
+          <p>The build is not signed with an Apple Developer ID or notarized, so Gatekeeper quarantines the app. The download is intact — macOS is refusing an unsigned app, not reporting a corrupt zip. After moving <strong>AgentFerry.app</strong> to Applications, clear the flag once:</p>
+          <div class="snippet"><pre>xattr -dr com.apple.quarantine /Applications/AgentFerry.app</pre></div>
+          <p>Then open the app normally. Right-click → Open covers an “unidentified developer” prompt, not “damaged”. To rule out a bad download, compare <code>shasum -a 256 agentferry-macos-arm64.zip</code> (or <code>-amd64</code>) with <code>SHA256SUMS.txt</code> from the same release.</p>
+        </div>
       </div>
     </section>
 
