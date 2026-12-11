@@ -10,14 +10,22 @@ package gui
 // project is a folder some session of an agent's names as its cwd.
 
 import (
+	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/agentferry/agentferry/engine/internal/agent"
 	"github.com/agentferry/agentferry/engine/internal/lazyre"
+	"github.com/agentferry/agentferry/engine/internal/library"
+	"github.com/agentferry/agentferry/engine/internal/projectfork"
 	"github.com/agentferry/agentferry/engine/internal/sessions"
 )
 
@@ -45,6 +53,10 @@ type projectSessionJSON struct {
 
 type projectJSON struct {
 	Cwd string `json:"cwd"`
+	// Name is the project's name as an agent shows it, where that is not the
+	// folder's own name (Desktop's Cowork folderMountNames); the page falls
+	// back to the folder's name.
+	Name string `json:"name,omitempty"`
 	// Remote is the git origin that made this one project with another
 	// folder elsewhere ("host/owner/repo"), when the folder is a repository
 	// with an origin; "" when it is not.
@@ -53,13 +65,18 @@ type projectJSON struct {
 	Agents   []projectAgentJSON   `json:"agents"`
 	Latest   projectSessionJSON   `json:"latest"`
 	Recent   []projectSessionJSON `json:"recent"`
+	// Fork is the project's newest recorded switch, which its row can put
+	// back (projectfork).
+	Fork *projectfork.ForkInfo `json:"fork,omitempty"`
 }
 
 // projectLook is an agent as a row names it, for one the page carries a
 // session on to that has no session here (a carry's target).
 type projectLook struct {
-	Name string `json:"name"`
-	Icon string `json:"icon"`
+	// Agent is the agent's id, on the targets a project can be switched to.
+	Agent string `json:"agent,omitempty"`
+	Name  string `json:"name"`
+	Icon  string `json:"icon"`
 }
 
 func projectRoutes(mux *http.ServeMux, w Windows) {
@@ -105,10 +122,13 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 			// Looks: every agent a project or a carry can name, as its row
 			// names it
 			Looks map[string]projectLook `json:"looks,omitempty"`
+			// Targets: the agents a project can be switched to, the ones
+			// found on this computer, as their rows name them
+			Targets []projectLook `json:"targets,omitempty"`
 			// Reads: which agents' sessions may be read; the page asks
 			// first when nothing is decided, as Sessions does
 			Reads readsJSON `json:"reads"`
-		}{Projects: []projectJSON{}, Home: home, Looks: map[string]projectLook{}, Reads: readsNow()}
+		}{Projects: []projectJSON{}, Home: home, Looks: map[string]projectLook{}, Targets: []projectLook{}, Reads: readsNow()}
 		for id, l := range looks {
 			out.Looks[id] = projectLook{Name: l.Shared, Icon: l.Icon}
 		}
@@ -123,7 +143,19 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 			if len(convs) == 0 {
 				continue
 			}
-			p := projectJSON{Cwd: cwd, Remote: g.remote, Sessions: len(convs), Agents: []projectAgentJSON{}, Recent: []projectSessionJSON{}}
+			// the name its agent shows the project by, when it is not the
+			// folder's own (Desktop's Cowork sessions name their folders)
+			name := ""
+			for _, s := range convs {
+				if s.ProjectName != "" {
+					name = s.ProjectName
+					break
+				}
+			}
+			p := projectJSON{Cwd: cwd, Name: name, Remote: g.remote, Sessions: len(convs), Agents: []projectAgentJSON{}, Recent: []projectSessionJSON{}}
+			if fork, err := projectfork.Last(cwd); err == nil {
+				p.Fork = fork
+			}
 			at := map[string]int{}
 			for i, s := range convs {
 				j := projectSessionJSON{Agent: s.Agent, ID: s.ID, Title: s.Title, Last: s.Last, Carry: s.Carry}
@@ -188,8 +220,302 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 			}
 			return a.Cwd < b.Cwd
 		})
+		out.Targets = switchTargets(out.Projects)
 		writeJSON(rw, out)
 	})
+
+	// GET /api/projects/switch: what giving a project to another agent would
+	// do, as the page shows it before anything is written. The newest
+	// conversation that agent can go on in is offered with it.
+	mux.HandleFunc("GET /api/projects/switch", func(rw http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		req, err := switchRequest(q.Get("cwd"), q.Get("from"), q.Get("to"))
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		plan, err := projectfork.Plan(req)
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, switchAnswer(withConversationNote(plan, q.Get("cwd"), q.Get("from"), q.Get("to")), nil))
+	})
+
+	// POST /api/projects/switch: the switch the page previewed, made. The
+	// newest conversation is carried over only when the page asked for it.
+	mux.HandleFunc("POST /api/projects/switch", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Cwd, From, To string
+			Carry         bool
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		req, err := switchRequest(in.Cwd, in.From, in.To)
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		req.Carry = in.Carry
+		var carry func(projectfork.Relay) (projectfork.Session, error)
+		if in.Carry {
+			if req.Relay == nil {
+				fail(rw, errors.New("this conversation can't go on in that agent"))
+				return
+			}
+			relay := *req.Relay
+			carry = func(projectfork.Relay) (projectfork.Session, error) {
+				s, ok := sessions.Find(relay.Agent, relay.ID)
+				if !ok {
+					return projectfork.Session{}, errors.New("the conversation is no longer there")
+				}
+				c, err := sessions.CarryOver(s, in.To)
+				if err != nil {
+					return projectfork.Session{}, err
+				}
+				return projectfork.Session{Agent: c.Agent, ID: c.ID, Path: c.Path, Command: c.Command}, nil
+			}
+		}
+		applied, err := projectfork.Apply(req, carry)
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, switchAnswer(withConversationNote(applied.Result, in.Cwd, in.From, in.To), &applied))
+	})
+
+	// POST /api/projects/switch/undo: the folder's newest switch put back —
+	// its files restored, what it copied taken away, and its carried
+	// conversation removed.
+	mux.HandleFunc("POST /api/projects/switch/undo", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct{ Cwd, ID string }
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		u, err := projectfork.Undo(in.Cwd, in.ID)
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, u)
+	})
+}
+
+// withConversationNote says how many conversations are left behind: all of
+// them when none can go on in the target agent, or every one but the newest
+// when that one is carried — a switch is not silent about them (the plan's
+// F-025).
+func withConversationNote(plan projectfork.Result, cwd, from, to string) projectfork.Result {
+	defer sessions.OneListing()()
+	list := sessions.List(sessions.All)
+	var mine []sessions.Session
+	for _, s := range list {
+		if sameFolder(s.Cwd, cwd) && s.Agent == from {
+			mine = append(mine, s)
+		}
+	}
+	mine = sessions.Conversations(mine)
+	name := to
+	if l, ok := agentLooks()[to]; ok {
+		name = l.Shared
+	}
+	if plan.Relay != nil {
+		if others := len(mine) - 1; others > 0 {
+			plan.Items = append(plan.Items, projectfork.Item{Kind: projectfork.Conversation, Action: projectfork.Unsupported,
+				Note: fmt.Sprintf("%d other conversation(s) here stay with %s", others, name)})
+		}
+		return plan
+	}
+	if len(mine) == 0 {
+		return plan
+	}
+	note := fmt.Sprintf("%d conversation(s) here can't be converted to %s", len(mine), name)
+	plan.Items = append(plan.Items, projectfork.Item{Kind: projectfork.Conversation, Action: projectfork.Unsupported, Note: note})
+	return plan
+}
+
+// switchAnswer is a plan as the page reads it: its items, and the names of
+// the two agents, with a made switch's record when one was made.
+func switchAnswer(plan projectfork.Result, applied *projectfork.Applied) any {
+	looks := agentLooks()
+	name := func(id string) string {
+		if l, ok := looks[id]; ok {
+			return l.Shared
+		}
+		return id
+	}
+	out := struct {
+		projectfork.Result
+		FromName string                `json:"fromName"`
+		ToName   string                `json:"toName"`
+		Fork     *projectfork.ForkInfo `json:"fork,omitempty"`
+		Session  *projectfork.Session  `json:"session,omitempty"`
+	}{Result: plan, FromName: name(plan.From), ToName: name(plan.To)}
+	if applied != nil {
+		out.Fork, out.Session = &applied.Fork, applied.Session
+	}
+	return out
+}
+
+// sameFolder says whether two paths name one folder. Windows and macOS
+// write a path's case as the code that made it did (D:\work here, d:\work
+// there), and one folder's sessions may carry both.
+func sameFolder(a, b string) bool {
+	if filepath.Clean(a) == filepath.Clean(b) {
+		return true
+	}
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
+	}
+	return false
+}
+
+// switchRequest checks a switch's folder and agents against the listing,
+// so a page can only give a folder some session of the source agent's ran
+// in to an agent agentferry knows, and finds the conversation to carry.
+func switchRequest(cwd, from, to string) (projectfork.Request, error) {
+	if strings.TrimSpace(cwd) == "" || from == "" || to == "" {
+		return projectfork.Request{}, errors.New("the folder and both agents are needed")
+	}
+	if !switcher(to) {
+		return projectfork.Request{}, fmt.Errorf("agentferry can't give a project to %s", to)
+	}
+	defer sessions.OneListing()()
+	list := sessions.List(sessions.All)
+	mine := false
+	for _, s := range list {
+		if sameFolder(s.Cwd, cwd) && s.Agent == from {
+			mine = true
+			break
+		}
+	}
+	if !mine {
+		return projectfork.Request{}, errors.New("no session of that agent's ran in this folder")
+	}
+	req := projectfork.Request{Dir: cwd, From: from, To: to}
+	req.Relay = newestRelay(list, cwd, from, to)
+	// a project with no instructions file gets one made from what
+	// agentferry knows of it, so the target has a project memory to read
+	req.Seed = projectSeed(cwd, list)
+	return req, nil
+}
+
+// projectSeed is the memory a project with no instructions file is given:
+// its name, its folder, the agents that worked there and the newest
+// conversations' titles. It is written into the source agent's own
+// instructions file, then carried to the target like the project's text.
+func projectSeed(cwd string, list []sessions.Session) string {
+	name := filepath.Base(filepath.Clean(cwd))
+	if name == "." || name == string(filepath.Separator) || name == "" {
+		name = cwd
+	}
+	looks := agentLooks()
+	var mine []sessions.Session
+	agents := []string{}
+	seenAgent := map[string]bool{}
+	for _, s := range list {
+		if !sameFolder(s.Cwd, cwd) {
+			continue
+		}
+		mine = append(mine, s)
+		if !seenAgent[s.Agent] {
+			seenAgent[s.Agent] = true
+			n := s.Agent
+			if l, ok := looks[s.Agent]; ok {
+				n = l.Shared
+			}
+			agents = append(agents, n)
+		}
+	}
+	mine = sessions.Conversations(mine)
+	sort.SliceStable(mine, func(i, j int) bool { return mine[i].Last.After(mine[j].Last) })
+
+	var b strings.Builder
+	fmt.Fprintf(&b, "# %s\n\n", name)
+	b.WriteString("<!-- agentferry: this project's memory seed -->\n")
+	fmt.Fprintf(&b, "Folder: %s\n", cwd)
+	if len(agents) > 0 {
+		fmt.Fprintf(&b, "Agents here: %s\n", strings.Join(agents, ", "))
+	}
+	seen := map[string]bool{}
+	var lines []string
+	for _, s := range mine {
+		title := strings.Join(strings.Fields(s.Title), " ")
+		if title == "" || seen[title] {
+			continue
+		}
+		seen[title] = true
+		if len(lines) == 5 {
+			break
+		}
+		when := ""
+		if !s.Last.IsZero() {
+			when = " (" + s.Last.Format("2006-01-02") + ")"
+		}
+		lines = append(lines, "- "+title+when)
+	}
+	if len(lines) > 0 {
+		b.WriteString("\nRecent work:\n")
+		for _, l := range lines {
+			b.WriteString(l + "\n")
+		}
+	}
+	return b.String()
+}
+
+// switcher says whether agentferry can give a project to an agent.
+func switcher(id string) bool {
+	return library.ProjectInstrFile(id) != "" || library.ProjectMCPFile(id) != "" ||
+		library.ProjectSkillsDir(id) != "" || library.ProjectSubagentsDir(id) != ""
+}
+
+// switchTargets is the agents a project can be switched to: the ones found
+// on this computer that agentferry can give a project to, and any agent
+// that already worked in one of the projects listed.
+func switchTargets(projects []projectJSON) []projectLook {
+	seen := map[string]bool{}
+	out := []projectLook{}
+	add := func(id, name, icon string) {
+		if id == "" || seen[id] || !switcher(id) {
+			return
+		}
+		seen[id] = true
+		out = append(out, projectLook{Agent: id, Name: name, Icon: icon})
+	}
+	for _, a := range agent.Detected() {
+		add(a.ID, a.SharedName(), a.Icon)
+	}
+	for _, p := range projects {
+		for _, a := range p.Agents {
+			add(a.Agent, a.Name, a.Icon)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// newestRelay is the newest conversation of from's in cwd that can go on
+// in to, when there is one.
+func newestRelay(list []sessions.Session, cwd, from, to string) *projectfork.Relay {
+	var mine []sessions.Session
+	for _, s := range list {
+		if sameFolder(s.Cwd, cwd) && s.Agent == from {
+			mine = append(mine, s)
+		}
+	}
+	mine = sessions.Conversations(mine)
+	sort.SliceStable(mine, func(i, j int) bool { return mine[i].Last.After(mine[j].Last) })
+	for _, s := range mine {
+		for _, c := range s.Carry {
+			if c.Agent == to && c.Convert {
+				return &projectfork.Relay{Agent: s.Agent, ID: s.ID, Title: s.Title, Last: s.Last}
+			}
+		}
+	}
+	return nil
 }
 
 // projectRecent is how many of a project's newest sessions its row's fold

@@ -79,6 +79,14 @@ func ProjectInstrFile(agentID string) string {
 	return ""
 }
 
+// ProjectInstrNames are the files, in a project, an agent looks for the
+// project's instructions in, the first it reads first: nil for one
+// agentferry can't give a project's instructions to. A carried-over
+// project looks through them for the file that is there.
+func ProjectInstrNames(agentID string) []string {
+	return slices.Clone(projectInstrNames[agentID])
+}
+
 // projectInstrRel is the file, relative to dir, agent id reads the
 // project's instructions from there: the first of its names there is,
 // else the first. renamed is the name its settings' context.fileName
