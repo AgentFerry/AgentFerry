@@ -121,6 +121,15 @@ func TestKimiCodeTranscriptOrder(t *testing.T) {
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("parts:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
+	var parent string
+	for _, p := range tr.Parts {
+		if p.Kind == "tool_result" && p.Name == "Grep" {
+			parent = p.Parent
+		}
+	}
+	if parent != "p" {
+		t.Fatalf("kimi tool result parent %q, want the event's parentUuid", parent)
+	}
 
 	// search reads the same parts
 	h, found, err := SearchSession(context.Background(), s, NeedleOf("haystack"))

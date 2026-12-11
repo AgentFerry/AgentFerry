@@ -55,6 +55,7 @@ type kimiLine struct {
 		Result struct {
 			Output json.RawMessage `json:"output"`
 		} `json:"result"`
+		ParentUUID json.RawMessage `json:"parentUuid"`
 	} `json:"event"`
 	Message struct {
 		Role    string `json:"role"`
@@ -155,7 +156,9 @@ func kimiParts(l kimiLine, names map[string]string) []Part {
 			names[e.ToolCallID] = e.Name
 			return []Part{{Role: "assistant", Kind: "tool_use", Name: e.Name, Text: pretty(e.Args)}}
 		case "tool.result":
-			return []Part{{Role: "tool", Kind: "tool_result", Name: names[e.ToolCallID], Text: resultText(e.Result.Output)}}
+			p := Part{Role: "tool", Kind: "tool_result", Name: names[e.ToolCallID], Text: resultText(e.Result.Output)}
+			p.Parent = jsonStringField(e.ParentUUID)
+			return []Part{p}
 		}
 	case "context.append_message":
 		if l.Time != 0 {

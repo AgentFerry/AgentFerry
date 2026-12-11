@@ -457,15 +457,27 @@ func almaTranscript(s Session, add func(bool, Part) bool) error {
 	if db == nil {
 		return ErrNoTranscript
 	}
-	rows, err := db.Query(`SELECT message, COALESCE(timestamp, ''), COALESCE(metadata, '{}'), COALESCE(parent_tool_call_id, '')
+	rows, err := db.Query(`SELECT message, COALESCE(timestamp, ''), COALESCE(metadata, '{}'), COALESCE(parent_tool_call_id, ''), COALESCE(parent_id, '')
 		FROM chat_messages WHERE thread_id = ? ORDER BY timestamp, rowid`, id)
+	if err != nil {
+		rows, err = db.Query(`SELECT message, COALESCE(timestamp, ''), COALESCE(metadata, '{}'), COALESCE(parent_tool_call_id, '')
+			FROM chat_messages WHERE thread_id = ? ORDER BY timestamp, rowid`, id)
+	}
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
+	cols, _ := rows.Columns()
+	wide := len(cols) >= 5
 	for rows.Next() {
-		var raw, at, meta, parent string
-		if rows.Scan(&raw, &at, &meta, &parent) != nil {
+		var raw, at, meta, parent, msgParent string
+		var scanErr error
+		if wide {
+			scanErr = rows.Scan(&raw, &at, &meta, &parent, &msgParent)
+		} else {
+			scanErr = rows.Scan(&raw, &at, &meta, &parent)
+		}
+		if scanErr != nil {
 			continue
 		}
 		var md almaMeta
@@ -484,7 +496,7 @@ func almaTranscript(s Session, add func(bool, Part) bool) error {
 			} `json:"parts"`
 		}
 		if json.Unmarshal([]byte(raw), &m) != nil {
-			if !add(false, Part{Kind: "unknown", Extra: raw, At: at}) {
+			if !add(false, Part{Kind: "unknown", Extra: raw, At: at, Parent: msgParent}) {
 				return nil
 			}
 			continue
@@ -498,7 +510,7 @@ func almaTranscript(s Session, add func(bool, Part) bool) error {
 			by = "subagent"
 		}
 		if len(m.Parts) == 0 {
-			if !add(role == "user", Part{Role: role, Kind: "unknown", Extra: raw, At: at, By: by}) {
+			if !add(role == "user", Part{Role: role, Kind: "unknown", Extra: raw, At: at, By: by, Parent: msgParent}) {
 				return nil
 			}
 			continue
@@ -506,6 +518,9 @@ func almaTranscript(s Session, add func(bool, Part) bool) error {
 		for _, p := range m.Parts {
 			for _, part := range almaOne(role, by, p.Type, p.Text, p.ToolName, p.Input, p.Output) {
 				part.At = at
+				if part.Parent == "" {
+					part.Parent = msgParent
+				}
 				if !add(role == "user", part) {
 					return nil
 				}
