@@ -237,6 +237,42 @@ func TestDesktopCoworkProjects(t *testing.T) {
 	}
 }
 
+// TestDesktopCodeSessionsProject: Desktop 1.1.4498 moved a session's records
+// and its own Claude Code folder to claude-code-sessions; the session is
+// still read, and its sandbox cwd gives way to the folder the user picked.
+func TestDesktopCodeSessionsProject(t *testing.T) {
+	setup(t)
+	data := t.TempDir()
+	old, held := callDesktopDirs, desktopTitlesHeld
+	callDesktopDirs, desktopTitlesHeld = func() []string { return []string{data} }, 0
+	t.Cleanup(func() { callDesktopDirs, desktopTitlesHeld = old, held; Reset() })
+	const id = "eeeeeeee-0000-4000-8000-000000000001"
+	folder := filepath.Join("D:", "work", "agent-session-switch")
+	root := filepath.Join(data, "claude-code-sessions", "account", "org", "local_"+id)
+	cwd := filepath.Join(root, "host-cwd")
+	line, _ := json.Marshal(map[string]any{
+		"parentUuid": nil, "isSidechain": false, "type": "user",
+		"message": map[string]any{"role": "user", "content": "hi"},
+		"uuid":    "u", "timestamp": "2026-09-20T10:00:00.000Z",
+		"cwd": cwd, "sessionId": id,
+	})
+	writeDesktopTitle(t, filepath.Join(root, ".claude", "projects", "session", id+".jsonl"), string(line)+"\n")
+	meta, _ := json.Marshal(map[string]any{
+		"sessionId": "local_" + id, "cliSessionId": id, "title": "Code session",
+		"userSelectedFolders": []string{folder},
+		"folderMountNames":    map[string]string{folder: "agent-session-switch"},
+	})
+	writeDesktopTitle(t, root+".json", string(meta))
+	Reset()
+	s, ok := Get("claude-desktop:" + id)
+	if !ok || s.Cwd != folder || s.CwdFrom != "desktop-folders" || s.ProjectName != "agent-session-switch" {
+		t.Fatalf("Code session project: %+v, found %v; want %q", s, ok, folder)
+	}
+	if !coworkSandbox(cwd) || coworkSandbox(`D:\work\proj`) {
+		t.Fatalf("coworkSandbox did not tell a claude-code-sessions sandbox from a project folder")
+	}
+}
+
 func writeDesktopTitle(t *testing.T, path, body string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {

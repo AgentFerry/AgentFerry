@@ -6,6 +6,7 @@ package sessions
 // not be read — instead of the Sessions page quietly listing less.
 
 import (
+	"path/filepath"
 	"sort"
 	"time"
 )
@@ -57,6 +58,18 @@ func ScanHealth() Health {
 	for _, loc := range StoreLocations() {
 		h := get(loc.Agent)
 		h.Roots = append(h.Roots, loc.Roots...)
+	}
+	// Desktop's folders are not a store of one agent's CLI, but its Code and
+	// Cowork sessions are read from them; showing both kinds says whether a
+	// Desktop update moved the records (local-agent-mode-sessions to
+	// claude-code-sessions in 1.1.4498).
+	if Reads("claude-desktop") {
+		h := get("claude-desktop")
+		for _, d := range DesktopDataDirs() {
+			for _, kind := range desktopSessionKinds {
+				h.Roots = append(h.Roots, filepath.Join(d, kind))
+			}
+		}
 	}
 	for _, f := range allFiles() {
 		h := get(f.agent)
