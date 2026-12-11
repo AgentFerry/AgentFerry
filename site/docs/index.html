@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Docs - AgentFerry</title>
+  <meta name="description" content="AgentFerry documentation: the desktop app, the shared server, deployment on a NAS or VPS, the API, backups and upgrades.">
+  <link rel="canonical" href="https://useagentferry.com/docs/">
+  <link rel="icon" type="image/svg+xml" href="../assets/icon.svg">
+  <link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <div data-nav-sentinel></div>
+
+  <header class="nav">
+    <div class="wrap nav-in">
+      <a class="brand" href="../" aria-label="AgentFerry home">
+        <img src="../assets/icon.svg" alt="" width="30" height="30">
+        AgentFerry
+      </a>
+      <nav class="nav-links" id="primary-nav" aria-label="Primary">
+        <a href="../#features">Features</a>
+        <a href="../#server">Server</a>
+        <a href="../#compare">Compare</a>
+        <a href="../#downloads">Downloads</a>
+        <a href="./" aria-current="page">Docs</a>
+        <a href="../zh/docs/">中文</a>
+      </nav>
+      <div class="nav-actions">
+        <a class="btn btn-ghost btn-sm" href="https://github.com/AgentFerry/AgentFerry">GitHub</a>
+        <a class="btn btn-primary btn-sm" href="../#downloads">Download</a>
+        <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="primary-nav" aria-label="Menu">
+          <span></span><span></span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="docs-hero">
+      <div class="wrap">
+        <h1>Documentation</h1>
+        <p>Two tracks: the app on your machine, and the server you host yourself. The full reference lives in the repository and ships with the source.</p>
+      </div>
+    </section>
+
+    <div class="wrap docs-grid">
+      <section class="docs-col">
+        <h2>The app</h2>
+        <p>Install, scan, ferry and configure the desktop app.</p>
+        <div class="doc-list">
+          <a href="guide.html">Client guide: window, tray, TUI, web, CLI <span>On this site</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry#download-and-run">Download and run <span>README</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/docs/DOCKER.md">Run the app in Docker on a NAS <span>Guide</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry#what-it-does">Projects, sessions, ferry, memory <span>README</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/engine/docs/subsystems/memory.md">Memory <span>Reference</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/engine/docs/subsystems/gateway-routing.md">Gateway and routing <span>Reference</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/engine/docs/reference.md">CLI and settings <span>Reference</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/docs/PRIVACY.md">Privacy <span>Policy</span></a>
+        </div>
+      </section>
+
+      <section class="docs-col">
+        <h2>The server</h2>
+        <p>A service several computers share, on your own hardware.</p>
+        <div class="doc-list">
+          <a href="server.html">Server guide: Docker, NAS, TLS, upgrade <span>On this site</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/README.md#deploy-the-shared-server-nas-or-vps">Deploy on a NAS or VPS <span>Step by step</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/server/README.md">Server reference <span>README</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/server/README.md#profiles">Compose profiles <span>Reference</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/server/README.md#upgrading">Upgrading <span>Reference</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/server/README.md#backups">Backup and restore <span>Reference</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/server/README.md#api-v2">API, /v2 <span>Reference</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/docs/PORTS.md">Ports <span>Policy</span></a>
+        </div>
+      </section>
+
+      <section class="docs-col">
+        <h2>About the project</h2>
+        <p>How AgentFerry is built and where it comes from.</p>
+        <div class="doc-list">
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/README.md">README <span>Overview</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/docs/RESEARCH-CLAUDE-MEM.md">Research: claude-mem <span>Notes</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/engine/README.md">Engine and upstream <span>Notes</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/docs/RELEASING.md">Releasing <span>Guide</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/CONTRIBUTING.md">Contributing <span>Guide</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/LICENSE">License <span>MIT</span></a>
+        </div>
+      </section>
+
+      <section class="docs-col">
+        <h2>Source</h2>
+        <p>The site, the app and the server are in one repository.</p>
+        <div class="doc-list">
+          <a href="https://github.com/AgentFerry/AgentFerry">AgentFerry repository <span>GitHub</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/tree/main/site">This site <span>site/</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/tree/main/server">Shared server <span>server/</span></a>
+          <a href="https://github.com/AgentFerry/AgentFerry/releases">Releases and checksums <span>GitHub</span></a>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap">
+      <div class="footer-in">
+        <div>
+          <a class="brand" href="../">
+            <img src="../assets/icon.svg" alt="" width="30" height="30">
+            AgentFerry
+          </a>
+          <p style="margin-top:10px;max-width:34ch">A local-first library and a loss-aware ferry between coding agents.</p>
+        </div>
+        <nav aria-label="Footer">
+          <a href="../#features">Features</a>
+          <a href="../#server">Server</a>
+          <a href="../#downloads">Downloads</a>
+          <a href="./">Docs</a>
+          <a href="https://github.com/AgentFerry/AgentFerry">GitHub</a>
+          <a href="https://github.com/AgentFerry/AgentFerry/releases">Releases</a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/docs/PRIVACY.md">Privacy</a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/LICENSE">License</a>
+        </nav>
+      </div>
+      <p class="footer-small">© 2026 AgentFerry. MIT licensed. Not affiliated with Magpie.</p>
+    </div>
+  </footer>
+
+  <script src="../assets/site.js" defer></script>
+</body>
+</html>

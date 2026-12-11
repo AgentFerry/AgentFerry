@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>客户端使用指南 - AgentFerry</title>
+  <meta name="description" content="AgentFerry 使用指南：第一次启动、项目、会话书架、摆渡对话、记忆、Library、网关，以及窗口、托盘、TUI、Web UI 与 CLI。">
+  <link rel="canonical" href="https://useagentferry.com/zh/docs/guide.html">
+  <link rel="icon" type="image/svg+xml" href="../../assets/icon.svg">
+  <link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+  <a class="skip" href="#main">跳到正文</a>
+  <div data-nav-sentinel></div>
+
+  <header class="nav">
+    <div class="wrap nav-in">
+      <a class="brand" href="../" aria-label="AgentFerry 首页">
+        <img src="../../assets/icon.svg" alt="" width="30" height="30">
+        AgentFerry
+      </a>
+      <nav class="nav-links" id="primary-nav" aria-label="主导航">
+        <a href="../#features">功能</a>
+        <a href="../#server">服务端</a>
+        <a href="../#compare">对比</a>
+        <a href="../#downloads">下载</a>
+        <a href="./" aria-current="page">文档</a>
+        <a href="../../docs/guide.html">English</a>
+      </nav>
+      <div class="nav-actions">
+        <a class="btn btn-ghost btn-sm" href="https://github.com/AgentFerry/AgentFerry">GitHub</a>
+        <a class="btn btn-primary btn-sm" href="../#downloads">下载</a>
+        <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="primary-nav" aria-label="菜单">
+          <span></span><span></span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="docs-hero">
+      <div class="wrap">
+        <h1>客户端使用指南</h1>
+        <p>同一个应用，五种入口：窗口、托盘、终端、浏览器和命令行。先从窗口开始，其余入口都是同一个进程。</p>
+      </div>
+    </section>
+
+    <div class="wrap guide">
+      <aside class="toc" aria-label="本页目录">
+        <strong>本页目录</strong>
+        <a href="#first-launch">第一次启动</a>
+        <a href="#projects">项目</a>
+        <a href="#sessions">会话书架</a>
+        <a href="#ferry">摆渡对话</a>
+        <a href="#memory">记忆</a>
+        <a href="#library">Library</a>
+        <a href="#gateway">网关</a>
+        <a href="#window">窗口</a>
+        <a href="#tray">托盘</a>
+        <a href="#tui">TUI</a>
+        <a href="#web">Web UI</a>
+        <a href="#cli">CLI</a>
+        <a href="#data">数据与隐私</a>
+      </aside>
+
+      <article class="article">
+        <section id="first-launch">
+          <h2>第一次启动</h2>
+          <p>从<a href="../#downloads">下载页</a>取得对应平台的构建，或者从源码编译。应用就是一个二进制：没有安装器，没有独立后台服务，也没有需要额外安装的运行时。</p>
+          <p>第一次运行时会询问可以读取哪些 agent 的会话存储。<strong>允许所选</strong>只扫描你勾选的 agent，<strong>全部允许</strong>读取它认识的所有存储。源存储始终只读打开，这个选择之后可以在设置里修改。</p>
+          <p>窗口打开在项目页：这台电脑上各个 agent 工作过的文件夹，以及每个文件夹里跑过哪些 agent、最新的对话是什么。</p>
+        </section>
+
+        <section id="projects">
+          <h2>项目</h2>
+          <p>每一行是一个文件夹，显示在这里工作过的 agent、各自的会话数量，以及最新会话的时间。展开一行可以看到最近的会话；完整列表始终在会话页。</p>
+          <p>项目上的 <strong>Continue in</strong> 按钮会把最新的对话摆渡到另一个 agent。菜单只列出这台电脑上已安装的 agent，因为目标端必须存在，才能接收这段会话。</p>
+          <p>项目可以选择只看某一个 agent，也可以按文件夹名搜索。</p>
+        </section>
+
+        <section id="sessions">
+          <h2>会话书架</h2>
+          <p>会话页把机器上每个 agent 的会话收进一个库：标题、项目、agent、工具、token、成本，以及全文搜索。扫描不会写入源存储。</p>
+          <p>每个 agent 的存储位置按顺序确认：你指定的路径、agent 自己的配置、平台默认值。会话页的<strong>存储位置</strong>对话框会说明当前用的是哪一个、为什么，并允许你指向搬走了的存储。</p>
+          <p>打开一段会话可以阅读全文、查看用量，或者选择目标 agent 进行摆渡。</p>
+        </section>
+
+        <section id="ferry">
+          <h2>摆渡对话</h2>
+          <p>选中会话，选择目标 agent，在写入之前先读<strong>连续性报告</strong>。报告会说明哪些内容会保留、哪些会被改写、哪些目标端没有对应位置。</p>
+          <ul class="bullets">
+            <li>原生写入器会在目标端创建新会话，带自己的 ID 和指向源会话的父链接。</li>
+            <li>源会话永远不会被修改、改名或删除。</li>
+            <li>目标端没有原生写入器时，退回到一份可以直接阅读和携带的显式交接包。</li>
+          </ul>
+          <p>摆渡是页面动作：在项目或会话上点 <strong>Continue in</strong>。CLI 可以列出和读取会话（<code>agentferry sessions</code>、<code>agentferry sessions show</code>），但不负责写入摆渡。</p>
+          <div class="note"><strong>目标端必须已安装。</strong> 菜单只提供这台电脑真正能打开并写入的 agent。先安装目标 agent，再摆渡。</div>
+        </section>
+
+        <section id="memory">
+          <h2>记忆</h2>
+          <p>项目事实、决策和约定与 transcript 分开保存。记忆会以受管区块写入目标 agent 自己的记忆文件，所以在 AgentFerry 之外也能看见、也能编辑。</p>
+          <p>记忆会随摆渡一起走，所以新会话一开始就带着项目上下文，而不是一张白纸。</p>
+        </section>
+
+        <section id="library">
+          <h2>Library</h2>
+          <p>instructions、MCP server 和 skill 只写一次，就从一处写进所有 agent。前面还可以放一个统一的 MCP router 端点，让每个 agent 只指向一个地址。</p>
+          <p>服务端也可以为所有连接的电脑保存一份资源库；客户端在服务器页面把条目保存为 JSON。</p>
+        </section>
+
+        <section id="gateway">
+          <h2>网关</h2>
+          <p>所有 agent 的模型只在一个地方选：供应商与密钥、路由组、订阅账号与额度、预算与用量历史都在这里。</p>
+          <div class="snippet"><pre>agentferry ls                      <span class="c"># 这台电脑检测到的 agent</span>
+agentferry claude deepseek/deepseek-chat
+agentferry codex effort high
+agentferry providers               <span class="c"># 主机、密钥、模型、使用者</span>
+agentferry groups                  <span class="c"># 路由组</span>
+agentferry accounts                <span class="c"># 订阅额度</span></pre></div>
+        </section>
+
+        <section id="window">
+          <h2>窗口</h2>
+          <p>桌面应用，同时带一个菜单栏图标。</p>
+          <div class="snippet"><pre>agentferry</pre></div>
+        </section>
+
+        <section id="tray">
+          <h2>托盘</h2>
+          <p>只启动菜单栏图标、打开快捷面板，或者让它随登录启动。</p>
+          <div class="snippet"><pre>agentferry tray
+agentferry panel
+agentferry autostart on
+agentferry autostart off</pre></div>
+        </section>
+
+        <section id="tui">
+          <h2>TUI</h2>
+          <p>在终端里使用整个应用。加 <code>--gateway</code> 时会在打开期间提供网关，并隐藏 Agents 页面；在容器里、或者机器上没有任何 agent 时，这个模式会自动打开。</p>
+          <div class="snippet"><pre>agentferry tui
+agentferry tui --gateway</pre></div>
+        </section>
+
+        <section id="web">
+          <h2>Web UI</h2>
+          <p>在浏览器里使用应用的窗口和网关。适合 WSL、通过 SSH 连接的无桌面服务器，或者 NAS。默认只监听回环，并打印一个带新密钥的链接。</p>
+          <div class="snippet"><pre>agentferry web
+agentferry web --addr 127.0.0.1:17630 --no-open
+agentferry web --lan --tls-cert cert.pem --tls-key key.pem</pre></div>
+          <p>设置 <code>AGENTFERRY_WEB_KEY</code>（16 位以上字母、数字、<code>-</code>、<code>.</code>、<code>_</code>、<code>~</code>）可以让密钥跨次运行保持不变；不设置时每次运行都会生成新密钥。放在反向代理后面时，设置 <code>AGENTFERRY_WEB_URL</code>，打印出来的链接会使用公网地址。</p>
+          <div class="note"><strong>对外暴露要明确。</strong> <code>--lan</code> 和 TLS 都是显式选择。桌面应用放进容器的做法见 Docker 指南；多台电脑共享的服务见<a href="server.html">服务端指南</a>。</div>
+        </section>
+
+        <section id="cli">
+          <h2>CLI</h2>
+          <p>页面上的每个动作都能脚本化。几个常用起点：</p>
+          <div class="snippet"><pre>agentferry save work               <span class="c"># 保存所有 agent 的设置快照</span>
+agentferry use work
+agentferry backup --no-keys backup.af
+agentferry library sync
+agentferry artifacts --json
+agentferry archive push
+agentferry archive list</pre></div>
+          <p><code>agentferry &lt;command&gt; --help</code> 会解释任何命令或 agent 字段。配置快照、供应商、路由组、账号、资源库、备份和归档都有各自的命令。</p>
+        </section>
+
+        <section id="data">
+          <h2>数据与隐私</h2>
+          <p>AgentFerry 把自己文件放在 <code>~/.config/agentferry</code>；Windows 的缓存目录在 <code>%LOCALAPPDATA%\agentferry</code>。在二进制旁边放一个 <code>.portable</code> 文件即为便携模式。</p>
+          <p>供应商密钥、会话和记忆不会离开本机，除非你自己把同步指向自己的 WebDAV、S3、Azure Blob 或私有 GitHub 仓库。Web UI 只监听回环并要求密钥。没有遥测，也没有托管服务。</p>
+        </section>
+      </article>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap">
+      <div class="footer-in">
+        <div>
+          <a class="brand" href="../">
+            <img src="../../assets/icon.svg" alt="" width="30" height="30">
+            AgentFerry
+          </a>
+          <p style="margin-top:10px;max-width:34ch">本地优先的书架，和一条懂得取舍的 agent 摆渡线。</p>
+        </div>
+        <nav aria-label="页脚">
+          <a href="../#features">功能</a>
+          <a href="../#server">服务端</a>
+          <a href="../#downloads">下载</a>
+          <a href="./">文档</a>
+          <a href="https://github.com/AgentFerry/AgentFerry">GitHub</a>
+          <a href="https://github.com/AgentFerry/AgentFerry/releases">Releases</a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/docs/PRIVACY.md">隐私</a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/LICENSE">许可</a>
+        </nav>
+      </div>
+      <p class="footer-small">© 2026 AgentFerry。MIT 许可。与 magpie 无从属关系。</p>
+    </div>
+  </footer>
+
+  <script src="../../assets/site.js" defer></script>
+</body>
+</html>
