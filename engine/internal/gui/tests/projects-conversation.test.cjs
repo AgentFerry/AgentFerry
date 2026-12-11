@@ -38,6 +38,7 @@ function serve() {
     if (url.pathname === "/api/groups") return json({ groups: [] });
     if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true } });
     if (url.pathname === "/api/projects") return json({ projects: [project], home: "/Users/me", looks: { claude: { name: "Claude", icon: "claude" }, agy: { name: "Agy", icon: "generic" } }, targets: [], reads: { asked: true } });
+    if (url.pathname === "/api/sessions/health") return json({ files: 4, readable: 3, unrecognized: 1, scanned_at: "2026-12-11T00:00:00Z", agents: [{ agent: "claude", roots: ["/tmp/claude"] }] });
     if (url.pathname === "/api/sessions/transcript") return json({ parts, turns: 1 });
     if (url.pathname.startsWith("/api/")) return json({});
     const file = path.join(assets, url.pathname === "/" ? "index.html" : url.pathname);
@@ -61,6 +62,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium"]
     page.on("pageerror", (e) => errors.push(e.message));
     await page.route("**/*", serve());
     await page.goto("http://agentferry.test/?view=projects");
+    await page.locator(".pj-scan").waitFor();
+    assert.match(await page.locator(".pj-scan").innerText(), /1 folders/);
+    assert.match(await page.locator(".pj-scan").innerText(), /1 unrecognized/);
     await page.locator(".pj-row .fold").click();
     const onProjects = () => page.locator("#view-projects").isVisible();
     assert.equal(await onProjects(), true);

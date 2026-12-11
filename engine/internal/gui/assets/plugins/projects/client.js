@@ -14,6 +14,7 @@
 agentferry.plugin("projects", (ctx) => {
   let page = null;
   let data = null;      // /api/projects
+  let scan = null;      // /api/sessions/health, the scan status on this page
   let failed = "";
   let query = "";
   let shownFor = "";    // the query shown was drawn for
@@ -78,6 +79,7 @@ agentferry.plugin("projects", (ctx) => {
     busy = true;
     try {
       data = await api("projects");
+      scan = await api("sessions/health").catch(() => null);
       failed = "";
       drawn = 0;
       // an agent the consent no longer lets this page read leaves the list
@@ -636,6 +638,20 @@ agentferry.plugin("projects", (ctx) => {
     return box;
   }
 
+  // scanLine is the scan status on the Projects page: how many store
+  // folders were looked at, how many session files were read, how many
+  // were not recognized, and when the scan ran.
+  function scanLine() {
+    if (!scan || consentApplies()) return null;
+    const dirs = (scan.agents || []).reduce((n, a) => n + ((a.roots || []).length), 0);
+    const p = el("p", "hint pj-scan");
+    p.textContent = t("{dirs} folders · {files} session files · {read} read · {unrecognized} unrecognized", {
+      dirs, files: scan.files || 0, read: scan.readable || 0, unrecognized: scan.unrecognized || 0,
+    });
+    if (scan.scanned_at) p.title = scan.scanned_at;
+    return p;
+  }
+
   function draw() {
     if (!page) return;
     if (!data && !failed) {
@@ -650,7 +666,8 @@ agentferry.plugin("projects", (ctx) => {
     if (!drawn) drawn = Math.min(SM_PAGE, shown().length);
     const h = head();
     h.classList.add("pj-head");
-    page.replaceChildren(h, ...(data && !consentApplies() ? [scopeBar()] : []), body());
+    const scanRow = scanLine();
+    page.replaceChildren(h, ...(scanRow ? [scanRow] : []), ...(data && !consentApplies() ? [scopeBar()] : []), body());
   }
 
   // redraw draws the list again over the one there, leaving the filter

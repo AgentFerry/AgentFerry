@@ -3,6 +3,7 @@
 agentferry.strings({
   zh: {
     "Search projects": "搜索项目",
+    "{dirs} folders · {files} session files · {read} read · {unrecognized} unrecognized": "{dirs} 个文件夹 · {files} 个会话文件 · 读入 {read} · 未识别 {unrecognized}",
     "No projects yet": "还没有项目",
     "No project matches.": "没有匹配的项目。",
     "The sessions of the agents on this computer show up here, by the folder they ran in.": "这台电脑上各智能体的会话，会按运行所在的文件夹显示在这里。",
@@ -21,6 +22,7 @@ agentferry.strings({
   },
   "zh-TW": {
     "Search projects": "搜尋專案",
+    "{dirs} folders · {files} session files · {read} read · {unrecognized} unrecognized": "{dirs} 個資料夾 · {files} 個會話檔案 · 讀入 {read} · 未辨識 {unrecognized}",
     "No projects yet": "還沒有專案",
     "No project matches.": "沒有符合的專案。",
     "The sessions of the agents on this computer show up here, by the folder they ran in.": "這台電腦上各智慧體的會話，會依執行所在的資料夾顯示在這裡。",
@@ -39,6 +41,7 @@ agentferry.strings({
   },
   ja: {
     "Search projects": "プロジェクトを検索",
+    "{dirs} folders · {files} session files · {read} read · {unrecognized} unrecognized": "{dirs} フォルダー · セッションファイル {files} · 読めた {read} · 未認識 {unrecognized}",
     "No projects yet": "プロジェクトはまだありません",
     "No project matches.": "一致するプロジェクトがありません。",
     "The sessions of the agents on this computer show up here, by the folder they ran in.": "このコンピューター上の各エージェントのセッションが、実行したフォルダーごとにここに表示されます。",
@@ -57,6 +60,7 @@ agentferry.strings({
   },
   de: {
     "Search projects": "Projekte durchsuchen",
+    "{dirs} folders · {files} session files · {read} read · {unrecognized} unrecognized": "{dirs} Ordner · {files} Sitzungsdateien · {read} gelesen · {unrecognized} unerkannt",
     "No projects yet": "Noch keine Projekte",
     "No project matches.": "Kein Projekt passt.",
     "The sessions of the agents on this computer show up here, by the folder they ran in.": "Die Sitzungen der Agenten auf diesem Computer erscheinen hier, nach dem Ordner, in dem sie liefen.",
