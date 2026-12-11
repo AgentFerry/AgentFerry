@@ -10,11 +10,14 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
 
 	"github.com/agentferry/agentferry/engine/internal/lazyre"
+	"github.com/agentferry/agentferry/engine/internal/settings"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -90,12 +93,22 @@ type SessionReport struct {
 // ScanExport is a scan report with no session text and no raw path.
 type ScanExport struct {
 	ScannedAt    time.Time         `json:"scanned_at"`
+	Platform     string            `json:"platform"`
+	Device       string            `json:"device,omitempty"`
 	Files        int               `json:"files"`
 	Parseable    int               `json:"parseable"`
 	Incomplete   int               `json:"incomplete"`
 	Unrecognized int               `json:"unrecognized"`
 	NonSession   int               `json:"non_session"`
+	Sync         SyncCursor        `json:"sync"`
 	Agents       []ScanExportAgent `json:"agents"`
+}
+
+// SyncCursor is the fingerprint a later sync (the sync batch) compares.
+// This scan fills it from the report it just made.
+type SyncCursor struct {
+	MetaVersion int    `json:"meta_version"`
+	ContentHash string `json:"content_hash"`
 }
 
 // ScanExportAgent is one agent's counts. Roots are hashes.
@@ -129,6 +142,63 @@ func (s *Session) NoteOrigin() {
 		return
 	}
 	s.Origin = OriginNative
+}
+
+func (t *Transcript) finish() {
+	level := scanFidelity()
+	var cites []FileCite
+	for _, p := range t.Parts {
+		if p.FileRaw == "" {
+			continue
+		}
+		c := FileCite{Raw: p.FileRaw, Rel: p.FileRel}
+		if st, err := os.Stat(p.FileRaw); err == nil && !st.IsDir() {
+			c.Existed = true
+		}
+		cites = append(cites, c)
+	}
+	t.Parts, cites = ApplyLevel(t.Parts, cites, level)
+	if level != LevelFull {
+		t.Level = level
+	}
+	conv := Conversation{Origin: OriginNative, Level: level}
+	for i, p := range t.Parts {
+		conv.Messages = append(conv.Messages, Message{
+			UUID: strconv.Itoa(i + 1), Seq: i + 1,
+			RawInput: searchText(p), Sent: p.Text, Parts: []Part{p},
+		})
+	}
+	t.Report = Report(conv, cites)
+}
+
+func preparePart(p Part, project string) Part {
+	if p.Raw == "" && strings.Contains(p.Text, "<user_query>") {
+		if m := cursorQuery.FindStringSubmatch(p.Text); len(m) == 2 {
+			p.Raw = strings.TrimSpace(m[1])
+		}
+	}
+	if p.Kind == "tool_use" && p.FileRaw == "" {
+		path := toolPath(p.Args)
+		if path == "" {
+			path = toolPath(p.Text)
+		}
+		if path != "" {
+			c := Cite(project, path, 0, 0, false)
+			p.FileRaw = c.Raw
+			p.FileRel = c.Rel
+		}
+	}
+	return p
+}
+
+var toolPathRE = lazyre.New(`"(?:path|file_path|filePath)"\s*:\s*"([^"]+)"`)
+
+func toolPath(s string) string {
+	m := toolPathRE.FindStringSubmatch(s)
+	if len(m) != 2 {
+		return ""
+	}
+	return m[1]
 }
 
 func searchText(p Part) string {
@@ -353,11 +423,120 @@ func stampProbe(s StoreSource, now time.Time) StoreSource {
 	return s
 }
 
+// ScanPrefs is how a scan is shown and what it keeps. Fidelity is L0–L3.
+// Privacy keeps a hash of an attachment instead of its bytes. Archive
+// copies each scanned file by hash; a missing file means archive on.
+type ScanPrefs struct {
+	Fidelity int   `json:"fidelity"`
+	Privacy  bool  `json:"privacy"`
+	Archive  *bool `json:"archive,omitempty"`
+}
+
+func scanPrefsPath() string { return filepath.Join(settings.Dir(), "scan.json") }
+
+func LoadScanPrefs() ScanPrefs {
+	p := ScanPrefs{Fidelity: LevelFull}
+	b, err := os.ReadFile(scanPrefsPath())
+	if err != nil {
+		return p
+	}
+	_ = json.Unmarshal(b, &p)
+	if p.Fidelity < LevelText || p.Fidelity > LevelSnap {
+		p.Fidelity = LevelFull
+	}
+	return p
+}
+
+func SaveScanPrefs(p ScanPrefs) error {
+	if p.Fidelity < LevelText || p.Fidelity > LevelSnap {
+		p.Fidelity = LevelFull
+	}
+	if err := os.MkdirAll(settings.Dir(), 0o700); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(p, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(scanPrefsPath(), b, 0o600)
+}
+
+func scanFidelity() int { return LoadScanPrefs().Fidelity }
+
+func privacyOn() bool { return LoadScanPrefs().Privacy }
+
+func archiveOn() bool {
+	p := LoadScanPrefs()
+	if p.Archive == nil {
+		return true
+	}
+	return *p.Archive
+}
+
+func scanArchive() Archive { return Archive{Dir: filepath.Join(settings.Dir(), "scan-archive")} }
+
+// rememberProbes is the store list from the last day, or a fresh one
+// when that list is missing or older than the probe lifetime.
+func rememberProbes() []StoreLocation {
+	path := filepath.Join(settings.Dir(), "scan-probes.json")
+	var saved struct {
+		At   time.Time       `json:"at"`
+		Locs []StoreLocation `json:"locs"`
+	}
+	if b, err := os.ReadFile(path); err == nil && json.Unmarshal(b, &saved) == nil && time.Since(saved.At) < probeTTL && len(saved.Locs) > 0 {
+		return saved.Locs
+	}
+	locs := StoreLocations()
+	saved.At, saved.Locs = time.Now(), locs
+	if b, err := json.Marshal(saved); err == nil {
+		_ = os.MkdirAll(settings.Dir(), 0o700)
+		_ = os.WriteFile(path, b, 0o600)
+	}
+	return locs
+}
+
+func dedupeRoots(roots []string) []string {
+	var out []string
+	for _, r := range roots {
+		dup := false
+		for _, o := range out {
+			if r == o || SameStorageRoot(r, o, "") || SameFile(r, o) {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// archiveFile copies path into the scan archive when archiving is on.
+// The source file is only read.
+func archiveFile(path string) {
+	if !archiveOn() || path == "" {
+		return
+	}
+	b, err := os.ReadFile(path)
+	if err != nil || len(b) == 0 {
+		return
+	}
+	_, _ = scanArchive().Put(b)
+}
+
+// SyncFingerprint is the tuple a later sync compares before it sends a
+// session. The transport itself is the sync batch, not this scan.
+func SyncFingerprint(c Conversation) Fingerprint { return FingerprintOf(c) }
+
 // ExportHealth is h without paths or session text.
 func ExportHealth(h Health) ScanExport {
+	host, _ := os.Hostname()
 	out := ScanExport{
-		ScannedAt: h.ScannedAt, Files: h.Files, Parseable: h.Parseable,
+		ScannedAt: h.ScannedAt, Platform: runtime.GOOS, Device: host,
+		Files: h.Files, Parseable: h.Parseable,
 		Incomplete: h.Incomplete, Unrecognized: h.Unrecognized, NonSession: h.NonSession,
+		Sync: SyncCursor{MetaVersion: 1, ContentHash: hashBytes([]byte(strconv.Itoa(h.Files) + ":" + strconv.Itoa(h.Parseable) + ":" + strconv.Itoa(h.Unrecognized)))},
 	}
 	for _, a := range h.Agents {
 		row := ScanExportAgent{
@@ -440,6 +619,9 @@ func noteImage(raw []byte, p Part) Part {
 		return p
 	}
 	p.Hash = hashBytes([]byte(data))
+	if archiveOn() && !privacyOn() {
+		_, _ = scanArchive().Put([]byte(data))
+	}
 	return p
 }
 
@@ -463,7 +645,11 @@ func imageData(raw json.RawMessage) string {
 // CanonicalStorePath is a path compared across machines: slashes one
 // way, a drive letter in one case, a \\?\ prefix removed, Unicode
 // composed, and a WSL share written as wsl://distro/....
+// expandShort is replaced on Windows with the long path of an 8.3 name.
+var expandShort = func(p string) string { return p }
+
 func CanonicalStorePath(p string) string {
+	p = expandShort(strings.TrimSpace(p))
 	p = strings.TrimSpace(p)
 	if p == "" {
 		return ""

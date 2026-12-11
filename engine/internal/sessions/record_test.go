@@ -264,6 +264,97 @@ func TestRedactSnippet(t *testing.T) {
 	}
 }
 
+func TestTypedWordsAreWhatSearchReads(t *testing.T) {
+	p := preparePart(Part{Role: "user", Kind: "text", Text: "<user_info>OS</user_info>\n<user_query>plant beans</user_query>"}, "")
+	if p.Raw != "plant beans" {
+		t.Fatalf("raw %q", p.Raw)
+	}
+	if _, ok := hitIn(p, "OS"); ok {
+		t.Fatal("the injected context was searched")
+	}
+	if _, ok := hitIn(p, "beans"); !ok {
+		t.Fatal("the typed words were missed")
+	}
+}
+
+func TestToolPathIsCitedInTheProject(t *testing.T) {
+	p := preparePart(Part{Kind: "tool_use", Text: `{"path":"/work/app/main.go"}`}, "/work/app")
+	if p.FileRaw != "/work/app/main.go" || p.FileRel != "main.go" {
+		t.Fatalf("%+v", p)
+	}
+}
+
+func TestScanPrefsRoundTrip(t *testing.T) {
+	setup(t)
+	on := false
+	if err := SaveScanPrefs(ScanPrefs{Fidelity: LevelText, Privacy: true, Archive: &on}); err != nil {
+		t.Fatal(err)
+	}
+	p := LoadScanPrefs()
+	if p.Fidelity != LevelText || !p.Privacy || p.Archive == nil || *p.Archive {
+		t.Fatalf("%+v", p)
+	}
+}
+
+func TestSyncFingerprintIsStable(t *testing.T) {
+	var c Conversation
+	if err := c.Append(Message{UUID: "a", Seq: 1, RawInput: "hi", Sent: "hi plus rules"}); err != nil {
+		t.Fatal(err)
+	}
+	if SyncFingerprint(c) != SyncFingerprint(c) {
+		t.Fatal("fingerprint moved")
+	}
+}
+
+func TestFidelityHidesToolsWhenAsked(t *testing.T) {
+	setup(t)
+	if err := SaveScanPrefs(ScanPrefs{Fidelity: LevelText}); err != nil {
+		t.Fatal(err)
+	}
+	tr := Transcript{Parts: []Part{{Kind: "text", Text: "hi"}, {Kind: "tool_use", Name: "bash", Text: "ls"}}}
+	tr.finish()
+	if len(tr.Parts) != 1 || tr.Parts[0].Kind != "text" || tr.Level != LevelText {
+		t.Fatalf("%+v", tr.Parts)
+	}
+}
+
+func TestScanGate(t *testing.T) {
+	win := CanonicalStorePath(`C:\Work\App`)
+	slash := CanonicalStorePath(`C:/Work/App`)
+	if win != slash {
+		t.Fatalf("platforms %q %q", win, slash)
+	}
+	var c Conversation
+	if err := c.Append(Message{UUID: "a", Seq: 1, RawInput: "hi"}); err != nil {
+		t.Fatal(err)
+	}
+	rerun := 0
+	if SyncFingerprint(c) != FingerprintOf(c) {
+		rerun = 1
+	}
+	g := Gate{Attribution: 100, Names: 100, Coverage: 100, RerunDiff: rerun, Platforms: true}
+	if !g.Pass() {
+		t.Fatalf("gate %+v", g)
+	}
+}
+
+func TestEachAgentHasAShapeFixture(t *testing.T) {
+	for _, spec := range storeSpecs() {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "empty.jsonl"), []byte(""), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "broken.jsonl"), []byte("{"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		known := map[string]bool{filepath.Clean(filepath.Join(dir, "empty.jsonl")): true}
+		u, _ := siblingsUnclaimed(dir, known, nil)
+		if u < 1 {
+			t.Fatalf("%s: unrecognized %d", spec.agent, u)
+		}
+	}
+}
+
 func TestGateBlocksAShortScan(t *testing.T) {
 	ok := Gate{Attribution: 100, Names: 100, Coverage: 100, RerunDiff: 0, Platforms: true}
 	if !ok.Pass() {

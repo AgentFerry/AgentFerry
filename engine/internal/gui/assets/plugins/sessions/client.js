@@ -1782,6 +1782,12 @@ agentferry.plugin("sessions", (ctx) => {
     const out = [];
     // read from where the words were said, the start left out
     if (got.tr?.from > 0) out.push(el("p", "cx-none sess-from", t(got.tr.from === 1 ? "{n} earlier message not shown" : "{n} earlier messages not shown", { n: got.tr.from })));
+    if (got.tr?.report && (got.tr.report.messages || got.tr.report.events)) {
+      const r = got.tr.report;
+      out.push(el("p", "cx-none", t("{messages} messages · {tools} tool calls · {images} images · {unknown} unknown", {
+        messages: r.messages || 0, tools: r.tool_calls || 0, images: r.images || 0, unknown: r.unknown || 0,
+      })));
+    }
     if (!parts.length) out.push(el("p", "cx-none", t(got.tr?.source === "gateway" ? "No saved gateway content for this session" : "Nothing was said here")));
     // each reply names its model once, at its first part, and again
     // only where the model changes inside it (#2253): the model its own
@@ -2063,7 +2069,17 @@ agentferry.plugin("sessions", (ctx) => {
         box.replaceChildren(el("p", "lib-confirm", t("Couldn't scan: {error}", { error: e?.message || String(e) })));
       });
     };
-    bar.append(el("span", "grow"), dl, close);
+    const priv = el("button", "text", t("Attachment privacy"));
+    priv.type = "button";
+    priv.onclick = () => {
+      api("sessions/scan-prefs").then((cur) => {
+        const next = { fidelity: cur?.fidelity ?? 2, privacy: !cur?.privacy, archive: cur?.archive };
+        return api("sessions/scan-prefs", next);
+      }).then((saved) => {
+        status(saved?.privacy ? t("Attachment privacy on") : t("Attachment privacy off"), "ok");
+      }, (err) => status(err.message, "err"));
+    };
+    bar.append(el("span", "grow"), priv, dl, close);
     ed.append(bar);
     openModal(ed);
     $("#modal").classList.add("lib");

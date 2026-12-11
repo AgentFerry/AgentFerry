@@ -27,8 +27,12 @@ type Transcript struct {
 	// part of a long session counts its turns against (TurnsOf)
 	Turns       int `json:"turns,omitempty"`
 	TurnsBefore int `json:"turnsBefore,omitempty"`
-	size        int // characters of Parts' text, kept up as they are added
-	whole       bool
+	// Report counts this read. Level is the fidelity it was shown at.
+	Report  SessionReport `json:"report,omitempty"`
+	Level   int           `json:"level,omitempty"`
+	size    int           // characters of Parts' text, kept up as they are added
+	whole   bool
+	project string
 }
 
 // Next is the number of the message a read of the rest starts at (as
@@ -70,6 +74,7 @@ func (t *Transcript) add(_ bool, p Part) bool {
 		t.Cut = true
 		return false
 	}
+	p = preparePart(p, t.project)
 	if p, ok := keepAs(p, t.whole); ok {
 		t.Parts = append(t.Parts, p)
 		t.size += len(p.Text)
@@ -85,11 +90,13 @@ func transcriptOf(s Session, whole bool) (Transcript, error) {
 	if !Reads(s.Agent) {
 		return Transcript{Parts: []Part{}}, ErrNotRead
 	}
-	out := Transcript{Parts: []Part{}, whole: whole}
+	out := Transcript{Parts: []Part{}, whole: whole, project: s.Cwd}
 	if !HasTranscript(s.Agent) || s.Path == "" {
 		return out, ErrNoTranscript
 	}
-	return out, readTranscript(s, out.add)
+	err := readTranscript(s, out.add)
+	out.finish()
+	return out, err
 }
 
 // transcriptLead is the parts kept before the one TranscriptAt finds,
@@ -171,7 +178,7 @@ func transcriptAfter(s Session, n int, whole bool) (Transcript, error) {
 	if !HasTranscript(s.Agent) || s.Path == "" {
 		return Transcript{Parts: []Part{}}, ErrNoTranscript
 	}
-	out := Transcript{Parts: []Part{}, From: n, whole: whole}
+	out := Transcript{Parts: []Part{}, From: n, whole: whole, project: s.Cwd}
 	i := 0
 	err := readTranscript(s, func(in bool, p Part) bool {
 		if _, ok := keep(p); !ok {
@@ -183,6 +190,7 @@ func transcriptAfter(s Session, n int, whole bool) (Transcript, error) {
 		}
 		return out.add(in, p)
 	})
+	out.finish()
 	return out, err
 }
 

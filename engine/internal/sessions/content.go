@@ -55,6 +55,10 @@ type Part struct {
 	// Placeholder is set when an image's file names a picture but does
 	// not keep its bytes.
 	Placeholder bool `json:"placeholder,omitempty"`
+	// FileRaw is a path a tool named, as the file wrote it. FileRel is
+	// that path inside the session's project, when it is inside it.
+	FileRaw string `json:"file_raw,omitempty"`
+	FileRel string `json:"file_rel,omitempty"`
 }
 
 // Content is what a call was given and what it said, in the order of the file.

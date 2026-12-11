@@ -174,6 +174,21 @@ func sessionManageRoutes(mux *http.ServeMux, w Windows) {
 		rw.Header().Set("Content-Disposition", `attachment; filename="scan-report.json"`)
 		writeJSON(rw, sessions.ExportHealth(sessions.ScanHealth()))
 	})
+	mux.HandleFunc("GET /api/sessions/scan-prefs", func(rw http.ResponseWriter, r *http.Request) {
+		writeJSON(rw, sessions.LoadScanPrefs())
+	})
+	mux.HandleFunc("POST /api/sessions/scan-prefs", func(rw http.ResponseWriter, r *http.Request) {
+		var p sessions.ScanPrefs
+		if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+			fail(rw, err)
+			return
+		}
+		if err := sessions.SaveScanPrefs(p); err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, sessions.LoadScanPrefs())
+	})
 	// manage is the agents with sessions, and every session of ?agent=
 	// (the one with the most when none is named), and the trash.
 	mux.HandleFunc("GET /api/sessions/manage", func(rw http.ResponseWriter, r *http.Request) {

@@ -71,7 +71,7 @@ func ScanHealth() Health {
 	}
 	// the store locations first, so an agent whose folder has no files yet
 	// still shows where its folder is
-	for _, loc := range StoreLocations() {
+	for _, loc := range rememberProbes() {
 		h := get(loc.Agent)
 		h.Roots = append(h.Roots, loc.Roots...)
 	}
@@ -94,6 +94,7 @@ func ScanHealth() Health {
 			continue
 		}
 		h.Files++
+		archiveFile(f.path)
 		if f.cold {
 			// a WSL distro that is not running: not a failure of its own
 			continue
@@ -135,6 +136,7 @@ func ScanHealth() Health {
 		if h.Roots == nil {
 			h.Roots = []string{}
 		}
+		h.Roots = dedupeRoots(h.Roots)
 		out.Agents = append(out.Agents, *h)
 		out.Files += h.Files
 		out.Subfiles += h.Subfiles

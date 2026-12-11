@@ -37,6 +37,11 @@ jobs:
             pkg-config libfontconfig1-dev libgtk-3-dev libwebkit2gtk-4.1-dev
       - name: Smoke-test the web surface
         run: npm run smoke
+      - name: Scan completeness gate
+        working-directory: engine
+        env:
+          GOTOOLCHAIN: auto
+        run: go test -tags nogui ./internal/sessions -run 'TestScanGate|TestProbeExpires|TestExportHasNoPathOrText' -count=1
       - name: Test the packages AgentFerry changes
         working-directory: engine
         env:
@@ -141,6 +146,12 @@ jobs:
         run: npm run build
       - name: The app answers as a web surface too
         run: npm run smoke
+      - name: Windows path identity and the scan gate
+        if: runner.os == 'Windows'
+        working-directory: engine
+        env:
+          GOTOOLCHAIN: auto
+        run: go test -tags nogui ./internal/sessions -run 'TestShortNamesShareAKey|TestScanGate|TestFileIdentityFollowsAHardLink' -count=1
 
   workflows:
     name: workflow runtimes

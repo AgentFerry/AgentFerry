@@ -168,7 +168,7 @@ func TestHermesTranscript(t *testing.T) {
 		{Role: "user", Kind: "text", Text: "How do I like Go tests run?"},
 		{Role: "user", Kind: "image", Text: "[image]"},
 		{Role: "assistant", Kind: "thinking", Text: "Check the Makefile first."},
-		{Role: "assistant", Kind: "tool_use", Name: "read_file", Text: "{\n  \"path\": \"Makefile\"\n}"},
+		{Role: "assistant", Kind: "tool_use", Name: "read_file", Text: "{\n  \"path\": \"Makefile\"\n}", FileRaw: "Makefile"},
 		{Role: "tool", Kind: "tool_result", Name: "read_file", Text: "test:\n\tgo test -race ./..."},
 		{Role: "assistant", Kind: "text", Text: "You run them with -race."},
 		{Role: "user", Kind: "context", Text: summary},
