@@ -435,6 +435,12 @@ func settingsPlan(dir, from, to string) []Item {
 		return append(out, Item{Kind: Settings, Action: Unsupported, Source: src, Name: model, Note: "this agent has no project file with a model field"})
 	}
 	dst := dsts[0]
+	for _, rel := range dsts {
+		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(rel))); err == nil {
+			dst = rel
+			break
+		}
+	}
 	if cur := modelIn(dir, dst); cur != "" {
 		if cur == model {
 			return append(out, Item{Kind: Settings, Action: Skip, Source: src, Target: dst, Name: model, Note: "already there"})
@@ -450,15 +456,30 @@ func plainModel(rel string, b []byte) string {
 	low := strings.ToLower(filepath.Base(rel))
 	if strings.HasSuffix(low, ".toml") {
 		for _, line := range strings.Split(string(b), "\n") {
-			line = strings.TrimSpace(line)
+			line = strings.TrimPrefix(strings.TrimSpace(line), "\ufeff")
 			if line == "" || strings.HasPrefix(line, "#") {
 				continue
+			}
+			if strings.HasPrefix(line, "[") {
+				// A table header ends the top-level keys: a model named
+				// under one belongs to that table, not to the project.
+				return ""
 			}
 			k, v, ok := strings.Cut(line, "=")
 			if !ok || strings.TrimSpace(k) != "model" {
 				continue
 			}
-			v = strings.Trim(strings.TrimSpace(v), `"'`)
+			v = strings.TrimSpace(v)
+			if v != "" && (v[0] == '"' || v[0] == '\'') {
+				q := v[0]
+				end := strings.IndexByte(v[1:], q)
+				if end < 0 {
+					return ""
+				}
+				v = v[1 : 1+end]
+			} else if i := strings.IndexByte(v, '#'); i >= 0 {
+				v = strings.TrimSpace(v[:i])
+			}
 			if safeModel(v) {
 				return v
 			}
@@ -523,15 +544,22 @@ func writeModel(dir, rel, name string) error {
 		if plainModel(rel, b) != "" {
 			return nil
 		}
-		body := string(b)
-		if body != "" && !strings.HasSuffix(body, "\n") {
-			body += "\n"
-		}
 		q, err := json.Marshal(name)
 		if err != nil {
 			return err
 		}
-		body += "model = " + string(q) + "\n"
+		field := "model = " + string(q) + "\n"
+		body := string(b)
+		if body == "" {
+			body = field
+		} else {
+			at := tomlTopLevelEnd(body)
+			head, tail := body[:at], body[at:]
+			if head != "" && !strings.HasSuffix(head, "\n") {
+				head += "\n"
+			}
+			body = head + field + tail
+		}
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return err
 		}
@@ -552,6 +580,20 @@ func writeModel(dir, rel, name string) error {
 		return err
 	}
 	return os.WriteFile(path, []byte(out), 0o644)
+}
+
+// tomlTopLevelEnd is the offset of the first table header: the point after
+// the file's own keys, where a new key would belong to a table instead.
+func tomlTopLevelEnd(body string) int {
+	at := 0
+	for _, line := range strings.SplitAfter(body, "\n") {
+		t := strings.TrimPrefix(strings.TrimSpace(line), "\xef\xbb\xbf")
+		if strings.HasPrefix(t, "[") {
+			return at
+		}
+		at += len(line)
+	}
+	return len(body)
 }
 
 // insertJSONModel adds a top-level model field without parsing the object
