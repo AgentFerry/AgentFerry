@@ -76,3 +76,51 @@ func TestMagpieImportRoutes(t *testing.T) {
 		t.Fatalf("again: %v", again)
 	}
 }
+
+func TestMagpieOfferOnFirstLaunch(t *testing.T) {
+	h := sandboxHome(t)
+	magpieFirstRun.Store(true)
+	t.Cleanup(func() { magpieFirstRun.Store(false) })
+	mux := http.NewServeMux()
+	magpieImportRoutes(mux, pickFolder{})
+	call := func(method, path, body string) map[string]any {
+		t.Helper()
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))
+		if w.Code != 200 {
+			t.Fatalf("%s %s: %d %s", method, path, w.Code, w.Body)
+		}
+		var out map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if v := call("GET", "/api/import/magpie/offer", ""); v["ask"] != false {
+		t.Fatalf("no folder should not ask: %v", v)
+	}
+	asked := filepath.Join(settings.Dir(), "magpie-import-asked")
+	if b, err := os.ReadFile(asked); err != nil || !strings.Contains(string(b), "none") {
+		t.Fatalf("skipped first launch not remembered: %q %v", b, err)
+	}
+	os.Remove(asked)
+	magpie := filepath.Join(h, ".config", "magpie")
+	if err := os.MkdirAll(magpie, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(magpie, "providers.json"), []byte(`[{"id":"p1","name":"Magpie"}]`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if v := call("GET", "/api/import/magpie/offer", ""); v["ask"] != true || v["shown"] == "" {
+		t.Fatalf("found Magpie should ask: %v", v)
+	}
+	if _, err := os.Stat(filepath.Join(settings.Dir(), "providers.json")); !os.IsNotExist(err) {
+		t.Fatal("the offer copied providers before the user confirmed")
+	}
+	if v := call("POST", "/api/import/magpie/asked", `{"choice":"later"}`); v["ok"] != true {
+		t.Fatalf("later: %v", v)
+	}
+	if v := call("GET", "/api/import/magpie/offer", ""); v["ask"] != false {
+		t.Fatalf("asked again: %v", v)
+	}
+}

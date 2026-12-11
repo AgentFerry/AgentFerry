@@ -5,6 +5,17 @@
 // before anything is written and merges rather than overwrites unless asked.
 
 let magpieView = null, magpieAt = 0, magpieLoading = false, magpieSaid = "";
+let magpieOfferAsked = false;
+
+// magpieImportOnce asks on the first launch, only when a Magpie folder is
+// already there. Later and Import both remember the choice.
+window.magpieImportOnce = async function magpieImportOnce() {
+  if (magpieOfferAsked || mode === "panel" || document.hidden || !$("#modal").hidden) return;
+  magpieOfferAsked = true;
+  const o = await api("import/magpie/offer").catch(() => null);
+  if (!o?.ask || !$("#modal").hidden) return;
+  window.magpieFirstAsk(o);
+};
 
 // magpieImportRows is the Settings rows: one line naming the folder found
 // (or chosen), with Import… or Choose folder….
@@ -12,7 +23,7 @@ window.magpieImportRows = function magpieImportRows() {
   const r = el("div", "row pref magpie-import");
   const who = el("div", "who");
   const sub = el("div", "sub wraps magpie-import-where");
-  who.append(el("div", "name", t("From Magpie")), sub);
+  who.append(el("div", "name", t("Import configuration from Magpie")), sub);
   const val = el("div", "val");
   const b = el("button", "text", magpieView?.found ? t("Import…") : t("Choose folder…"));
   b.type = "button";
@@ -25,7 +36,7 @@ window.magpieImportRows = function magpieImportRows() {
     if (Date.now() - magpieAt > 5000) loadMagpie();
   } else if (magpieView.found) {
     sub.append(el("div", "sub wraps", t("Magpie's files in {dir}", { dir: magpieView.shown })));
-    sub.append(el("div", "sub", t("Providers, keys, settings, library and memory; nothing is overwritten unless you ask")));
+    sub.append(el("div", "sub wraps", t("Imports LLM provider keys, gateway caller keys, settings, the library and its skills, memory, sign-ins and certificates. Plugins only if you turn that on. What AgentFerry already has stays, unless you choose to replace it.")));
   } else if (magpieView.error) {
     sub.append(el("div", "sub wraps bad", magpieView.error));
   } else {
@@ -50,12 +61,13 @@ function magpieAsk() {
   if (magpieView && !magpieView.found) { magpieChoose(); return; }
   const ed = el("div", "editor restore-ask magpie-import-ask");
   const head = el("div", "ehead");
-  head.append(el("b", "", t("Import from Magpie?")));
+  head.append(el("b", "", t("Import configuration from Magpie")));
   ed.append(head);
   const where = el("p", "lib-confirm wraps");
   const at = el("span", "magpie-import-from");
   at.textContent = magpieView?.shown || t("your Magpie config folder");
-  where.append(t("AgentFerry's folder gets what Magpie's has and it doesn't: providers, gateway keys, settings, library and memory.") + " ", at);
+  where.append(t("Imports LLM provider keys, gateway caller keys, settings, the library and its skills, memory, sign-ins and certificates. Plugins only if you turn that on. What AgentFerry already has stays, unless you choose to replace it.") + " ");
+  where.append(at);
   ed.append(where);
 
   // the folder, typed or picked: a browser's page has no picker
@@ -141,6 +153,51 @@ function magpieSummary(r) {
   if (shown.length > 20) box.append(el("div", "sub", t("…and {n} more", { n: shown.length - 20 + (r.more || 0) })));
   return box;
 }
+
+// magpieFirstAsk is the first launch: Import opens the confirm dialog,
+// Later remembers the choice. Nothing is copied until Import is confirmed.
+window.magpieFirstAsk = function magpieFirstAsk(o) {
+  const ed = el("div", "editor restore-ask magpie-import-ask");
+  const head = el("div", "ehead");
+  head.append(el("b", "", t("Import configuration from Magpie")));
+  ed.append(head);
+  const where = el("p", "lib-confirm wraps");
+  where.textContent = t("Magpie is in {dir}. Import its LLM keys and the rest of its configuration?", { dir: o.shown || o.source || "" });
+  ed.append(where);
+  const list = el("div", "magpie-import-preview");
+  for (const line of [
+    t("LLM providers and their keys"),
+    t("Gateway caller keys"),
+    t("Settings"),
+    t("Library and skills"),
+    t("Memory"),
+    t("Sign-ins and certificates"),
+    t("Plugins, only when that option is on"),
+  ]) list.append(el("div", "sub", line));
+  list.append(el("div", "sub wraps", t("What AgentFerry already has stays, unless you choose to replace it.")));
+  ed.append(list);
+  const bar = el("div", "bar");
+  const later = el("button", "text", t("Later"));
+  later.type = "button";
+  later.onclick = async () => {
+    await api("import/magpie/asked", { choice: "later" }).catch(() => {});
+    closeConfirmAsk();
+  };
+  const go = el("button", "text primary", t("Import"));
+  go.type = "button";
+  go.onclick = async () => {
+    await api("import/magpie/asked", { choice: "import" }).catch(() => {});
+    magpieView = { found: true, source: o.source, shown: o.shown };
+    closeConfirmAsk();
+    magpieAsk();
+  };
+  bar.append(el("span", "grow"), later, go);
+  ed.append(bar);
+  confirmAsk = ed;
+  openModal(ed);
+  $("#modal").classList.add("lib");
+  later.focus(NO_SCROLL);
+};
 
 async function magpieChoose() {
   try {

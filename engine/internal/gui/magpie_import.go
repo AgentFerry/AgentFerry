@@ -6,10 +6,36 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"os"
+	"path/filepath"
+	"sync/atomic"
 
 	"github.com/agentferry/agentferry/engine/internal/magpieimport"
 	"github.com/agentferry/agentferry/engine/internal/settings"
 )
+
+// magpieFirstRun is this process's first start in a new AgentFerry folder.
+// It stays set for the process so a later update check cannot hide the offer.
+var magpieFirstRun atomic.Bool
+
+func noteMagpieFirstRun() { magpieFirstRun.Store(true) }
+
+func magpieAskedPath() string { return filepath.Join(settings.Dir(), "magpie-import-asked") }
+
+func magpieAlreadyAsked() bool {
+	_, err := os.Stat(magpieAskedPath())
+	return err == nil
+}
+
+func magpieMarkAsked(choice string) error {
+	if choice == "" {
+		choice = "later"
+	}
+	if err := os.MkdirAll(settings.Dir(), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(magpieAskedPath(), []byte(choice+"\n"), 0o644)
+}
 
 // Settings › Sync's From Magpie (the first launch after installing a
 // desktop app used to offer it): bring the providers, gateway keys,
@@ -86,13 +112,33 @@ func magpieImportReportOf(rep magpieimport.Report) magpieImportReport {
 	return out
 }
 
+func magpieOffer() magpieImportView {
+	v := magpieImportViewOf("")
+	if magpieAlreadyAsked() || !magpieFirstRun.Load() || !v.Found {
+		if magpieFirstRun.Load() && !magpieAlreadyAsked() && !v.Found && v.Error == "" {
+			_ = magpieMarkAsked("none")
+		}
+		v.Found = false
+		return v
+	}
+	v.Error = ""
+	return v
+}
+
 func magpieImportRoutes(mux *http.ServeMux, w Windows) {
 	mux.HandleFunc("GET /api/import/magpie", func(rw http.ResponseWriter, r *http.Request) {
 		writeJSON(rw, magpieImportViewOf(""))
 	})
+	mux.HandleFunc("GET /api/import/magpie/offer", func(rw http.ResponseWriter, r *http.Request) {
+		v := magpieOffer()
+		writeJSON(rw, map[string]any{
+			"ask": v.Found, "found": v.Found, "source": v.Source, "shown": v.Shown,
+		})
+	})
 	mux.HandleFunc("POST /api/import/magpie/{action}", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct {
 			From    string `json:"from"`
+			Choice  string `json:"choice"`
 			Replace bool   `json:"replace"`
 			Plugins bool   `json:"plugins"`
 		}
@@ -116,6 +162,17 @@ func magpieImportRoutes(mux *http.ServeMux, w Windows) {
 				v.Error = dir + " doesn't look like a Magpie config folder"
 			}
 			writeJSON(rw, v)
+			return
+		case "asked":
+			choice := in.Choice
+			if choice == "" {
+				choice = "later"
+			}
+			if err := magpieMarkAsked(choice); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, map[string]any{"ok": true})
 			return
 		case "preview", "run":
 			v := magpieImportViewOf(in.From)

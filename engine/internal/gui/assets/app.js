@@ -4558,6 +4558,7 @@ async function load(again) {
   renderUpdateBadge();
   cliBehindOnce();
   if (state?.configBlocked && !configBlockedAsked && $("#modal").hidden) configBlockedAsk(state.configBlocked);
+  await import("./magpieimport.js").then(() => window.magpieImportOnce?.()).catch(() => {});
   whatsNewOnce();
   recoveredOnce();
 }

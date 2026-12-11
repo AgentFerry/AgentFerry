@@ -30,7 +30,10 @@ window.autoBackupFill = function (at) {
   let drawn = [at];
   const draw = () => {
     if (!drawn[0].isConnected) return;
-    const rows = [...autoBackupRows(autoBackupView), ...dataFolderRows(dataFolderView), ...(window.magpieImportRows?.() || [])];
+    const rows = [...autoBackupRows(autoBackupView), ...dataFolderRows(dataFolderView)];
+    const list = $("#syncList");
+    list?.querySelectorAll(":scope > .magpie-import").forEach((n) => n.remove());
+    if (list && window.magpieImportRows) list.prepend(...window.magpieImportRows());
     drawn[0].before(...rows);
     for (const r of drawn) r.remove();
     drawn = rows;

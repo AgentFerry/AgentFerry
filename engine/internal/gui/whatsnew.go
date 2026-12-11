@@ -177,6 +177,9 @@ func (n *whatsNew) start() {
 		}
 	}
 	freshInstall.Store(last == "" && !used) // takeStable
+	if last == "" && !used {
+		noteMagpieFirstRun()
+	}
 	// a restart to update into this version: its notes wait in Settings
 	mark := filepath.Join(dir, updatedInAppFile)
 	m, err := os.ReadFile(mark)
