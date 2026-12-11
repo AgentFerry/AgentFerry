@@ -67,6 +67,11 @@
         <section id="first-launch">
           <h2>第一次启动</h2>
           <p>从<a href="../#downloads">下载页</a>取得对应平台的构建，或者从源码编译。应用就是一个二进制：没有安装器，没有独立后台服务，也没有需要额外安装的运行时。</p>
+          <div class="note">
+            <strong>macOS 提示「AgentFerry 已损坏，无法打开」？</strong>
+            <p>构建未签名、未公证，下载本身是完整的。把 <strong>AgentFerry.app</strong> 移到「应用程序」后，执行一次下面的命令去掉隔离标记，再正常打开即可。</p>
+            <div class="snippet"><pre>xattr -dr com.apple.quarantine /Applications/AgentFerry.app</pre></div>
+          </div>
           <p>第一次运行时会询问可以读取哪些 agent 的会话存储。<strong>允许所选</strong>只扫描你勾选的 agent，<strong>全部允许</strong>读取它认识的所有存储。源存储始终只读打开，这个选择之后可以在设置里修改。</p>
           <p>窗口打开在项目页：这台电脑上各个 agent 工作过的文件夹，以及每个文件夹里跑过哪些 agent、最新的对话是什么。</p>
         </section>

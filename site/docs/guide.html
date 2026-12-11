@@ -67,6 +67,11 @@
         <section id="first-launch">
           <h2>First launch</h2>
           <p>Download the build for your platform from <a href="../#downloads">Downloads</a>, or build from source. The app is one binary: no installer, no daemon and no runtime to add.</p>
+          <div class="note">
+            <strong>macOS reports “AgentFerry is damaged and can’t be opened.”</strong>
+            <p>The build is unsigned and not notarized. The download is intact: clear the quarantine flag once after moving <strong>AgentFerry.app</strong> to Applications, then open it normally.</p>
+            <div class="snippet"><pre>xattr -dr com.apple.quarantine /Applications/AgentFerry.app</pre></div>
+          </div>
           <p>On the first run AgentFerry asks which agents' session stores it may read. <strong>Allow selected</strong> keeps the scan to the agents you tick; <strong>Allow all</strong> reads every store it knows. Source stores are opened read-only, and the choice can be changed later in Settings.</p>
           <p>The window opens on Projects: the folders the agents on this computer worked in, with the agents that ran in each and its newest conversations.</p>
         </section>
