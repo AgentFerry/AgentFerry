@@ -110,7 +110,10 @@ test("health dialog sets fidelity and starts with privacy on", async (t) => {
       agents: [{ agent: "claude", name: "Claude Code", icon: "claudecode", count: 1 }],
       agent: "claude", terminal: false, trash: [], sessions: [session],
     });
-    if (url.pathname === "/api/sessions/health") return json({ files: 4, readable: 3, failed: 0, unrecognized: 1, agents: [{ agent: "claude", files: 4, readable: 3, unrecognized: 1, roots: ["/tmp/claude"] }] });
+    if (url.pathname === "/api/sessions/health") {
+      if (url.searchParams.get("fresh") !== "1") return json({ error: "health was not a fresh scan" });
+      return json({ files: 4, readable: 3, failed: 0, unrecognized: 1, agents: [{ agent: "claude", files: 4, readable: 3, unrecognized: 1, roots: ["/tmp/claude"] }] });
+    }
     if (url.pathname === "/api/sessions/scan-prefs" && route.request().method() === "POST") {
       prefs = route.request().postDataJSON();
       posts.push(prefs);

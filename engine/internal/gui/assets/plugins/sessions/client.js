@@ -2169,7 +2169,7 @@ agentferry.plugin("sessions", (ctx) => {
     openModal(ed);
     $("#modal").classList.add("lib");
     close.focus({ preventScroll: true });
-    api("sessions/health").then((health) => {
+    api("sessions/health?fresh=1").then((health) => {
       box.replaceChildren();
       box.append(el("p", "lib-confirm", t("{files} files · {readable} read · {failed} unreadable · {unrecognized} unrecognized", {
         files: health.files || 0, readable: health.readable || 0, failed: health.failed || 0, unrecognized: health.unrecognized || 0,

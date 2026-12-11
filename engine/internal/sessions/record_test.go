@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/agentferry/agentferry/engine/internal/lazyre"
+	"github.com/agentferry/agentferry/engine/internal/settings"
 )
 
 func TestAllCompile(t *testing.T) {
@@ -67,6 +68,19 @@ func TestBranchAndReport(t *testing.T) {
 	r := Report(c, []FileCite{{Raw: "a.go"}})
 	if r.Messages != 1 || r.Events != 5 || r.ToolCalls != 1 || r.Images != 1 || r.Unknown != 1 || r.SourceCuts != 1 || r.FileRefs != 1 {
 		t.Fatalf("%+v", r)
+	}
+}
+
+func TestForgetProbesDropsTheCache(t *testing.T) {
+	setup(t)
+	_ = rememberProbes()
+	path := filepath.Join(settings.Dir(), "scan-probes.json")
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal(err)
+	}
+	ForgetProbes()
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("the probe cache stayed")
 	}
 }
 

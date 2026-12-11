@@ -756,6 +756,12 @@ func scanArchive() Archive { return Archive{Dir: filepath.Join(settings.Dir(), "
 
 // rememberProbes is the store list from the last day, or a fresh one
 // when that list is missing or older than the probe lifetime.
+// ForgetProbes drops the cached store list so the next scan reads the
+// folders again. It does not watch the filesystem.
+func ForgetProbes() {
+	_ = os.Remove(filepath.Join(settings.Dir(), "scan-probes.json"))
+}
+
 func rememberProbes() []StoreLocation {
 	path := filepath.Join(settings.Dir(), "scan-probes.json")
 	var saved struct {
