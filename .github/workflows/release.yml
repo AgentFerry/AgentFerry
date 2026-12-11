@@ -1,8 +1,9 @@
 name: release
 
 on:
+  # A push to main does not publish. A release is a v* tag or a manual run,
+  # after the feature work for that version is done.
   push:
-    branches: [main]
     tags: ["v*"]
   workflow_dispatch:
     inputs:
@@ -59,15 +60,6 @@ jobs:
           elif [ "$ref_type" = "tag" ]; then
             release_tag="$GITHUB_REF_NAME"
             publish_version=true
-          elif [ "$event" = "push" ] && [ "$GITHUB_REF_NAME" = "main" ]; then
-            rolling=true
-            release_tag="main-latest"
-            # A new package.json version also gets its own release. Pushing
-            # main again for the same version only refreshes main-latest.
-            if ! git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null 2>&1; then
-              publish_version=true
-              release_tag="$tag"
-            fi
           fi
           {
             echo "version=$version"
@@ -252,32 +244,4 @@ jobs:
           draft: false
           prerelease: false
           generate_release_notes: true
-          files: artifacts/*
-      - name: Publish rolling main build
-        if: needs.meta.outputs.rolling == 'true' && needs.meta.outputs.publish_version == 'true' && needs.meta.outputs.release_tag != 'main-latest'
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: main-latest
-          name: AgentFerry main (rolling)
-          body: |
-            Build of the latest commit on `main`. This prerelease is replaced on
-            every push; download the binaries below or use the Docker image
-            `ghcr.io/agentferry/agentferry:latest`.
-          draft: false
-          prerelease: true
-          make_latest: false
-          files: artifacts/*
-      - name: Refresh rolling main build
-        if: needs.meta.outputs.release_tag == 'main-latest'
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: main-latest
-          name: AgentFerry main (rolling)
-          body: |
-            Build of the latest commit on `main`. This prerelease is replaced on
-            every push; download the binaries below or use the Docker image
-            `ghcr.io/agentferry/agentferry:latest`.
-          draft: false
-          prerelease: true
-          make_latest: false
           files: artifacts/*

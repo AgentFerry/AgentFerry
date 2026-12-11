@@ -31,7 +31,7 @@ AgentFerry 是一个 Go 程序，窗口由 Wails 驱动 —— 与 [Magpie](http
 - Docker：`ghcr.io/agentferry/agentferry:latest`，支持 `linux/amd64` 与 `linux/arm64`
 - 服务端 Docker：`ghcr.io/agentferry/agentferry-server:latest`，支持 `linux/amd64` 与 `linux/arm64`（[`server/`](server/) 里的共享服务端）
 
-`main-latest` 是从最新提交滚动重建的预发布版，版本标签是稳定版。每个 release 附带
+版本标签是稳定版。推送到 `main` 不会发布。每个 release 附带
 `SHA256SUMS.txt`。发布包未签名，Windows SmartScreen 或 macOS Gatekeeper
 可能要求你确认；也可以直接从源码构建。
 

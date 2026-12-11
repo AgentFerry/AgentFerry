@@ -8,7 +8,7 @@ and the packaging script it runs is [`scripts/release.mjs`](../scripts/release.m
 
 | What you push | What the workflow does |
 |---|---|
-| Any commit to `main` | Builds every artifact and refreshes the rolling **`main-latest`** prerelease. If `package.json` has a version that has no `v<version>` tag yet, it also publishes that versioned release. |
+| Any commit to `main` | Nothing. Pushes to `main` do not build a release, create a version tag, or refresh `main-latest`. |
 | A tag such as `v0.2.0` | Builds every artifact and publishes the versioned release for that tag. |
 | **Run workflow** (Actions → release) | Builds and publishes the versioned release, using the `tag` input when given, otherwise the `package.json` version. |
 
@@ -37,10 +37,9 @@ Windows icon/version resources. Every artifact carries the app's icon: the
 Windows exes (and the console launcher) link it in, the macOS artifact is an
 `.app` bundle, and the Linux tarball ships `agentferry.desktop` and
 `agentferry.png` beside the binary ([docs/BUILD-ICONS.md](BUILD-ICONS.md)).
-A final job downloads every artifact, writes `SHA256SUMS.txt`, and publishes:
-
-- the versioned release at `/releases/tag/v<version>`, and
-- the rolling `main-latest` prerelease, replaced on every push to `main`.
+A final job downloads every artifact, writes `SHA256SUMS.txt`, and publishes
+the versioned release at `/releases/tag/<tag>`. It does not create or refresh
+a `main-latest` prerelease.
 
 ## Workflow actions
 
@@ -91,15 +90,15 @@ git push origin main
 git push origin v0.2.0
 ```
 
-The `main` push starts a rolling build, then the tag push starts the versioned
+Pushing `main` does not start a release. The tag push starts the versioned
 release. The versioned release is *not* a draft: the workflow publishes it
 directly, so the version bump, changelog and tag must all be reviewed before
 pushing.
 
-If a build fails, fix it on `main` and push again. `main-latest` is replaced
-automatically. A versioned release that was already published can be edited in
-the GitHub UI, or deleted and re-published by running the workflow with its tag
-as input.
+If a build fails, fix it on `main` and push the tag again, or run the workflow
+by hand with that tag. A versioned release that was already published can be
+edited in the GitHub UI, or deleted and re-published by running the workflow
+with its tag as input.
 
 ## Verify a release
 

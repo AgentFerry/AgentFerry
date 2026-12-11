@@ -30,7 +30,7 @@ Every `v*` tag and every push to `main` builds and publishes on [Releases](https
 - Docker: `ghcr.io/agentferry/agentferry:latest` for `linux/amd64` and `linux/arm64`
 - Server Docker: `ghcr.io/agentferry/agentferry-server:latest` for `linux/amd64` and `linux/arm64` (the shared server in [`server/`](server/))
 
-`main-latest` is a rolling prerelease rebuilt from the latest commit; version tags are stable. `SHA256SUMS.txt` is attached to every release. Release builds are unsigned, so Windows SmartScreen or macOS Gatekeeper may ask you to confirm — build from source if you prefer.
+Version tags are the stable releases. A push to `main` does not publish one. `SHA256SUMS.txt` is attached to every release. Release builds are unsigned, so Windows SmartScreen or macOS Gatekeeper may ask you to confirm — build from source if you prefer.
 
 ### macOS: “AgentFerry is damaged and can’t be opened”
 

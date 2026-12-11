@@ -22,6 +22,9 @@
 
 ### Changed
 
+- **A push to `main` does not publish.** Releases are a `v*` tag or a manual
+  run of the release workflow. `main` no longer creates a version tag or
+  refreshes a rolling prerelease.
 - **One client stack, the same as Magpie.** The desktop app is now the Go/Wails
   engine itself — one binary with a window, a tray icon, a TUI, a web UI and a
   CLI — in place of the Electron shell and the Node dashboard. It is built with
