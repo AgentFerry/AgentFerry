@@ -62,6 +62,7 @@ type geminiTokens struct {
 type geminiTool struct {
 	Name      string          `json:"name"`
 	Args      json.RawMessage `json:"args"`
+	Result    json.RawMessage `json:"result"`
 	Status    string          `json:"status"`
 	Timestamp time.Time       `json:"timestamp"`
 }
@@ -172,6 +173,56 @@ func geminiEach(path string, add func(geminiMsg)) (sessionID string, start, last
 		return sessionID, start, last, errors.New("no Gemini session record in the file")
 	}
 	return sessionID, start, last, nil
+}
+
+// geminiSaid is a message's content as parts. A string is one text part.
+// A list keeps text, thinking, a function response, and any other block.
+func geminiSaid(role string, m geminiMsg) []Part {
+	at := atTime(m.Timestamp)
+	if len(m.Content) == 0 {
+		return nil
+	}
+	var s string
+	if json.Unmarshal(m.Content, &s) == nil {
+		if strings.TrimSpace(s) == "" {
+			return nil
+		}
+		p := textPart(role, s)
+		p.At = at
+		return []Part{p}
+	}
+	var raws []json.RawMessage
+	if json.Unmarshal(m.Content, &raws) != nil {
+		return []Part{{Role: role, Kind: "unknown", Extra: string(m.Content), At: at}}
+	}
+	var parts []Part
+	for _, raw := range raws {
+		var b struct {
+			Text             string `json:"text"`
+			Thought          string `json:"thought"`
+			FunctionResponse *struct {
+				Name     string          `json:"name"`
+				Response json.RawMessage `json:"response"`
+			} `json:"functionResponse"`
+		}
+		if json.Unmarshal(raw, &b) != nil {
+			parts = append(parts, Part{Role: role, Kind: "unknown", Extra: string(raw), At: at})
+			continue
+		}
+		switch {
+		case b.FunctionResponse != nil:
+			parts = append(parts, Part{Role: "tool", Kind: "tool_result", Name: b.FunctionResponse.Name, Text: geminiArgs(b.FunctionResponse.Response), At: at})
+		case strings.TrimSpace(b.Thought) != "":
+			parts = append(parts, Part{Role: role, Kind: "thinking", Text: b.Thought, At: at})
+		case strings.TrimSpace(b.Text) != "":
+			p := textPart(role, b.Text)
+			p.At = at
+			parts = append(parts, p)
+		default:
+			parts = append(parts, Part{Role: role, Kind: "unknown", Extra: string(raw), At: at})
+		}
+	}
+	return parts
 }
 
 // geminiText is a message's content as words: a string in the versions
@@ -313,23 +364,34 @@ func geminiArgs(raw json.RawMessage) string {
 func geminiTranscript(path string, add func(bool, Part) bool) error {
 	found := false
 	_, _, _, err := geminiEach(path, func(m geminiMsg) {
-		text := geminiText(m.Content)
 		switch m.Type {
 		case "user":
-			if strings.TrimSpace(text) == "" {
+			said := geminiSaid("user", m)
+			if len(said) == 0 {
 				return
 			}
 			found = true
-			add(true, textPart("user", text))
+			for _, p := range said {
+				add(true, p)
+			}
 		case "gemini":
-			if strings.TrimSpace(text) != "" {
+			said := geminiSaid("assistant", m)
+			if len(said) > 0 || len(m.ToolCalls) > 0 {
 				found = true
-				p := textPart("assistant", text)
+			}
+			for _, p := range said {
 				p.Model = m.Model
 				add(false, p)
 			}
 			for _, t := range m.ToolCalls {
-				add(false, Part{Role: "assistant", Kind: "tool_use", Name: t.Name, Text: geminiArgs(t.Args)})
+				call := Part{Role: "assistant", Kind: "tool_use", Name: t.Name, Text: geminiArgs(t.Args), At: atTime(t.Timestamp)}
+				if call.At == "" {
+					call.At = atTime(m.Timestamp)
+				}
+				add(false, call)
+				if body := geminiArgs(t.Result); strings.TrimSpace(body) != "" {
+					add(false, Part{Role: "tool", Kind: "tool_result", Name: t.Name, Text: body, At: atTime(t.Timestamp)})
+				}
 			}
 		}
 	})

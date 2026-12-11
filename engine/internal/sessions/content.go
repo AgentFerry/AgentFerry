@@ -64,6 +64,14 @@ type Part struct {
 	At string `json:"at,omitempty"`
 }
 
+// atTime is a recorded time as RFC3339, or "" when it was not recorded.
+func atTime(t time.Time) string {
+	if t.IsZero() || t.Year() <= 1 {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339Nano)
+}
+
 // withAt sets At on parts that have none.
 func withAt(parts []Part, at string) []Part {
 	if at == "" {
@@ -386,13 +394,16 @@ func codexContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part)
 	// (#2253): each of the turn's assistant parts is said with it
 	// and what wrote the user's turns, as its session_meta line says
 	// (cxBy)
-	model, by, say := "", "", add
+	model, by, stamp, say := "", "", "", add
 	add = func(input bool, p Part) bool {
 		switch p.Role {
 		case "assistant":
 			p.Model = model
 		case "user":
 			p.By = by
+		}
+		if p.At == "" {
+			p.At = stamp
 		}
 		return say(input, p)
 	}
@@ -429,7 +440,8 @@ func codexContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part)
 			return true
 		}
 		var l struct {
-			Payload struct {
+			Timestamp string `json:"timestamp"`
+			Payload   struct {
 				Type      string          `json:"type"`
 				Role      string          `json:"role"`
 				Name      string          `json:"name"`
@@ -449,6 +461,9 @@ func codexContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part)
 		}
 		if json.Unmarshal(b, &l) != nil {
 			return true
+		}
+		if t, err := time.Parse(time.RFC3339Nano, l.Timestamp); err == nil {
+			stamp = atTime(t)
 		}
 		p := &l.Payload
 		words := func() string {
@@ -480,6 +495,10 @@ func codexContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part)
 			return add(false, Part{Role: "assistant", Kind: "tool_use", Name: "shell", Text: strings.Join(p.Action.Command, " ")})
 		case "function_call_output", "custom_tool_call_output":
 			return add(true, Part{Role: "tool", Kind: "tool_result", Text: codexOutput(p.Output)})
+		default:
+			if p.Type != "" {
+				return add(false, Part{Kind: "unknown", Name: p.Type, Extra: string(b)})
+			}
 		}
 		return true
 	})

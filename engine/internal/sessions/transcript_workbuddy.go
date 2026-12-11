@@ -31,7 +31,7 @@ func wbTranscript(path string, add func(bool, Part) bool) error {
 		if json.Unmarshal(b, &l) != nil {
 			return true
 		}
-		for _, p := range wbParts(l.Type, l.Role, l.Content, l.Name, l.CallID, l.Arguments, l.Output, l.ProviderData.Model, names) {
+		for _, p := range withAt(wbParts(l.Type, l.Role, l.Content, l.Name, l.CallID, l.Arguments, l.Output, l.ProviderData.Model, names), atTime(numTS(b))) {
 			if !add(p.Role != "assistant", p) {
 				return false
 			}

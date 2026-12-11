@@ -6,9 +6,10 @@ import (
 	"encoding/json"
 	"net/url"
 	"strings"
+	"time"
 
-	"github.com/tidwall/gjson"
 	"github.com/agentferry/agentferry/engine/internal/provider"
+	"github.com/tidwall/gjson"
 )
 
 // hermesTranscript reads a Hermes Agent session's conversation from its
@@ -47,12 +48,26 @@ func hermesTranscript(s Session, add func(bool, Part) bool) error {
 		if !more || m.displayKind == "hidden" {
 			return
 		}
+		at := hermesAt(m.at)
 		for _, p := range hermesParts(m) {
+			if p.At == "" {
+				p.At = at
+			}
 			if more = add(p.Role != "assistant", p); !more {
 				return
 			}
 		}
 	})
+}
+
+func hermesAt(n float64) string {
+	if n <= 0 {
+		return ""
+	}
+	if n > 1e11 {
+		return atTime(time.UnixMilli(int64(n)))
+	}
+	return atTime(time.Unix(int64(n), 0))
 }
 
 // hermesParts are what one of Hermes's rows said.

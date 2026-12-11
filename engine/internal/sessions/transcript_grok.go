@@ -57,6 +57,7 @@ func grokTranscript(path string, keep func([]byte) bool, add func(bool, Part) bo
 		if json.Unmarshal(b, &l) != nil {
 			return true
 		}
+		r.when = atTime(numTS(b))
 		r.line(l.Params.Update)
 		return r.more
 	})
@@ -82,6 +83,7 @@ type grokTranscriptReader struct {
 	name    string
 	context bool
 	pending strings.Builder
+	when    string
 }
 
 func (r *grokTranscriptReader) line(u grokTranscriptUpdate) {
@@ -148,6 +150,9 @@ func (r *grokTranscriptReader) content(role, kind, name string, context bool, ra
 			r.chunk(role, kind, name, context, gjson.GetBytes(block, "text").String())
 		case "content":
 			r.content(role, kind, name, context, json.RawMessage(gjson.GetBytes(block, "content").Raw))
+		default:
+			r.flush()
+			r.emit(Part{Role: role, Kind: "unknown", Name: typ, Text: gjson.GetBytes(block, "text").String(), Extra: string(block)})
 		}
 	}
 }
@@ -180,7 +185,10 @@ func (r *grokTranscriptReader) flush() {
 }
 
 func (r *grokTranscriptReader) emit(p Part) {
-	if !r.more || strings.TrimSpace(p.Text) == "" {
+	if p.At == "" {
+		p.At = r.when
+	}
+	if !r.more || (strings.TrimSpace(p.Text) == "" && p.Kind != "unknown" && p.Kind != "image") {
 		return
 	}
 	r.said = true

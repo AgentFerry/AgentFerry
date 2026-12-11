@@ -83,7 +83,7 @@ agentferry.plugin("sessions", (ctx) => {
   let detail = "";            // the session opened to its details
   const talkOpen = new Set(); // conversations whose sheet was opened, by agent/id
   const talks = new Map();    // what was said in them, as read, by agent/id
-  const stepsOpen = new Map(); // the turns whose steps were unfolded, by conversation
+  const stepsClosed = new Map(); // turns the reader collapsed, by conversation. Steps start open.
   const stepFull = new WeakSet(); // the steps shown whole
   // A session's subagents sit under it, folded (#2261): the conversations
   // its agent started inside it (Claude Code, Qoder, OpenCode, Kimi Code:
@@ -1863,8 +1863,8 @@ agentferry.plugin("sessions", (ctx) => {
       if (it.p === hit) { n.classList.add("sess-found"); found = n; }
       return n;
     };
-    const open = stepsOpen.get(box.dataset.talk) || new Set();
-    stepsOpen.set(box.dataset.talk, open);
+    const closed = stepsClosed.get(box.dataset.talk) || new Set();
+    stepsClosed.set(box.dataset.talk, closed);
     turns.forEach((tn, i) => {
       for (const it of tn.head) {
         const n = node(it, ledSaid(it.p, it.model));
@@ -1879,19 +1879,16 @@ agentferry.plugin("sessions", (ctx) => {
         const sum = el("summary");
         sum.append(el("span", "", t(steps.length === 1 ? "1 step" : "{n} steps", { n: steps.length })), svg(CHEV, 11, 1.6));
         d.append(sum);
-        // a fold's steps are drawn when it is first opened: a long
-        // session's thinking and tool output stay out of the page until
-        // asked for (usrname1833 on Discord)
+        // Steps start open so thinking and tool calls are on the page.
+        // A turn the reader collapsed stays collapsed. Each step still
+        // clamps a long body until it is asked for whole (stepSaid).
         let drawn = false;
         const fill = () => { if (!drawn) { drawn = true; d.append(...steps.map((it) => node(it, stepSaid(it)))); } };
-        if (open.has(i) || steps.some((it) => it.p === hit)) fill();
-        // drawn on the click, before the fold opens, so it never opens
-        // empty; what the click does is kept at once, since toggle comes a
-        // task later and a sheet drawn again before it would undo the click
-        sum.addEventListener("click", () => { fill(); if (d.open) open.delete(i); else open.add(i); });
-        d.open = open.has(i);
-        // a fold drawn over since says nothing about the one now shown
-        d.addEventListener("toggle", () => { if (!d.isConnected) return; if (d.open) { fill(); open.add(i); } else open.delete(i); });
+        const show = !closed.has(i) || steps.some((it) => it.p === hit);
+        if (show) fill();
+        sum.addEventListener("click", () => { fill(); if (d.open) closed.add(i); else closed.delete(i); });
+        d.open = show;
+        d.addEventListener("toggle", () => { if (!d.isConnected) return; if (d.open) { fill(); closed.delete(i); } else closed.add(i); });
         out.push(d);
       }
       if (fi >= 0) {

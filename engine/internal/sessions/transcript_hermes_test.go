@@ -175,6 +175,14 @@ func TestHermesTranscript(t *testing.T) {
 		{Role: "user", Kind: "text", Text: "Always add -count=1 too."},
 		{Role: "assistant", Kind: "text", Text: "Noted: -race and -count=1."},
 	}
+	for _, p := range got.Parts {
+		if p.At == "" {
+			t.Fatalf("a hermes row with a timestamp was shown without it: %+v", p)
+		}
+	}
+	for i := range got.Parts {
+		got.Parts[i].At = ""
+	}
 	if !reflect.DeepEqual(got.Parts, want) {
 		t.Errorf("default profile's transcript:\n got %#v\nwant %#v", got.Parts, want)
 	}
@@ -186,6 +194,14 @@ func TestHermesTranscript(t *testing.T) {
 	want = []Part{
 		{Role: "user", Kind: "text", Text: "Use pnpm, never npm."},
 		{Role: "assistant", Kind: "text", Text: "Got it."},
+	}
+	for _, p := range got.Parts {
+		if p.At == "" {
+			t.Fatalf("a hermes row with a timestamp was shown without it: %+v", p)
+		}
+	}
+	for i := range got.Parts {
+		got.Parts[i].At = ""
 	}
 	if !reflect.DeepEqual(got.Parts, want) {
 		t.Errorf("work profile's transcript:\n got %#v\nwant %#v", got.Parts, want)

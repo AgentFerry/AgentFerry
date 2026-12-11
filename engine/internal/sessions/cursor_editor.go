@@ -324,14 +324,16 @@ func cursorEditorDatabasePath(path string) (string, string, bool) {
 }
 
 func cursorTranscript(path string, add func(bool, Part) bool) error {
-	emit := func(role, text string, _ time.Time) bool {
+	emit := func(role, text string, at time.Time) bool {
 		if role == "user" {
 			text, _ = cursorTyped([]cursorPart{{Type: "text", Text: text}})
 		}
 		if role != "user" && role != "assistant" {
 			return true
 		}
-		return add(role == "user", textPart(role, text))
+		p := textPart(role, text)
+		p.At = atTime(at)
+		return add(role == "user", p)
 	}
 	_, _, editorDB := cursorEditorDatabasePath(path)
 	if strings.HasSuffix(path, ".jsonl") || editorDB {

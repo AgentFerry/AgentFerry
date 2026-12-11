@@ -16,6 +16,13 @@ function load() {
   return new Function("t", "intlLang", src)((s) => s, () => "zh-CN");
 }
 
+test("thinking and tool steps start open", () => {
+  const src = fs.readFileSync(path.join(__dirname, "../assets/plugins/sessions/client.js"), "utf8");
+  assert.match(src, /const stepsClosed/);
+  assert.match(src, /d\.open = show/);
+  assert.doesNotMatch(src, /stepsOpen/);
+});
+
 test("a zero Last never renders as thousands of years ago", () => {
   const { ago, shownWhen, sessionWhen, knownTime } = load();
   const zero = "0001-01-01T00:00:00Z";

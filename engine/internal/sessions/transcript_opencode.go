@@ -74,13 +74,14 @@ func openCodeTranscriptOf(agent string, s Session, add func(bool, Part) bool) er
 					return err
 				}
 				if role == "user" {
-					if !add(true, textPart(role, m.Text)) {
+					p := textPart(role, m.Text)
+					if !add(true, p) {
 						return nil
 					}
 					continue
 				}
 				for _, p := range m.Content {
-					if !openCodeTranscriptPart(role, m.Model.ID, p, add) {
+					if !openCodeTranscriptPart(role, m.Model.ID, "", p, add) {
 						return nil
 					}
 				}
@@ -101,8 +102,9 @@ func openCodeTranscriptOf(agent string, s Session, add func(bool, Part) bool) er
 			return messages[i].ID < messages[j].ID
 		})
 		for _, m := range messages {
+			at := atTime(ms(m.Time.Created))
 			for _, p := range f.m().oc.parts(m.ID) {
-				if !openCodeTranscriptPart(m.Role, m.ModelID, p, add) {
+				if !openCodeTranscriptPart(m.Role, m.ModelID, at, p, add) {
 					return nil
 				}
 			}
@@ -115,11 +117,14 @@ func openCodeTranscriptOf(agent string, s Session, add func(bool, Part) bool) er
 // openCodeTranscriptPart tells add one part of a message; model is the
 // message's own (an assistant's modelID, or model.id in OpenCode 2), said
 // with each of its assistant parts (#2253).
-func openCodeTranscriptPart(role, model string, raw []byte, add func(bool, Part) bool) bool {
+func openCodeTranscriptPart(role, model, at string, raw []byte, add func(bool, Part) bool) bool {
 	say := add
 	add = func(input bool, q Part) bool {
 		if q.Role == "assistant" {
 			q.Model = model
+		}
+		if q.At == "" {
+			q.At = at
 		}
 		return say(input, q)
 	}
@@ -139,7 +144,10 @@ func openCodeTranscriptPart(role, model string, raw []byte, add func(bool, Part)
 			} `json:"content"`
 		} `json:"state"`
 	}
-	if json.Unmarshal(raw, &p) != nil || p.Synthetic || p.Ignored {
+	if json.Unmarshal(raw, &p) != nil {
+		return add(role == "user", Part{Role: role, Kind: "unknown", Extra: string(raw)})
+	}
+	if p.Synthetic || p.Ignored {
 		return true
 	}
 	switch p.Type {
@@ -163,6 +171,13 @@ func openCodeTranscriptPart(role, model string, raw []byte, add func(bool, Part)
 				return false
 			}
 		}
+		return true
+	case "image", "file":
+		return add(role == "user", Part{Role: role, Kind: "image", Text: "[image]", Placeholder: true})
+	default:
+		if p.Type == "" {
+			return add(role == "user", Part{Role: role, Kind: "unknown", Extra: string(raw)})
+		}
+		return add(role == "user", Part{Role: role, Kind: "unknown", Name: p.Type, Text: p.Text, Extra: string(raw)})
 	}
-	return true
 }

@@ -38,6 +38,7 @@ func zcodeTranscriptRows(zc zcDB, sid string, add func(bool, Part) bool) error {
 	type message struct {
 		id, model string
 		role      string
+		at        string
 		said      bool
 	}
 	var messages []message
@@ -55,7 +56,7 @@ func zcodeTranscriptRows(zc zcDB, sid string, add func(bool, Part) bool) error {
 			// part that doesn't parse does
 			continue
 		}
-		m.role, m.model = doc.Role, doc.ModelID
+		m.role, m.model, m.at = doc.Role, doc.ModelID, atTime(ms(doc.Time.Created))
 		// only a prompt the user typed is a turn; the agent's own
 		// reminders and context are user rows as well (see the said note below)
 		m.said = m.role == "user" && doc.Semantics != nil && doc.Semantics.Origin == "real_user"
@@ -106,7 +107,7 @@ func zcodeTranscriptRows(zc zcDB, sid string, add func(bool, Part) bool) error {
 		}
 		for _, m := range chunk {
 			for _, raw := range byMsg[m.id] {
-				if !openCodeTranscriptPart(m.role, m.model, raw, func(input bool, part Part) bool {
+				if !openCodeTranscriptPart(m.role, m.model, m.at, raw, func(input bool, part Part) bool {
 					// a user row the agent filled itself, not the user: its
 					// words are context, which search skips and memdistill
 					// leaves out, and the sheet still shows them folded

@@ -100,7 +100,7 @@ func kimiTranscript(path string, keep func([]byte) bool, add func(bool, Part) bo
 		if kimiTask(path, l) {
 			l.Origin.Kind = "user"
 		}
-		for _, p := range kimiParts(l, names) {
+		for _, p := range withAt(kimiParts(l, names), atTime(ms(l.Time))) {
 			if !add(p.Role != "assistant", p) {
 				return false
 			}
@@ -126,6 +126,7 @@ func kimiParts(l kimiLine, names map[string]string) []Part {
 		var parts []Part
 		for _, p := range l.Input {
 			if p.Type != "text" {
+				parts = append(parts, Part{Role: "user", Kind: "unknown", Name: p.Type, Text: p.Text})
 				continue
 			}
 			if l.Origin.Kind == "user" {
@@ -145,6 +146,10 @@ func kimiParts(l kimiLine, names map[string]string) []Part {
 				return []Part{textPart("assistant", e.Part.Text)}
 			case "think":
 				return []Part{{Role: "assistant", Kind: "thinking", Text: e.Part.Think}}
+			default:
+				if e.Part.Type != "" {
+					return []Part{{Role: "assistant", Kind: "unknown", Name: e.Part.Type, Text: e.Part.Text}}
+				}
 			}
 		case "tool.call":
 			names[e.ToolCallID] = e.Name
@@ -173,6 +178,10 @@ func kimiMessageParts(l kimiLine, names map[string]string) []Part {
 				parts = append(parts, textPart(m.Role, c.Text))
 			case "think":
 				parts = append(parts, Part{Role: m.Role, Kind: "thinking", Text: c.Think})
+			default:
+				if c.Type != "" {
+					parts = append(parts, Part{Role: m.Role, Kind: "unknown", Name: c.Type, Text: c.Text})
+				}
 			}
 		}
 		for _, c := range m.ToolCalls {

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"time"
 
 	"github.com/tidwall/gjson"
 )
@@ -368,11 +369,12 @@ func ccMessageUUID(b []byte) string {
 
 // piEntry is a line of a Pi (or oh-my-pi) session: an entry of its tree.
 type piEntry struct {
-	Type     string `json:"type"`
-	ID       string `json:"id"`
-	ParentID string `json:"parentId"`
-	Summary  string `json:"summary"` // compaction, branch_summary
-	Message  *struct {
+	Type      string          `json:"type"`
+	ID        string          `json:"id"`
+	ParentID  string          `json:"parentId"`
+	Summary   string          `json:"summary"` // compaction, branch_summary
+	Timestamp json.RawMessage `json:"timestamp"`
+	Message   *struct {
 		Role     string          `json:"role"`
 		ToolName string          `json:"toolName"`
 		Model    string          `json:"model"` // an assistant's: the one it was answered by (#2253)
@@ -413,9 +415,13 @@ func piTranscript(path string, add func(bool, Part) bool) error {
 		id = e.ParentID
 	}
 	for i := len(branch) - 1; i >= 0; i-- {
+		at := piAt(branch[i].Timestamp)
 		for _, p := range piParts(branch[i]) {
 			if p.Role == "assistant" && branch[i].Message != nil {
 				p.Model = branch[i].Message.Model
+			}
+			if p.At == "" {
+				p.At = at
 			}
 			if !add(p.Role != "assistant", p) {
 				return nil
@@ -423,6 +429,29 @@ func piTranscript(path string, add func(bool, Part) bool) error {
 		}
 	}
 	return nil
+}
+
+// piAt is a Pi entry's timestamp, a string or a unix time in milliseconds.
+func piAt(raw json.RawMessage) string {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+			return atTime(t)
+		}
+		return ""
+	}
+	var n int64
+	if json.Unmarshal(raw, &n) == nil && n > 0 {
+		if n > 1e11 {
+			return atTime(time.UnixMilli(n))
+		}
+		return atTime(time.Unix(n, 0))
+	}
+	return ""
 }
 
 // piParts are what an entry said.
@@ -481,7 +510,9 @@ func piParts(e piEntry) []Part {
 			parts = append(parts, Part{Role: role, Kind: "image", Name: b.Name, Text: "[image]", Extra: string(raw)})
 		default:
 			if b.Type != "" {
-				parts = append(parts, Part{Role: role, Kind: "unknown", Name: b.Type, Extra: string(raw)})
+				parts = append(parts, Part{Role: role, Kind: "unknown", Name: b.Type, Text: b.Text, Extra: string(raw)})
+			} else {
+				parts = append(parts, Part{Role: role, Kind: "unknown", Extra: string(raw)})
 			}
 		}
 	}

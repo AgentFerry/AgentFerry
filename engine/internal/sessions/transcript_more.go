@@ -376,6 +376,9 @@ func dshOne(path string, sub bool, add func(bool, Part) bool) error {
 			if !add(false, p) {
 				return nil
 			}
+		// Bookkeeping, not something said: a turn boundary, the session's
+		// title, the end of a fork's seed, and the model call that only
+		// names the session. The seed itself is skipped above.
 		case "turn/start", "turn/end", "session/title", "session/end-seed", "session/title-llm-request":
 		default:
 			p := Part{Kind: "unknown", Name: e.Type, Extra: string(b), At: at}
