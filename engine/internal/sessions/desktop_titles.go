@@ -99,12 +99,26 @@ func DesktopProjects(ids []string) map[string]DesktopProject {
 	return out
 }
 
+// desktopSessionKinds are the folders under Desktop's userData that hold its
+// Code and Cowork sessions: local-agent-mode-sessions up to Desktop
+// 1.1.4498, claude-code-sessions from it on (the update moved the records
+// without moving the old ones). Both are read; a build that writes one
+// leaves the other's sessions to be listed as they were.
+var desktopSessionKinds = []string{"claude-code-sessions", "local-agent-mode-sessions"}
+
 // coworkSandbox is a path inside the per-session sandbox Desktop gives a
 // Cowork conversation: its transcript records that as the cwd, with the
 // folder the user picked mounted beside it.
 func coworkSandbox(p string) bool {
 	p = strings.ReplaceAll(p, `\`, "/")
-	return strings.Contains(p, "/local-agent-mode-sessions/") &&
+	inStore := false
+	for _, kind := range desktopSessionKinds {
+		if strings.Contains(p, "/"+kind+"/") {
+			inStore = true
+			break
+		}
+	}
+	return inStore &&
 		(strings.HasSuffix(p, "/host-cwd") || strings.Contains(p, "/host-cwd/"))
 }
 
@@ -148,7 +162,7 @@ func scanDesktopTitles() {
 	}
 	last := map[string]desktopTitle{}
 	for _, dir := range DesktopDataDirs() {
-		for _, kind := range []string{"claude-code-sessions", "local-agent-mode-sessions"} {
+		for _, kind := range desktopSessionKinds {
 			paths := coworkPaths(filepath.Join(dir, kind), "local_*.json", 1, 5)
 			for _, path := range paths {
 				info, err := os.Stat(path)
