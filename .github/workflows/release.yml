@@ -100,7 +100,10 @@ jobs:
             artifacts: |
               release/*.zip
           - name: macos-arm64
-            os: macos-15
+            # macos-latest is the arm64 image CI already builds the app on;
+            # the explicit macos-15 label has been starved of hosted runners
+            # ("not acquired by Runner of type hosted") twice in a row.
+            os: macos-latest
             flag: --macos
             artifacts: |
               release/*.zip
