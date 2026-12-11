@@ -280,6 +280,19 @@ func restoreAside(exe string) bool {
 	return true
 }
 
+// OnStage, when set, is told what self-install is about to do, before the
+// work that takes long enough for the app to look gone: "install" copies a
+// download into place, "update" puts a newer download over the installed
+// copy, and "start" opens the installed copy in this one's place. The
+// desktop app shows these as progress (installprogress_windows.go).
+var OnStage func(stage string)
+
+func noteStage(stage string) {
+	if OnStage != nil {
+		OnStage(stage)
+	}
+}
+
 // Settle installs the desktop app run from a download folder (see
 // above), and says what to open instead of running on here: from is this
 // exe and to the installed one, both "" when this one runs on. Anything
@@ -339,6 +352,7 @@ func settle(exe string) (string, error) {
 			return "", fmt.Errorf("can't tell whether %s is there: %w", to, err)
 		}
 		if !there {
+			noteStage("install")
 			if err := installFresh(exe, to); err != nil {
 				return "", err
 			}
@@ -356,6 +370,7 @@ func settle(exe string) (string, error) {
 	}
 	// a newer version, downloaded again: it goes in place of the
 	// installed one, as an update would
+	noteStage("update")
 	staged, err := copyBeside(exe, to)
 	if err != nil {
 		return "", err
@@ -439,6 +454,7 @@ func copyBeside(exe, to string) (string, error) {
 // once the installed one has said it. When to can't be started, this one
 // runs on.
 func Forward(from, to string) error {
+	noteStage("start")
 	marker := markerPath(fmt.Sprintf("agentferry-installed-%d", os.Getpid()), to)
 	defer os.Remove(marker)
 	var env []string
