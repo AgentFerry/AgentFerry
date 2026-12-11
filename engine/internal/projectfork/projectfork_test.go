@@ -260,6 +260,29 @@ func TestPlanNamesWhatItCantCarry(t *testing.T) {
 	}
 }
 
+func TestModelNameCopiesWithoutKeys(t *testing.T) {
+	dir := t.TempDir()
+	mustWrite(t, filepath.Join(dir, ".claude", "settings.json"), `{"model":"opus","env":{"ANTHROPIC_AUTH_TOKEN":"sk-own"}}`)
+	p, err := Plan(Request{Dir: dir, From: "claude", To: "codex"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasItem(p.Items, Settings, Add, ".codex/config.toml") {
+		t.Fatalf("items %+v", p.Items)
+	}
+	if _, err := Apply(Request{Dir: dir, From: "claude", To: "codex"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, ".codex", "config.toml"))
+	if err != nil || !strings.Contains(string(b), `model = "opus"`) || strings.Contains(string(b), "sk-own") {
+		t.Fatalf("toml %q %v", b, err)
+	}
+	src, err := os.ReadFile(filepath.Join(dir, ".claude", "settings.json"))
+	if err != nil || !strings.Contains(string(src), "sk-own") {
+		t.Fatalf("source %q %v", src, err)
+	}
+}
+
 func TestIgnoreRulesCopyToTheTargetsFile(t *testing.T) {
 	dir := t.TempDir()
 	mustWrite(t, filepath.Join(dir, ".cursorignore"), "build/\n")

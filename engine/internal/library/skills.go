@@ -224,6 +224,17 @@ type meta struct {
 	Hint string `yaml:"argument-hint,omitempty" json:"-"`
 }
 
+// SkillShown is the name and description a SKILL.md in dir gives itself,
+// the same front matter an agent lists. ok is false when the file is
+// missing or names nothing.
+func SkillShown(dir string) (name, description string, ok bool) {
+	m, ok := readMeta(dir)
+	if !ok || m.Name == "" {
+		return "", "", false
+	}
+	return m.Name, m.Description, true
+}
+
 func readMeta(dir string) (meta, bool) {
 	b, err := os.ReadFile(filepath.Join(dir, "SKILL.md"))
 	if err != nil {
