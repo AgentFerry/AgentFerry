@@ -2,6 +2,8 @@ package projectfork
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -280,6 +282,52 @@ func TestModelNameCopiesWithoutKeys(t *testing.T) {
 	src, err := os.ReadFile(filepath.Join(dir, ".claude", "settings.json"))
 	if err != nil || !strings.Contains(string(src), "sk-own") {
 		t.Fatalf("source %q %v", src, err)
+	}
+}
+
+func TestModelCopyUndoKeepsExistingJSON(t *testing.T) {
+	dir := t.TempDir()
+	mustWrite(t, filepath.Join(dir, ".claude", "settings.json"), `{"model":"opus"}`)
+	const original = "{\n  // keep this comment\n  \"permissions\": {\"deny\": [\"Bash\"]},\n  \"env\": {\"ANTHROPIC_AUTH_TOKEN\": \"sk-own\"}\n}\n"
+	mustWrite(t, filepath.Join(dir, "opencode.json"), original)
+	if _, err := Apply(Request{Dir: dir, From: "claude", To: "opencode"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, "opencode.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(got)
+	if !strings.Contains(s, `"model": "opus"`) || !strings.Contains(s, "// keep this comment") || !strings.Contains(s, "sk-own") {
+		t.Fatalf("settings:\n%s", s)
+	}
+	if strings.Index(s, `"permissions"`) > strings.Index(s, `"env"`) {
+		t.Fatalf("key order:\n%s", s)
+	}
+	if _, err := Undo(dir, ""); err != nil {
+		t.Fatal(err)
+	}
+	back, err := os.ReadFile(filepath.Join(dir, "opencode.json"))
+	if err != nil || string(back) != original {
+		t.Fatalf("undo left %q %v", back, err)
+	}
+}
+
+func TestModelCopyUndoRemovesAFileItCreated(t *testing.T) {
+	dir := t.TempDir()
+	mustWrite(t, filepath.Join(dir, ".claude", "settings.json"), `{"model":"opus"}`)
+	if _, err := Apply(Request{Dir: dir, From: "claude", To: "codex"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, ".codex", "config.toml")
+	if b, err := os.ReadFile(path); err != nil || !strings.Contains(string(b), `model = "opus"`) {
+		t.Fatalf("created %q %v", b, err)
+	}
+	if _, err := Undo(dir, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("undo kept the file it created: %v", err)
 	}
 }
 

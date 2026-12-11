@@ -537,29 +537,114 @@ func writeModel(dir, rel, name string) error {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	raw := b
-	if len(raw) > 0 && !json.Valid(raw) {
-		raw = jsonc.ToJSON(raw)
-	}
-	obj := map[string]any{}
-	if len(bytesTrim(raw)) > 0 && json.Unmarshal(raw, &obj) != nil {
+	if plainModel(rel, b) != "" {
 		return nil
 	}
-	if cur, ok := obj["model"].(string); ok && cur != "" {
-		return nil
-	}
-	obj["model"] = name
-	out, err := json.MarshalIndent(obj, "", "  ")
+	out, err := insertJSONModel(string(b), name)
 	if err != nil {
 		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(out, '\n'), 0o644)
+	return os.WriteFile(path, []byte(out), 0o644)
 }
 
-func bytesTrim(b []byte) []byte { return []byte(strings.TrimSpace(string(b))) }
+// insertJSONModel adds a top-level model field without parsing the object
+// back out. Comments, key order and every other byte stay. An empty file
+// becomes one object. A file that is not an object is refused.
+func insertJSONModel(body, name string) (string, error) {
+	q, err := json.Marshal(name)
+	if err != nil {
+		return "", err
+	}
+	field := `"model": ` + string(q)
+	if strings.TrimSpace(body) == "" {
+		return "{\n  " + field + "\n}\n", nil
+	}
+	start := jsonObjectStart(body)
+	if start < 0 {
+		return "", errors.New("the settings file is not a JSON object")
+	}
+	next := skipJSONSpace(body, start+1)
+	if next < len(body) && body[next] == '}' {
+		return body[:next] + "\n  " + field + "\n" + body[next:], nil
+	}
+	return body[:start+1] + "\n  " + field + "," + body[start+1:], nil
+}
+
+func jsonObjectStart(s string) int {
+	inStr := false
+	esc := false
+	for i := 0; i < len(s); i++ {
+		if inStr {
+			if esc {
+				esc = false
+				continue
+			}
+			if s[i] == '\\' {
+				esc = true
+				continue
+			}
+			if s[i] == '"' {
+				inStr = false
+			}
+			continue
+		}
+		if strings.HasPrefix(s[i:], "//") {
+			if n := strings.IndexByte(s[i:], '\n'); n < 0 {
+				return -1
+			} else {
+				i += n
+			}
+			continue
+		}
+		if strings.HasPrefix(s[i:], "/*") {
+			n := strings.Index(s[i+2:], "*/")
+			if n < 0 {
+				return -1
+			}
+			i += 2 + n + 1
+			continue
+		}
+		if s[i] == '"' {
+			inStr = true
+			continue
+		}
+		if s[i] == '{' {
+			return i
+		}
+	}
+	return -1
+}
+
+func skipJSONSpace(s string, i int) int {
+	for i < len(s) {
+		switch s[i] {
+		case ' ', '\t', '\n', '\r':
+			i++
+			continue
+		}
+		if strings.HasPrefix(s[i:], "//") {
+			n := strings.IndexByte(s[i:], '\n')
+			if n < 0 {
+				return len(s)
+			}
+			i += n + 1
+			continue
+		}
+		if strings.HasPrefix(s[i:], "/*") {
+			n := strings.Index(s[i+2:], "*/")
+			if n < 0 {
+				return len(s)
+			}
+			i += 2 + n + 2
+			continue
+		}
+		return i
+	}
+	return i
+}
 
 // hasModelSetting says a settings file picks a model or a provider, by the
 // keys it has: a TOML file's lines, a JSON/JSONC/YAML file's key names.
@@ -1347,10 +1432,23 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 				m.Files = forgetFile(r.Dir, m.Files, it.Target)
 			}
 		case it.Kind == Settings && it.Action == Add:
+			rec, err := snapshot(it.Target)
+			if err != nil {
+				return fail(err)
+			}
+			dirs, err := makeParents(r.Dir, filepath.Dir(filepath.FromSlash(it.Target)))
+			if err != nil {
+				return fail(err)
+			}
+			m.MadeDirs = append(m.MadeDirs, dirs...)
 			if err := writeModel(r.Dir, it.Target, it.Name); err != nil {
 				return fail(err)
 			}
-			m.Added = append(m.Added, it.Target)
+			if rec.Existed {
+				m.Files = append(m.Files, rec)
+			} else {
+				m.Added = append(m.Added, it.Target)
+			}
 		case it.Kind == Ignore && it.Action == Add:
 			src := filepath.Join(r.Dir, filepath.FromSlash(it.Source))
 			b, err := os.ReadFile(src)
