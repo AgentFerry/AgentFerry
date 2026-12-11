@@ -74,6 +74,19 @@
 
 ### Added
 
+- **A project can be switched to another agent.** Each Projects row has
+  **Switch agent**: a preview lists what would move into the files the target
+  agent reads there — project instructions (appended in an agentferry block,
+  the file's own text kept), skills, subagents and MCP servers — and what
+  can't be carried yet (a model/provider choice, agent-specific ignore rules,
+  hooks, a form agentferry can't read), so nothing is dropped silently. The
+  folder stays where it is, so both agents work in one checkout; the newest
+  conversation can continue as a new session of the target's, and the preview
+  says how many others stay behind. If the project has no instructions file,
+  a short memory seed is made first. Every changed file is copied to
+  `.agentferry/backup/` and a switch is recorded under `.agentferry/forks/`;
+  **Undo** restores the files, removes what was copied and deletes the carried
+  session. The source agent's files are only read (`/api/projects/switch`).
 - **Projects first, across agents.** The window now opens on **Projects**:
   every folder the agents on this computer worked in, the agents that ran in
   each (Claude Code, Codex, OpenCode, Grok Build, Pi, omp, DeepSeek Harness,
