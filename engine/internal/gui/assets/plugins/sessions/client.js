@@ -163,8 +163,8 @@ agentferry.plugin("sessions", (ctx) => {
     return c === home + "/.zcode/workspace" || c.startsWith(home + "/.zcode/workspace/");
   };
   const groupOf = (s) => zcodeDraft(s) ? DRAFTS : s.cwd || (s.gateway ? GW : "");
-  const groupName = (k) => k === GW ? t("Seen through the gateway")
-    : k === DRAFTS ? t("Draft sessions") : k ? baseName(k) : t("No folder");
+  const groupName = (k, items) => k === GW ? t("Seen through the gateway")
+    : k === DRAFTS ? t("Draft sessions") : k ? (items?.find((s) => s.project_name)?.project_name || baseName(k)) : t("No folder");
 
   // A folder an app or the system made, not a project of the reader's: the
   // disk's root, a temp folder, or one under a hidden folder of a home
@@ -1244,7 +1244,7 @@ agentferry.plugin("sessions", (ctx) => {
       };
       c.sync();
       folderBoxes.set(cwd, c);
-      c.setAttribute("aria-label", t("Select every session in {folder}", { folder: groupName(cwd) }));
+      c.setAttribute("aria-label", t("Select every session in {folder}", { folder: groupName(cwd, items) }));
       c.onclick = (e) => e.stopPropagation();
       c.onchange = () => {
         for (const s of writable) c.checked ? picked.add(s.id) : picked.delete(s.id);
@@ -1257,7 +1257,7 @@ agentferry.plugin("sessions", (ctx) => {
     fold.setAttribute("aria-expanded", String(open));
     const path = cwd === GW || cwd === DRAFTS ? "" : cwd;
     const line = el("span", "sm-fline");
-    line.append(el("span", "name", groupName(cwd)));
+    line.append(el("span", "name", groupName(cwd, items)));
     const where = path ? whereOf(path) : "";
     if (where) line.append(el("span", "sub sm-path", where));
     const words = el("span", "sm-fwords");

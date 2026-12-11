@@ -1,6 +1,7 @@
 package sessions
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -182,6 +183,57 @@ func TestDesktopTitlesReadOncePerList(t *testing.T) {
 	desktopTitles.Unlock()
 	if named != n || scans != 1 {
 		t.Fatalf("%d of %d sessions named, metadata looked at %d times, want once", named, n, scans)
+	}
+}
+
+// A Cowork transcript's cwd is the per-session sandbox Desktop makes; the
+// folder the user gave the session is in Desktop's record, named as the app
+// shows it. A session given no folder has no project, not one named
+// "host-cwd".
+func TestDesktopCoworkProjects(t *testing.T) {
+	setup(t)
+	data := t.TempDir()
+	old, held := callDesktopDirs, desktopTitlesHeld
+	callDesktopDirs, desktopTitlesHeld = func() []string { return []string{data} }, 0
+	t.Cleanup(func() { callDesktopDirs, desktopTitlesHeld = old, held; Reset() })
+	const picked = "dddddddd-0000-4000-8000-000000000001"
+	const none = "dddddddd-0000-4000-8000-000000000002"
+	folder := filepath.Join("D:", "work", "思路梳理")
+	write := func(id, extra string) string {
+		root := filepath.Join(data, "local-agent-mode-sessions", "account", "org", "local_"+id)
+		cwd := filepath.Join(root, "host-cwd")
+		line, _ := json.Marshal(map[string]any{
+			"parentUuid": nil, "isSidechain": false, "type": "user",
+			"message": map[string]any{"role": "user", "content": "hi"},
+			"uuid":    "u", "timestamp": "2026-09-20T10:00:00.000Z",
+			"cwd": cwd, "sessionId": id,
+		})
+		writeDesktopTitle(t, filepath.Join(root, ".claude", "projects", "session", id+".jsonl"), string(line)+"\n")
+		meta, _ := json.Marshal(map[string]any{
+			"sessionId": "local_" + id, "cliSessionId": id, "title": "Cowork " + id,
+			"userSelectedFolders": []string{folder},
+			"folderMountNames":    map[string]string{folder: "思路梳理"},
+		})
+		if extra != "" {
+			meta = []byte(extra)
+		}
+		writeDesktopTitle(t, root+".json", string(meta))
+		return cwd
+	}
+	write(picked, "")
+	write(none, `{"sessionId":"local_`+none+`","cliSessionId":"`+none+`","title":"No folder"}`)
+	Reset()
+	s, ok := Get("claude-desktop:" + picked)
+	if !ok || s.Cwd != folder || s.CwdFrom != "desktop-folders" || s.ProjectName != "思路梳理" {
+		t.Fatalf("Cowork project: %+v, found %v; want %q named 思路梳理", s, ok, folder)
+	}
+	bare, ok := Get("claude-desktop:" + none)
+	if !ok || bare.Cwd != "" || bare.ProjectName != "" {
+		t.Fatalf("a Cowork session without a folder kept a project: %+v, found %v", bare, ok)
+	}
+	if !coworkSandbox(filepath.Join(data, "local-agent-mode-sessions", "a", "b", "c", "host-cwd")) ||
+		coworkSandbox(`D:\work\proj`) {
+		t.Fatal("coworkSandbox did not tell a sandbox from a project folder")
 	}
 }
 

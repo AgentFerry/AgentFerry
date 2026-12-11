@@ -26,3 +26,23 @@ body.window .sm-group .row.pj-sess { padding-left: 32px; }
 .row.pj-sess .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row.pj-sess:hover { background: var(--pill); }
 .pj-more { margin: 4px 11px 6px 29px; align-self: flex-start; }
+/* giving a project to another agent: the row's switch and undo, and the
+   preview they open */
+.pj-switch { flex: none; }
+.pj-undo { flex: none; margin-right: 6px; font-size: 11.5px; color: var(--faint); }
+.pj-undo:hover { color: var(--fg-2); }
+.pj-switch-ask .pj-switch-body { display: flex; flex-direction: column; gap: 10px; }
+.pj-switch-items { border: 1px solid var(--line-2); border-radius: 8px; overflow: hidden; }
+.row.pj-switch-item { min-height: 36px; gap: 10px; padding: 7px 11px; align-items: flex-start; }
+.row.pj-switch-item .who { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+.row.pj-switch-item .name { font-size: 12.5px; overflow-wrap: anywhere; }
+.row.pj-switch-item .sub { font-size: 11px; color: var(--faint); overflow-wrap: anywhere; }
+.pj-switch-tag { flex: none; margin-left: auto; font-size: 10.5px; color: var(--muted); border: 1px solid var(--line-2); border-radius: 99px; padding: 1px 7px; white-space: nowrap; }
+.row.pj-switch-item[data-action="add"] .pj-switch-tag, .row.pj-switch-item[data-action="change"] .pj-switch-tag { color: var(--accent); border-color: transparent; background: var(--accent-soft); }
+.row.pj-switch-item[data-action="skip"] { opacity: .62; }
+.row.pj-switch-item[data-action="unsupported"] .pj-switch-tag { color: var(--bad, #b4544a); }
+.pj-switch-carry { display: flex; align-items: flex-start; gap: 9px; padding: 9px 11px; border: 1px solid var(--line-2); border-radius: 8px; cursor: pointer; }
+.pj-switch-carry input { margin: 2px 0 0; flex: none; }
+.pj-switch-carry .who { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.pj-switch-carry .name { font-size: 12.5px; }
+.pj-switch-carry .sub { font-size: 11px; color: var(--faint); }

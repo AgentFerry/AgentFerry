@@ -43,7 +43,7 @@ agentferry.plugin("projects", (ctx) => {
   };
 
   const matches = (p, words) => {
-    const hay = [p.cwd, p.remote, baseName(p.cwd), p.latest.title, ...p.agents.map((a) => a.name), ...p.recent.map((s) => s.title)]
+    const hay = [p.cwd, p.name, p.remote, baseName(p.cwd), p.latest.title, ...p.agents.map((a) => a.name), ...p.recent.map((s) => s.title)]
       .join(" ").toLowerCase();
     return words.every((w) => hay.includes(w));
   };
@@ -263,6 +263,162 @@ agentferry.plugin("projects", (ctx) => {
   const lookOf = (id) => data?.looks?.[id] || { name: id, icon: "generic" };
   const agentName = (p, id) => p.agents.find((a) => a.agent === id)?.name || lookOf(id).name;
 
+  // switchPick gives the project to another agent: the same folder, with
+  // the source agent's instructions, skills, subagents and MCP servers
+  // written into the files the target agent reads there. The menu offers
+  // every agent found on this computer that can take a project; what the
+  // target already has is named in the preview and kept.
+  function switchPick(p) {
+    const from = p.latest.agent;
+    const targets = (data?.targets || []).filter((a) => a.agent && a.agent !== from);
+    if (!targets.length) return null;
+    const b = el("button", "sess-pick pj-switch");
+    b.type = "button";
+    b.setAttribute("aria-haspopup", "menu");
+    b.setAttribute("aria-expanded", "false");
+    b.title = t("Copy this project's instructions, skills and servers to another agent");
+    b.append(el("span", "", t("Switch agent")), svg(CHEV, 11, 1.6));
+    b.onclick = (e) => {
+      e.stopPropagation();
+      const opts = targets.map((a) => ({
+        v: a.agent, name: a.name,
+        note: t("Same folder, its own setup"),
+        title: t("Give this project to {agent}", { agent: a.name }),
+      }));
+      openProtoMenu(b, opts, "", (to) => {
+        b.focus({ preventScroll: true });
+        previewSwitch(p, to);
+      }, t("Give this project to another agent"), "pj-switch-menu", "right");
+      document.querySelectorAll(".proto-menu .pm-item").forEach((b2, i) => b2.firstChild.after(icon(targets[i]?.icon)));
+    };
+    return b;
+  }
+
+  // previewSwitch asks what the switch would do, then shows it before
+  // anything is written.
+  async function previewSwitch(p, to) {
+    const from = p.latest.agent;
+    let plan;
+    try {
+      plan = await api("projects/switch?cwd=" + encodeURIComponent(p.cwd) + "&from=" + encodeURIComponent(from) + "&to=" + encodeURIComponent(to));
+    } catch (e) { status(e.message, "err"); return; }
+    askSwitch(p, plan);
+  }
+
+  const KIND = {
+    instructions: "Instructions",
+    skills: "Skills",
+    mcp: "MCP servers",
+    subagents: "Subagents",
+    hooks: "Hooks",
+    session: "Conversation",
+  };
+  const ACTION = {
+    add: "Add",
+    change: "Append",
+    skip: "Already there",
+    unsupported: "Not carried over",
+  };
+
+  // askSwitch is the switch's preview: every thing it would carry, with
+  // what it can't, and the newest conversation offered beside it.
+  function askSwitch(p, plan) {
+    const ed = el("div", "editor pj-switch-ask");
+    const head = el("div", "ehead");
+    head.append(el("b", "", t("Give this project to {agent}", { agent: plan.toName })));
+    const body = el("div", "ebody pj-switch-body");
+    const rows = plan.items.filter((it) => it.kind !== "session");
+    const seeded = rows.some((it) => it.kind === "instructions" && !it.source && it.action === "add");
+    body.append(el("p", "lib-confirm", t("The folder stays where it is, so both agents work in the same checkout. Nothing of {from}'s is overwritten; the setup goes into the files {to} reads, and anything already there is kept.", { from: plan.fromName, to: plan.toName })));
+    if (seeded) body.append(el("p", "hint", t("This project has no instructions file yet, so a short memory seed is made for it first.")));
+    if (rows.length) {
+      const list = el("div", "list pj-switch-items");
+      for (const it of rows) {
+        const row = el("div", "row pj-switch-item");
+        row.dataset.action = it.action;
+        const who = el("div", "who");
+        const name = it.name || it.target || it.source || "";
+        who.append(el("div", "name", name));
+        const sub = [KIND[it.kind] ? t(KIND[it.kind]) : it.kind, it.target && it.target !== name ? it.target : "", it.note ? t(it.note) : ""].filter(Boolean).join(" · ");
+        who.append(el("div", "sub", sub));
+        const tag = el("span", "pj-switch-tag", t(ACTION[it.action] || it.action));
+        row.append(who, tag);
+        list.append(row);
+      }
+      body.append(list);
+    } else if (!plan.relay) {
+      body.append(el("p", "hint", t("This agent already has everything the other one has here.")));
+    }
+    let carryBox = null;
+    if (plan.relay) {
+      const lab = el("label", "pj-switch-carry");
+      carryBox = el("input");
+      carryBox.type = "checkbox";
+      carryBox.checked = true;
+      const words = el("span", "who");
+      words.append(el("span", "name", t("Continue the newest conversation")), el("span", "sub", plan.relay.title || t("(no prompt)")));
+      lab.append(carryBox, words);
+      body.append(lab);
+    }
+    const unsupported = rows.filter((it) => it.action === "unsupported").length;
+    if (unsupported) body.append(el("p", "hint", t("{n} item can't be carried yet; everything else is.", { n: unsupported })));
+
+    const work = rows.some((it) => it.action === "add" || it.action === "change") || !!plan.relay;
+    const bar = el("div", "bar");
+    const cancel = el("button", "text", t("Cancel"));
+    cancel.type = "button";
+    cancel.onclick = () => closeModal();
+    const go = el("button", "primary");
+    go.type = "button";
+    go.textContent = t("Switch to {agent}", { agent: plan.toName });
+    go.disabled = !work;
+    if (carryBox && !rows.some((it) => it.action === "add" || it.action === "change")) {
+      // the conversation is the only thing to carry: unticking it leaves nothing
+      carryBox.onchange = () => { go.disabled = !carryBox.checked; };
+    }
+    go.onclick = async () => {
+      go.disabled = true;
+      go.classList.add("busy");
+      try {
+        const r = await api("projects/switch", { cwd: p.cwd, from: plan.from, to: plan.to, carry: !!carryBox?.checked });
+        closeModal();
+        status(t("Gave this project to {agent}", { agent: plan.toName }), "ok");
+        await load();
+        if (r.session) reveal({ agent: r.session.agent, id: r.session.id }, p.cwd);
+      } catch (e) {
+        go.disabled = false;
+        go.classList.remove("busy");
+        status(e.message, "err");
+      }
+    };
+    bar.append(el("span", "grow"), cancel, go);
+    ed.append(head, body, bar);
+    openModal(ed);
+    (work ? go : cancel).focus({ preventScroll: true });
+  }
+
+  // undoPick puts the project back as it was before its newest switch:
+  // files restored, copied skills taken away, the carried conversation
+  // removed.
+  function undoPick(p) {
+    const b = el("button", "text pj-undo", t("Undo switch"));
+    b.type = "button";
+    b.title = t("Put the project back as it was before it was given to {agent}", { agent: agentName(p, p.fork.to) });
+    b.onclick = async (e) => {
+      e.stopPropagation();
+      b.disabled = true;
+      try {
+        await api("projects/switch/undo", { cwd: p.cwd });
+        status(t("Put the project back as it was"), "ok");
+        await load();
+      } catch (err) {
+        b.disabled = false;
+        status(err.message, "err");
+      }
+    };
+    return b;
+  }
+
   function agentChips(p) {
     const box = el("span", "pj-agents");
     for (const a of p.agents) {
@@ -288,7 +444,7 @@ agentferry.plugin("projects", (ctx) => {
     fold.setAttribute("aria-expanded", String(open.has(p.cwd)));
     const words = el("span", "sm-fwords");
     const line = el("span", "sm-fline");
-    line.append(el("span", "name", baseName(p.cwd)), el("span", "sub sm-path", [whereOf(p.cwd), p.remote].filter(Boolean).join(" · ")));
+    line.append(el("span", "name", p.name || baseName(p.cwd)), el("span", "sub sm-path", [whereOf(p.cwd), p.remote].filter(Boolean).join(" · ")));
     words.append(line, agentChips(p));
     fold.append(svg(CHEV_R, 10, 1.6), words);
     fold.onclick = () => {
@@ -300,6 +456,9 @@ agentferry.plugin("projects", (ctx) => {
     when.append(el("span", "note", t(count === 1 ? "{n} session" : "{n} sessions", { n: count })));
     r.append(fold, when);
     if (latest.carry?.length) r.append(carryPick(p, latest));
+    const sw = switchPick(p);
+    if (sw) r.append(sw);
+    if (p.fork) r.append(undoPick(p));
     r.title = p.remote ? p.cwd + " · " + p.remote : p.cwd;
     g.append(r);
     if (open.has(p.cwd)) {
