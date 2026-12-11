@@ -90,7 +90,7 @@ func TestCarryClaudeToCodex(t *testing.T) {
 	if !ok {
 		t.Fatal("claude session not found")
 	}
-	if carryNames(s.Carry) != "codex,opencode,grok,pi,omp,claude-desktop" {
+	if carryNames(s.Carry) != "codex,opencode,grok,pi,omp,claude-desktop,gemini" {
 		t.Fatalf("carry %+v", s.Carry)
 	}
 	r, err := CarryOver(s, "codex")
@@ -246,7 +246,7 @@ func TestCarryCodexToClaude(t *testing.T) {
 		t.Fatalf("listed %+v (found %v)", c, ok)
 	}
 	// and it is carried back the way it came
-	if carryNames(c.Carry) != "codex,opencode,grok,pi,omp,claude-desktop" {
+	if carryNames(c.Carry) != "codex,opencode,grok,pi,omp,claude-desktop,gemini" {
 		t.Fatalf("carry back %+v", c.Carry)
 	}
 }
@@ -256,13 +256,13 @@ func TestCarryCodexToClaude(t *testing.T) {
 func TestCarryConvertOffered(t *testing.T) {
 	carrySetup(t)
 	base := Session{Agent: "claude", ID: "c", Cwd: "/w", Path: "/w/c.jsonl"}
-	if c := carries(base); carryNames(c) != "codex,opencode,grok,pi,omp,claude-desktop" {
+	if c := carries(base); carryNames(c) != "codex,opencode,grok,pi,omp,claude-desktop,gemini" {
 		t.Fatalf("carries %+v", c)
 	}
 	old := ompThere
 	ompThere = func() bool { return false }
 	t.Cleanup(func() { ompThere = old })
-	for agent, want := range map[string]string{"codex": "claude,opencode,grok,pi,omp,claude-desktop", "opencode": "claude,codex,grok,pi,omp,claude-desktop", "grok": "claude,codex,opencode,pi,omp,claude-desktop", "pi": "claude,codex,opencode,grok,claude-desktop", "omp": "claude,codex,opencode,grok,pi,claude-desktop"} {
+	for agent, want := range map[string]string{"codex": "claude,opencode,grok,pi,omp,claude-desktop,gemini", "opencode": "claude,codex,grok,pi,omp,claude-desktop,gemini", "grok": "claude,codex,opencode,pi,omp,claude-desktop,gemini", "pi": "claude,codex,opencode,grok,claude-desktop,gemini", "omp": "claude,codex,opencode,grok,pi,claude-desktop,gemini"} {
 		var got []string
 		for _, c := range carries(Session{Agent: agent, ID: "x", Cwd: "/w", Path: "/w/x"}) {
 			got = append(got, c.Agent)
@@ -275,11 +275,13 @@ func TestCarryConvertOffered(t *testing.T) {
 		{Agent: "claude", ID: "c", Cwd: "/w", Path: "/w/c.jsonl", ReadOnly: true},
 		{Agent: "claude", ID: "c", Cwd: "/w", Path: "/w/c.jsonl", WSL: "Ubuntu"},
 		{Agent: "claude", ID: "c", Path: "/w/c.jsonl"},
-		{Agent: "cursor", ID: "o", Cwd: "/w", Path: "/w/o"},
 	} {
 		if c := carries(s); c != nil {
 			t.Fatalf("%+v carried: %+v", s, c)
 		}
+	}
+	if got := carryNames(carries(Session{Agent: "cursor", ID: "o", Cwd: "/w", Path: "/w/o"})); got != "claude,codex,opencode,grok,pi,omp,claude-desktop,gemini" {
+		t.Fatalf("cursor carries %s", got)
 	}
 	agentThere = func(a string) bool { return a == "claude" }
 	if c := carries(base); c != nil {
@@ -415,5 +417,44 @@ func TestAgentThereAnswersForItsOwnFolder(t *testing.T) {
 	Reset()
 	if !agentThere("pi") {
 		t.Error("pi's folder made before a new start: the answer before it kept")
+	}
+}
+
+func TestGeminiCarryReadsBack(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	cwd := filepath.Join(home, "app")
+	r, err := writeGeminiCarry(cwd, []carryItem{
+		{Kind: "user", Text: "hello gemini"},
+		{Kind: "assistant", Text: "hi there"},
+	}, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(filepath.ToSlash(r.Path), "/.gemini/tmp/") || !strings.HasSuffix(r.Path, ".json") {
+		t.Fatalf("path %s", r.Path)
+	}
+	Reset()
+	s, ok := Find("gemini", r.ID)
+	if !ok {
+		t.Fatal("gemini did not list the written session")
+	}
+	if s.Cwd != cwd {
+		t.Fatalf("cwd %q, want %q", s.Cwd, cwd)
+	}
+	tr, err := TranscriptOf(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var texts []string
+	for _, p := range tr.Parts {
+		if strings.TrimSpace(p.Text) != "" {
+			texts = append(texts, p.Text)
+		}
+	}
+	if strings.Join(texts, "\n") != "hello gemini\nhi there" {
+		t.Fatalf("transcript %q", texts)
 	}
 }

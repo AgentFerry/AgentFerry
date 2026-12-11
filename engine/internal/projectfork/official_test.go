@@ -165,6 +165,28 @@ func TestFullImportResumesAndKeepsTheSource(t *testing.T) {
 	}
 }
 
+func TestSkillsFolderIsTheProjectDshOpens(t *testing.T) {
+	home := emptyHome(t)
+	dir := filepath.Join(t.TempDir(), "app")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "CLAUDE.md"), []byte("# rules\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Apply(Request{Dir: dir, From: "claude", To: "dsh", Home: home, Project: true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Official == nil || got.Official.How != "folder" {
+		t.Fatalf("official %+v", got.Official)
+	}
+	st, err := os.Stat(filepath.Join(dir, ".agents", "skills"))
+	if err != nil || !st.IsDir() {
+		t.Fatal(err)
+	}
+}
+
 func TestFolderAgentProjectIsTheFileItOpens(t *testing.T) {
 	home := emptyHome(t)
 	for _, agent := range []string{"opencode", "kimi", "cursor", "grok", "pi", "codebuddy", "qoder"} {

@@ -82,22 +82,38 @@ type CarryResult struct {
 // convertsTo are the agents a session of an agent can be converted for,
 // in the order they are offered.
 var convertsTo = map[string][]string{
-	"claude":   {"codex", "opencode", "grok", "pi", "omp", "claude-desktop"},
-	"codex":    {"claude", "opencode", "grok", "pi", "omp", "claude-desktop"},
-	"opencode": {"claude", "codex", "grok", "pi", "omp", "claude-desktop"},
-	"grok":     {"claude", "codex", "opencode", "pi", "omp", "claude-desktop"},
+	"claude":   {"codex", "opencode", "grok", "pi", "omp", "claude-desktop", "gemini"},
+	"codex":    {"claude", "opencode", "grok", "pi", "omp", "claude-desktop", "gemini"},
+	"opencode": {"claude", "codex", "grok", "pi", "omp", "claude-desktop", "gemini"},
+	"grok":     {"claude", "codex", "opencode", "pi", "omp", "claude-desktop", "gemini"},
 	// a Pi session goes on in omp natively too (carries)
-	"pi":  {"claude", "codex", "opencode", "grok", "claude-desktop"},
-	"omp": {"claude", "codex", "opencode", "grok", "pi", "claude-desktop"},
+	"pi":  {"claude", "codex", "opencode", "grok", "claude-desktop", "gemini"},
+	"omp": {"claude", "codex", "opencode", "grok", "pi", "claude-desktop", "gemini"},
 	// Desktop's Code and Cowork sessions are Claude Code jsonl.
-	"claude-desktop": {"claude", "codex", "opencode", "grok", "pi", "omp"},
+	"claude-desktop": {"claude", "codex", "opencode", "grok", "pi", "omp", "gemini"},
 	// read only: Raft's and Cindy's agents are Pi files their app starts,
 	// and Qoder's CLI keeps Claude Code's form, but no line of agentferry's
 	// would open a session written for them
-	"raft":     {"claude", "codex", "opencode", "grok", "pi", "claude-desktop"},
-	"cindy":    {"claude", "codex", "opencode", "grok", "pi", "claude-desktop"},
-	"qoder":    {"claude", "codex", "opencode", "grok", "pi", "omp", "claude-desktop"},
-	"qoder-cn": {"claude", "codex", "opencode", "grok", "pi", "omp", "claude-desktop"},
+	"raft":     {"claude", "codex", "opencode", "grok", "pi", "claude-desktop", "gemini"},
+	"cindy":    {"claude", "codex", "opencode", "grok", "pi", "claude-desktop", "gemini"},
+	"qoder":    {"claude", "codex", "opencode", "grok", "pi", "omp", "claude-desktop", "gemini"},
+	"qoder-cn": {"claude", "codex", "opencode", "grok", "pi", "omp", "claude-desktop", "gemini"},
+}
+
+// carryWriteTargets are the agents a conversation can be written into so
+// that agent's own scanner lists it again. Gemini CLI's snapshot is one of
+// those. Qwen Code is not: this program does not read a Qwen chat file, so
+// a file written for it could not be checked.
+var carryWriteTargets = []string{"claude", "codex", "opencode", "grok", "pi", "omp", "claude-desktop", "gemini"}
+
+func genericCarryTargets(agent string) []string {
+	var out []string
+	for _, to := range carryWriteTargets {
+		if to != agent {
+			out = append(out, to)
+		}
+	}
+	return out
 }
 
 // CanTakeConversation says a conversation can be written into agent's own
@@ -125,7 +141,7 @@ func CanTakeConversation(agent string) bool {
 var agentThere = func(agent string) bool {
 	dir := ""
 	switch agent {
-	case "claude-desktop":
+	case "claude-desktop", "gemini":
 		return true
 	case "claude":
 		dir = ClaudeDir()
@@ -244,6 +260,12 @@ func CarryOver(s Session, to string) (CarryResult, error) {
 		items, err = grokCarryItems(s.Path)
 	case "pi", "omp", "raft", "cindy":
 		items, err = piCarryItems(s.Path)
+	default:
+		if HasTranscript(s.Agent) {
+			items, err = transcriptCarryItems(s)
+		} else {
+			err = fmt.Errorf("a %s session can't be read for a carry", s.Agent)
+		}
 	}
 	if err != nil {
 		return CarryResult{}, err
@@ -324,6 +346,8 @@ func writeCarryItems(items []carryItem, cwd, title, from, to string) (CarryResul
 		r, err = writePiCarry(cwd, items, time.Now())
 	case "omp":
 		r, err = writeOmpCarry(cwd, title, items, time.Now())
+	case "gemini":
+		r, err = writeGeminiCarry(cwd, items, time.Now())
 	default:
 		return CarryResult{}, fmt.Errorf("a conversation can't be carried into %s", to)
 	}
@@ -879,6 +903,147 @@ func agentVersion(agent string) string {
 		}
 	}
 	return ""
+}
+
+// transcriptCarryItems reads a session through the same scanner the
+// Sessions page uses, so any agent whose transcript can be shown can be
+// a conversion source. Agents with their own carry reader keep that.
+func transcriptCarryItems(s Session) ([]carryItem, error) {
+	tr, err := TranscriptOf(s)
+	if err != nil {
+		return nil, err
+	}
+	var items []carryItem
+	n := 0
+	var call string
+	for _, p := range tr.Parts {
+		switch p.Kind {
+		case "tool_use":
+			n++
+			call = fmt.Sprintf("t%d", n)
+			items = append(items, carryItem{Kind: "call", Name: p.Name, Input: p.Text, ID: call, Time: partTime(p.At)})
+		case "tool_result":
+			items = append(items, carryItem{Kind: "result", Text: p.Text, ID: call, Time: partTime(p.At)})
+		case "thinking":
+		case "", "text":
+			if strings.TrimSpace(p.Text) == "" {
+				continue
+			}
+			kind := "assistant"
+			if p.Role == "user" {
+				kind = "user"
+			}
+			items = append(items, carryItem{Kind: kind, Text: p.Text, Time: partTime(p.At)})
+		}
+	}
+	if !saysSomething(items) {
+		return nil, errors.New("nothing was said in the session")
+	}
+	return items, nil
+}
+
+func partTime(s string) time.Time {
+	if s == "" {
+		return time.Time{}
+	}
+	t, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil {
+		t, err = time.Parse(time.RFC3339, s)
+	}
+	if err != nil {
+		return time.Time{}
+	}
+	return t
+}
+
+// writeGeminiCarry writes items as a Gemini CLI chat snapshot, the JSON
+// file geminiEach reads: ~/.gemini/tmp/<project>/chats/session-*.json, and
+// records the folder in projects.json so the listing can name the cwd.
+// No API key is written.
+func writeGeminiCarry(cwd string, items []carryItem, now time.Time) (CarryResult, error) {
+	id := uuid.NewString()
+	short := strings.ReplaceAll(id, "-", "")
+	if len(short) > 8 {
+		short = short[:8]
+	}
+	project := "agentferry-" + short
+	dir := filepath.Join(geminiTmpDir(), project, "chats")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return CarryResult{}, err
+	}
+	stamp := now.UTC().Format("2006-01-02T15-04-05")
+	path := filepath.Join(dir, "session-"+stamp+"-"+short+".json")
+	type msg struct {
+		ID        string    `json:"id"`
+		Type      string    `json:"type"`
+		Timestamp time.Time `json:"timestamp"`
+		Content   string    `json:"content"`
+	}
+	var msgs []msg
+	for i, it := range items {
+		switch it.Kind {
+		case "user", "assistant":
+			typ := "user"
+			if it.Kind == "assistant" {
+				typ = "gemini"
+			}
+			at := it.Time
+			if at.IsZero() {
+				at = now.Add(time.Duration(i) * time.Second)
+			}
+			msgs = append(msgs, msg{ID: uuid.NewString(), Type: typ, Timestamp: at, Content: it.Text})
+		}
+	}
+	rec := struct {
+		SessionID string    `json:"sessionId"`
+		Start     time.Time `json:"startTime"`
+		Last      time.Time `json:"lastUpdated"`
+		Messages  []msg     `json:"messages"`
+	}{SessionID: id, Start: now, Last: now, Messages: msgs}
+	b, err := json.MarshalIndent(rec, "", "  ")
+	if err != nil {
+		return CarryResult{}, err
+	}
+	if err := os.WriteFile(path, append(b, '\n'), 0o644); err != nil {
+		return CarryResult{}, err
+	}
+	if err := geminiRememberProject(cwd, project); err != nil {
+		return CarryResult{}, err
+	}
+	return CarryResult{Agent: "gemini", ID: id, Path: path}, nil
+}
+
+func geminiRememberProject(cwd, name string) error {
+	if strings.TrimSpace(cwd) == "" {
+		return nil
+	}
+	path := filepath.Join(filepath.Dir(geminiTmpDir()), "projects.json")
+	root := map[string]json.RawMessage{}
+	if b, err := os.ReadFile(path); err == nil && len(strings.TrimSpace(string(b))) > 0 {
+		if json.Unmarshal(b, &root) != nil {
+			return errors.New("Gemini's projects.json could not be read, so the folder was not recorded")
+		}
+	}
+	projects := map[string]string{}
+	if raw := root["projects"]; len(raw) > 0 {
+		if json.Unmarshal(raw, &projects) != nil {
+			return errors.New("Gemini's projects.json could not be read, so the folder was not recorded")
+		}
+	}
+	projects[cwd] = name
+	pb, err := json.Marshal(projects)
+	if err != nil {
+		return err
+	}
+	root["projects"] = pb
+	out, err := json.MarshalIndent(root, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(out, '\n'), 0o644)
 }
 
 // writeClaudeCarry writes items as a new Claude Code session of the folder

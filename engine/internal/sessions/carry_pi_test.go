@@ -76,7 +76,7 @@ func TestCarryPiRead(t *testing.T) {
 	if !ok {
 		t.Fatal("pi session not found")
 	}
-	if got := carryNames(s.Carry); got != "omp(native),claude,codex,opencode,grok,claude-desktop" {
+	if got := carryNames(s.Carry); got != "omp(native),claude,codex,opencode,grok,claude-desktop,gemini" {
 		t.Fatalf("carry %s", got)
 	}
 	items, err := piCarryItems(s.Path)
@@ -336,7 +336,7 @@ func TestCarryOmpRead(t *testing.T) {
 	if !ok {
 		t.Fatal("omp session not found")
 	}
-	if got := carryNames(s.Carry); got != "claude,codex,opencode,grok,pi,claude-desktop" {
+	if got := carryNames(s.Carry); got != "claude,codex,opencode,grok,pi,claude-desktop,gemini" {
 		t.Fatalf("carry %s", got)
 	}
 	items, err := piCarryItems(s.Path)

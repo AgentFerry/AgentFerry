@@ -97,7 +97,7 @@ func TestCarryGrokRead(t *testing.T) {
 	if !ok {
 		t.Fatal("grok session not found")
 	}
-	if carryNames(s.Carry) != "claude,codex,opencode,pi,omp,claude-desktop" {
+	if carryNames(s.Carry) != "claude,codex,opencode,pi,omp,claude-desktop,gemini" {
 		t.Fatalf("carry %+v", s.Carry)
 	}
 	items, err := grokCarryItems(s.Path)
@@ -306,7 +306,7 @@ func TestCarryOpenCodeRead(t *testing.T) {
 	if !ok {
 		t.Fatal("opencode session not found")
 	}
-	if carryNames(s.Carry) != "claude,codex,grok,pi,omp,claude-desktop" {
+	if carryNames(s.Carry) != "claude,codex,grok,pi,omp,claude-desktop,gemini" {
 		t.Fatalf("carry %+v", s.Carry)
 	}
 	items, err := openCodeCarryItems(s)

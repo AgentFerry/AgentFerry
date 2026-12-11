@@ -52,7 +52,11 @@ func carries(s Session) []Carry {
 	if (s.Agent == "pi" || s.Agent == "raft" || s.Agent == "cindy") && ompThere() {
 		out = append(out, Carry{Agent: "omp", Command: inFolder(s.Cwd, "omp --fork "+argQuote(s.Path))})
 	}
-	for _, to := range convertsTo[s.Agent] {
+	tos := convertsTo[s.Agent]
+	if tos == nil && HasTranscript(s.Agent) {
+		tos = genericCarryTargets(s.Agent)
+	}
+	for _, to := range tos {
 		if agentThere(to) {
 			out = append(out, Carry{Agent: to, Convert: true})
 		}

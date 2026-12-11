@@ -45,7 +45,7 @@ func CanReceiveProject(agent string) bool {
 	if HasOfficialList(agent) {
 		return true
 	}
-	return library.ProjectInstrFile(agent) != "" || library.ProjectMCPFile(agent) != ""
+	return library.ProjectInstrFile(agent) != "" || library.ProjectMCPFile(agent) != "" || library.ProjectSkillsDir(agent) != ""
 }
 
 // HasOfficialList says agentferry knows a project list this agent reads.
@@ -222,6 +222,17 @@ func readFolderProject(r Request) (*Official, string, error) {
 		b, err := os.ReadFile(filepath.Join(r.Dir, filepath.FromSlash(rel)))
 		if err != nil || len(strings.TrimSpace(string(b))) == 0 {
 			return nil, "this agent reads " + rel + " in the project folder, and that file could not be read back", nil
+		}
+		return &Official{Agent: r.To, Path: r.Dir, Name: filepath.Base(r.Dir), How: "folder"}, "", nil
+	}
+	if rel = library.ProjectSkillsDir(r.To); rel != "" {
+		path := filepath.Join(r.Dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(path, 0o755); err != nil {
+			return nil, "", err
+		}
+		st, err := os.Stat(path)
+		if err != nil || !st.IsDir() {
+			return nil, "this agent reads project skills from " + rel + ", and that folder could not be read back", nil
 		}
 		return &Official{Agent: r.To, Path: r.Dir, Name: filepath.Base(r.Dir), How: "folder"}, "", nil
 	}
@@ -492,8 +503,83 @@ func handoffText(ss []FerrySession) string {
 		}
 		b.WriteString("\n")
 	}
+	notes := handoffNotes(ss)
+	for _, part := range notes {
+		b.WriteString("\n## ")
+		b.WriteString(part.name)
+		b.WriteByte('\n')
+		for _, line := range part.lines {
+			b.WriteString("- ")
+			b.WriteString(line)
+			b.WriteByte('\n')
+		}
+	}
 	b.WriteString("Recall stays read-only through the source. These sessions were not copied.\n")
 	return b.String()
+}
+
+type handoffPart struct {
+	name  string
+	lines []string
+}
+
+// handoffNotes pulls goal, decision, pitfall and next-step lines from
+// recorded conversation text. A heading with no such line is left out.
+func handoffNotes(ss []FerrySession) []handoffPart {
+	var goal, decision, pitfall, next []string
+	take := func(text string) {
+		for _, line := range strings.Split(text, "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" {
+				continue
+			}
+			low := strings.ToLower(line)
+			switch {
+			case strings.HasPrefix(low, "goal:"), strings.HasPrefix(line, "目标:"):
+				goal = append(goal, strings.TrimSpace(line[strings.Index(line, ":")+1:]))
+			case strings.HasPrefix(low, "decision:"), strings.HasPrefix(low, "decided:"), strings.HasPrefix(line, "决定:"):
+				decision = append(decision, strings.TrimSpace(line[strings.Index(line, ":")+1:]))
+			case strings.HasPrefix(low, "pitfall:"), strings.HasPrefix(line, "坑:"):
+				pitfall = append(pitfall, strings.TrimSpace(line[strings.Index(line, ":")+1:]))
+			case strings.HasPrefix(low, "next:"), strings.HasPrefix(low, "next step:"), strings.HasPrefix(line, "下一步:"):
+				next = append(next, strings.TrimSpace(line[strings.Index(line, ":")+1:]))
+			}
+		}
+	}
+	n := len(ss)
+	if n > 3 {
+		n = 3
+	}
+	for _, s := range ss[:n] {
+		got, ok := sessions.Find(s.Agent, s.ID)
+		if !ok {
+			continue
+		}
+		tr, err := sessions.TranscriptOf(got)
+		if err != nil {
+			continue
+		}
+		for _, p := range tr.Parts {
+			if p.Kind == "thinking" {
+				continue
+			}
+			take(p.Text)
+		}
+	}
+	var out []handoffPart
+	if len(goal) > 0 {
+		out = append(out, handoffPart{"Goal", goal})
+	}
+	if len(decision) > 0 {
+		out = append(out, handoffPart{"Decisions", decision})
+	}
+	if len(pitfall) > 0 {
+		out = append(out, handoffPart{"Pitfalls", pitfall})
+	}
+	if len(next) > 0 {
+		out = append(out, handoffPart{"Next steps", next})
+	}
+	return out
 }
 
 func ferrySteps(listNote string, listed bool, delivery string) []Step {
