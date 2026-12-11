@@ -379,6 +379,25 @@ func TestFidelityHidesToolsWhenAsked(t *testing.T) {
 	}
 }
 
+func TestReleaseMetrics(t *testing.T) {
+	pass := Gate{Attribution: 99.5, Names: 98, Coverage: 99, RerunDiff: 0, Platforms: true}
+	if !pass.Pass() {
+		t.Fatal("the documented floors were refused")
+	}
+	for _, g := range []Gate{
+		{Attribution: 99.4, Names: 98, Coverage: 99, Platforms: true},
+		{Attribution: 99.5, Names: 97.9, Coverage: 99, Platforms: true},
+		{Attribution: 99.5, Names: 98, Coverage: 98.9, Platforms: true},
+		{Attribution: 99.5, Names: 98, Coverage: 99, RerunDiff: 1, Platforms: true},
+		{Attribution: 99.5, Names: 98, Coverage: 99, Platforms: false},
+		{Attribution: 99.5, Names: 98, Coverage: 99, Unrecognized: 1, Platforms: true},
+	} {
+		if g.Pass() {
+			t.Fatalf("a miss was allowed: %+v", g)
+		}
+	}
+}
+
 func TestScanGate(t *testing.T) {
 	win := CanonicalStorePath(`C:\Work\App`)
 	slash := CanonicalStorePath(`C:/Work/App`)
@@ -407,6 +426,11 @@ func TestGateBlocksAShortScan(t *testing.T) {
 	ok.Coverage = 90
 	if ok.Pass() {
 		t.Fatal("a short scan was allowed")
+	}
+	ok.Coverage = 100
+	ok.Unrecognized = 2
+	if ok.Pass() {
+		t.Fatal("unrecognized files were allowed")
 	}
 }
 

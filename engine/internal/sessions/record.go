@@ -143,11 +143,12 @@ type ScanExportAgent struct {
 
 // Gate is the five numbers a fixture run has to clear before a release.
 type Gate struct {
-	Attribution float64 `json:"attribution"`
-	Names       float64 `json:"names"`
-	Coverage    float64 `json:"coverage"`
-	RerunDiff   int     `json:"rerun_diff"`
-	Platforms   bool    `json:"platforms"`
+	Attribution  float64 `json:"attribution"`
+	Names        float64 `json:"names"`
+	Coverage     float64 `json:"coverage"`
+	RerunDiff    int     `json:"rerun_diff"`
+	Unrecognized int     `json:"unrecognized"`
+	Platforms    bool    `json:"platforms"`
 }
 
 func (s *Session) NoteOrigin() {
@@ -423,7 +424,7 @@ func Report(c Conversation, cites []FileCite) SessionReport {
 // coverage at the documented floors, a second run that matches, and the
 // same path key on each platform the pure normalizer can see.
 func (g Gate) Pass() bool {
-	return g.Attribution >= 99.5 && g.Names >= 98 && g.Coverage >= 99 && g.RerunDiff == 0 && g.Platforms
+	return g.Attribution >= 99.5 && g.Names >= 98 && g.Coverage >= 99 && g.RerunDiff == 0 && g.Unrecognized == 0 && g.Platforms
 }
 
 // Archive stores bytes by their hash and does not write the path they

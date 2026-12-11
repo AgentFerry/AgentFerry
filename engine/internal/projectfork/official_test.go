@@ -471,6 +471,21 @@ func TestEveryOfferedProjectFerryReadsBack(t *testing.T) {
 						if filepath.Base(landed) != "Work App" {
 							t.Fatal("share renamed the folder")
 						}
+						note := sessions.FerryNote(from)
+						skillDir := library.ProjectSkillsDir(to)
+						if skillDir == "" {
+							// ZCode lists no project skill folder. Its project
+							// file is an MCP config, and a server entry would
+							// be something it tries to run.
+							if _, err := os.Stat(filepath.Join(landed, "ferried-from-"+from)); err == nil {
+								t.Fatal("wrote a skill ZCode does not list")
+							}
+							return
+						}
+						shown, desc, ok := library.SkillShown(filepath.Join(landed, filepath.FromSlash(skillDir), "ferried-from-"+from))
+						if !ok || shown != "ferried-from-"+from || desc != note {
+							t.Fatalf("%s skill %q %q %v", to, shown, desc, ok)
+						}
 						return
 					}
 					note := sessions.FerryNote(from)

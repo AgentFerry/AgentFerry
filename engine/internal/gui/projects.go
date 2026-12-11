@@ -588,7 +588,7 @@ func switchTargets(projects []projectJSON) []projectLook {
 			return
 		}
 		seen[id] = true
-		out = append(out, projectLook{Agent: id, Name: name, Icon: icon, Project: project, List: projectfork.HasOfficialList(id), Talk: talk, Mark: library.ProjectInstrFile(id) != ""})
+		out = append(out, projectLook{Agent: id, Name: name, Icon: icon, Project: project, List: projectfork.HasOfficialList(id), Talk: talk, Mark: library.ProjectInstrFile(id) != "" || library.ProjectSkillsDir(id) != ""})
 	}
 	for _, a := range agent.Detected() {
 		add(a.ID, a.SharedName(), a.Icon)

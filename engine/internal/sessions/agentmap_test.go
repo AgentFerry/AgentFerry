@@ -45,6 +45,27 @@ func varsOrNil(s []string) []string {
 	return s
 }
 
+func TestStoreLocationNamesTheMapVariable(t *testing.T) {
+	setup(t)
+	a, ok := agentdocs.ByID("claude")
+	if !ok || len(a.Vars) == 0 {
+		t.Fatal(a)
+	}
+	dir := t.TempDir()
+	t.Setenv(a.Vars[0], dir)
+	for _, loc := range StoreLocations() {
+		if loc.Agent != "claude" {
+			continue
+		}
+		for _, s := range loc.Sources {
+			if s.Var == a.Vars[0] && s.Path == dir && s.Confidence == ConfidenceConfig {
+				return
+			}
+		}
+	}
+	t.Fatalf("claude's location did not name %s from the agent map", a.Vars[0])
+}
+
 func TestInferredStoreWhenTheDefaultIsMissing(t *testing.T) {
 	setup(t)
 	dir := t.TempDir()

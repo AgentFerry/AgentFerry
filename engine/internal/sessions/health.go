@@ -6,6 +6,7 @@ package sessions
 // not be read — instead of the Sessions page quietly listing less.
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"sort"
@@ -160,6 +161,21 @@ func ScanHealth() Health {
 	})
 	out.Seconds = time.Since(start).Seconds()
 	return out
+}
+
+// WriteScanReport writes ScanHealth as JSON. The four counts are the
+// denominator: parseable, incomplete, unrecognized, and non-session.
+func WriteScanReport(path string) error {
+	b, err := json.MarshalIndent(ScanHealth(), "", "  ")
+	if err != nil {
+		return err
+	}
+	if d := filepath.Dir(path); d != "" && d != "." {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			return err
+		}
+	}
+	return os.WriteFile(path, append(b, '\n'), 0o644)
 }
 
 // siblingsUnclaimed counts files beside the sessions in dir that the

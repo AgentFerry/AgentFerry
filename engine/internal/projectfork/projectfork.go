@@ -135,6 +135,9 @@ type FerrySession struct {
 	ID    string    `json:"id"`
 	Title string    `json:"title"`
 	At    time.Time `json:"at,omitzero"`
+	// Rev is a fingerprint of the conversation body. A title change with
+	// the same Rev is metadata. A Rev change on both sides is a fork.
+	Rev string `json:"rev,omitempty"`
 }
 
 // ForkInfo names a switch recorded in a folder, for the plan and the
@@ -199,9 +202,10 @@ func Plan(r Request) (Result, error) {
 	out.Items = append(out.Items, skillsPlan(r.Dir, r.From, r.To)...)
 	out.Items = append(out.Items, subagentsPlan(r.Dir, r.From, r.To)...)
 	out.Items = append(out.Items, mcpPlan(r.Dir, r.From, r.To)...)
-	out.Items = append(out.Items, settingsPlan(r.Dir, r.From)...)
+	out.Items = append(out.Items, settingsPlan(r.Dir, r.From, r.To)...)
 	out.Items = append(out.Items, ignorePlan(r.Dir, r.From, r.To)...)
 	out.Items = append(out.Items, hooksPlan(r.Dir, r.From, r.To)...)
+	out.Items = append(out.Items, otherAgentsHere(r)...)
 	if r.Relay != nil {
 		out.Relay = r.Relay
 		out.Items = append(out.Items, Item{Kind: Conversation, Action: Add, Name: r.Relay.Title, Note: "a new conversation of the target agent's, from this one"})
@@ -407,17 +411,285 @@ var projectSettingsFiles = map[string][]string{
 
 var modelSettingsKeys = []string{"model", "provider", "providers", "model_provider", "modelprovider"}
 
-func settingsPlan(dir, from string) []Item {
+func settingsPlan(dir, from, to string) []Item {
 	var out []Item
+	model, src := "", ""
 	for _, rel := range projectSettingsFiles[from] {
 		p := filepath.Join(dir, filepath.FromSlash(rel))
 		b, err := os.ReadFile(p)
 		if err != nil || !hasModelSetting(rel, b) {
 			continue
 		}
-		out = append(out, Item{Kind: Settings, Action: Unsupported, Source: rel, Note: "model and provider settings aren't carried between agents yet"})
+		if model == "" {
+			if m := plainModel(rel, b); m != "" {
+				model, src = m, rel
+			}
+		}
+		out = append(out, Item{Kind: Settings, Action: Unsupported, Source: rel, Note: "API keys and tokens in this file are not copied"})
 	}
-	return out
+	if model == "" {
+		return out
+	}
+	dsts := projectSettingsFiles[to]
+	if len(dsts) == 0 {
+		return append(out, Item{Kind: Settings, Action: Unsupported, Source: src, Name: model, Note: "this agent has no project file with a model field"})
+	}
+	dst := dsts[0]
+	for _, rel := range dsts {
+		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(rel))); err == nil {
+			dst = rel
+			break
+		}
+	}
+	if cur := modelIn(dir, dst); cur != "" {
+		if cur == model {
+			return append(out, Item{Kind: Settings, Action: Skip, Source: src, Target: dst, Name: model, Note: "already there"})
+		}
+		return append(out, Item{Kind: Settings, Action: Unsupported, Source: src, Target: dst, Name: model, Note: "the target already names a model, and it was left as it is"})
+	}
+	return append(out, Item{Kind: Settings, Action: Add, Source: src, Target: dst, Name: model, Note: "only the model name; API keys and tokens stay in the source file"})
+}
+
+// plainModel is a top-level model name, never a key, a token, or a nested
+// provider block.
+func plainModel(rel string, b []byte) string {
+	low := strings.ToLower(filepath.Base(rel))
+	if strings.HasSuffix(low, ".toml") {
+		for _, line := range strings.Split(string(b), "\n") {
+			line = strings.TrimPrefix(strings.TrimSpace(line), "\ufeff")
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			if strings.HasPrefix(line, "[") {
+				// A table header ends the top-level keys: a model named
+				// under one belongs to that table, not to the project.
+				return ""
+			}
+			k, v, ok := strings.Cut(line, "=")
+			if !ok || strings.TrimSpace(k) != "model" {
+				continue
+			}
+			v = strings.TrimSpace(v)
+			if v != "" && (v[0] == '"' || v[0] == '\'') {
+				q := v[0]
+				end := strings.IndexByte(v[1:], q)
+				if end < 0 {
+					return ""
+				}
+				v = v[1 : 1+end]
+			} else if i := strings.IndexByte(v, '#'); i >= 0 {
+				v = strings.TrimSpace(v[:i])
+			}
+			if safeModel(v) {
+				return v
+			}
+			return ""
+		}
+		return ""
+	}
+	raw := b
+	if !json.Valid(raw) {
+		raw = jsonc.ToJSON(raw)
+	}
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(raw, &obj) != nil {
+		return ""
+	}
+	val, ok := obj["model"]
+	if !ok {
+		return ""
+	}
+	var s string
+	if json.Unmarshal(val, &s) != nil || !safeModel(s) {
+		return ""
+	}
+	return s
+}
+
+func modelIn(dir, rel string) string {
+	b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
+	if err != nil {
+		return ""
+	}
+	return plainModel(rel, b)
+}
+
+func safeModel(s string) bool {
+	s = strings.TrimSpace(s)
+	if s == "" || len(s) > 120 || strings.ContainsAny(s, "\r\n") {
+		return false
+	}
+	low := strings.ToLower(s)
+	for _, bad := range []string{"sk-", "api_key", "api-key", "token", "secret", "bearer "} {
+		if strings.Contains(low, bad) {
+			return false
+		}
+	}
+	return true
+}
+
+// writeModel sets the target's model field to name when it has none.
+// Every other field stays. A key or a token is never written.
+func writeModel(dir, rel, name string) error {
+	if !safeModel(name) {
+		return nil
+	}
+	path := filepath.Join(dir, filepath.FromSlash(rel))
+	low := strings.ToLower(filepath.Base(rel))
+	if strings.HasSuffix(low, ".toml") {
+		b, err := os.ReadFile(path)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		if plainModel(rel, b) != "" {
+			return nil
+		}
+		q, err := json.Marshal(name)
+		if err != nil {
+			return err
+		}
+		field := "model = " + string(q) + "\n"
+		body := string(b)
+		if body == "" {
+			body = field
+		} else {
+			at := tomlTopLevelEnd(body)
+			head, tail := body[:at], body[at:]
+			if head != "" && !strings.HasSuffix(head, "\n") {
+				head += "\n"
+			}
+			body = head + field + tail
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return err
+		}
+		return os.WriteFile(path, []byte(body), 0o644)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if plainModel(rel, b) != "" {
+		return nil
+	}
+	out, err := insertJSONModel(string(b), name)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, []byte(out), 0o644)
+}
+
+// tomlTopLevelEnd is the offset of the first table header: the point after
+// the file's own keys, where a new key would belong to a table instead.
+func tomlTopLevelEnd(body string) int {
+	at := 0
+	for _, line := range strings.SplitAfter(body, "\n") {
+		t := strings.TrimPrefix(strings.TrimSpace(line), "\xef\xbb\xbf")
+		if strings.HasPrefix(t, "[") {
+			return at
+		}
+		at += len(line)
+	}
+	return len(body)
+}
+
+// insertJSONModel adds a top-level model field without parsing the object
+// back out. Comments, key order and every other byte stay. An empty file
+// becomes one object. A file that is not an object is refused.
+func insertJSONModel(body, name string) (string, error) {
+	q, err := json.Marshal(name)
+	if err != nil {
+		return "", err
+	}
+	field := `"model": ` + string(q)
+	if strings.TrimSpace(body) == "" {
+		return "{\n  " + field + "\n}\n", nil
+	}
+	start := jsonObjectStart(body)
+	if start < 0 {
+		return "", errors.New("the settings file is not a JSON object")
+	}
+	next := skipJSONSpace(body, start+1)
+	if next < len(body) && body[next] == '}' {
+		return body[:next] + "\n  " + field + "\n" + body[next:], nil
+	}
+	return body[:start+1] + "\n  " + field + "," + body[start+1:], nil
+}
+
+func jsonObjectStart(s string) int {
+	inStr := false
+	esc := false
+	for i := 0; i < len(s); i++ {
+		if inStr {
+			if esc {
+				esc = false
+				continue
+			}
+			if s[i] == '\\' {
+				esc = true
+				continue
+			}
+			if s[i] == '"' {
+				inStr = false
+			}
+			continue
+		}
+		if strings.HasPrefix(s[i:], "//") {
+			if n := strings.IndexByte(s[i:], '\n'); n < 0 {
+				return -1
+			} else {
+				i += n
+			}
+			continue
+		}
+		if strings.HasPrefix(s[i:], "/*") {
+			n := strings.Index(s[i+2:], "*/")
+			if n < 0 {
+				return -1
+			}
+			i += 2 + n + 1
+			continue
+		}
+		if s[i] == '"' {
+			inStr = true
+			continue
+		}
+		if s[i] == '{' {
+			return i
+		}
+	}
+	return -1
+}
+
+func skipJSONSpace(s string, i int) int {
+	for i < len(s) {
+		switch s[i] {
+		case ' ', '\t', '\n', '\r':
+			i++
+			continue
+		}
+		if strings.HasPrefix(s[i:], "//") {
+			n := strings.IndexByte(s[i:], '\n')
+			if n < 0 {
+				return len(s)
+			}
+			i += n + 1
+			continue
+		}
+		if strings.HasPrefix(s[i:], "/*") {
+			n := strings.Index(s[i+2:], "*/")
+			if n < 0 {
+				return len(s)
+			}
+			i += 2 + n + 2
+			continue
+		}
+		return i
+	}
+	return i
 }
 
 // hasModelSetting says a settings file picks a model or a provider, by the
@@ -1091,7 +1363,22 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 	}
 	if r.Bidirectional {
 		if link, ok := readLink(r.Dir); ok && link.Bidirectional && link.Source.Hash != sum.Hash && link.Target.Hash != other.Hash && other.Hash != "" {
-			return Applied{}, errors.New("both sides changed; nothing was written")
+			kind := ClassifySessions(sessionsOf(link.Source.Items), sessionsOf(link.Target.Items), r.Sessions, r.Other)
+			if kind == "both-new" || kind == "meta" {
+				saved := Link{From: r.From, To: r.To, Bidirectional: true, Source: sum, Target: other}
+				reason := "both sides added different sessions"
+				if kind == "meta" {
+					saved.Meta = MetaWinners(sessionsOf(link.Source.Items), sessionsOf(link.Target.Items), r.Sessions, r.Other)
+					reason = "metadata last-write-wins; the other title is kept"
+				}
+				_ = saveLink(r.Dir, saved)
+				return Applied{Tally: Tally{Source: len(r.Sessions), Skipped: len(r.Sessions), Reasons: []string{reason}}}, nil
+			}
+			note := "both sides changed; nothing was written"
+			if kind != "" {
+				note = kind + ": " + note
+			}
+			return Applied{}, errors.New(note)
 		}
 	}
 	sessionWork := r.Full && len(r.Sessions) > 0 || r.Carry && plan.Relay != nil
@@ -1099,7 +1386,7 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 		if !r.Project {
 			return Applied{}, errors.New("nothing to switch: the target already has this project's setup")
 		}
-		if err := ensureFerryNote(r.Dir, r.From, r.To); err != nil {
+		if err := ensureFerryMark(r.Dir, r.From, r.To); err != nil {
 			return Applied{}, err
 		}
 		official, note, err := registerOfficial(r)
@@ -1205,6 +1492,24 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 			if !added {
 				m.Files = forgetFile(r.Dir, m.Files, it.Target)
 			}
+		case it.Kind == Settings && it.Action == Add:
+			rec, err := snapshot(it.Target)
+			if err != nil {
+				return fail(err)
+			}
+			dirs, err := makeParents(r.Dir, filepath.Dir(filepath.FromSlash(it.Target)))
+			if err != nil {
+				return fail(err)
+			}
+			m.MadeDirs = append(m.MadeDirs, dirs...)
+			if err := writeModel(r.Dir, it.Target, it.Name); err != nil {
+				return fail(err)
+			}
+			if rec.Existed {
+				m.Files = append(m.Files, rec)
+			} else {
+				m.Added = append(m.Added, it.Target)
+			}
 		case it.Kind == Ignore && it.Action == Add:
 			src := filepath.Join(r.Dir, filepath.FromSlash(it.Source))
 			b, err := os.ReadFile(src)
@@ -1284,7 +1589,7 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 			m.ListFile, m.ListDir = p, r.Dir
 		}
 	}
-	if err := ensureFerryNote(r.Dir, r.From, r.To); err != nil {
+	if err := ensureFerryMark(r.Dir, r.From, r.To); err != nil {
 		return fail(err)
 	}
 	if err := writeManifest(r.Dir, m); err != nil {
@@ -1309,6 +1614,31 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 	}
 	_ = saveSteps(r.Dir, out.Steps)
 	return out, nil
+}
+
+// otherAgentsHere names a third agent that already has sessions in this
+// folder. Share mode does not overwrite those sessions.
+func otherAgentsHere(r Request) []Item {
+	seen := map[string]bool{}
+	var names []string
+	note := func(agent string) {
+		if agent == "" || agent == r.From || agent == r.To || seen[agent] {
+			return
+		}
+		seen[agent] = true
+		names = append(names, agent)
+	}
+	for _, s := range r.Sessions {
+		note(s.Agent)
+	}
+	for _, s := range r.Other {
+		note(s.Agent)
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	sort.Strings(names)
+	return []Item{{Kind: Conversation, Action: Skip, Note: "another agent also has sessions in this folder (" + strings.Join(names, ", ") + "); those sessions are not overwritten"}}
 }
 
 func hasWork(items []Item) bool {
@@ -1338,10 +1668,44 @@ func forgetFile(dir string, files []fileRec, rel string) []fileRec {
 
 // appendBlock appends the source's instructions to the target file as a
 // marked block, leaving everything already in the file as it is.
+// ensureFerryMark writes the source where the target shows it: the
+// instruction file it opens, or, when it has none, a project skill it
+// lists. The shared folder is not renamed.
+func ensureFerryMark(dir, from, to string) error {
+	if err := ensureFerryNote(dir, from, to); err != nil {
+		return err
+	}
+	return ensureFerrySkill(dir, from, to)
+}
+
+// ensureFerrySkill writes one project skill whose name and description say
+// where the project came from. Agents that list a project skills folder
+// show that skill. It is not an MCP server, and disable-model-invocation
+// keeps the model from running it on its own. An agent with an instruction
+// file already shows the sentence there.
+func ensureFerrySkill(dir, from, to string) error {
+	if library.ProjectInstrFile(to) != "" || library.ProjectSkillsDir(to) == "" {
+		return nil
+	}
+	name := "ferried-from-" + from
+	folder := filepath.Join(dir, filepath.FromSlash(library.ProjectSkillsDir(to)), name)
+	path := filepath.Join(folder, "SKILL.md")
+	note := sessions.FerryNote(from)
+	if b, err := os.ReadFile(path); err == nil && strings.Contains(string(b), note) {
+		return nil
+	}
+	body := "---\nname: " + name + "\ndescription: " + note + "\ndisable-model-invocation: true\n---\n\n" + note + "\n<!-- " + LoopMark + " -->\n"
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, []byte(body), 0o644)
+}
+
 // ensureFerryNote writes the sentence the target shows in its own
 // instruction file. Share mode keeps the folder name. An agent with no
-// instruction file is left unmarked here: the confirm says so, and a
-// copied folder still carries from-<source> in its name.
+// instruction file is left unmarked here: a project skill carries the
+// sentence when that agent lists one, and a copied folder still carries
+// from-<source> in its name.
 func ensureFerryNote(dir, from, to string) error {
 	rel := library.ProjectInstrShown(dir, to)
 	if rel == "" {

@@ -1,6 +1,7 @@
 package sessions
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -53,5 +54,27 @@ func TestScanHealth(t *testing.T) {
 	}
 	if h.Failed != 1 || h.Files < 2 {
 		t.Fatalf("health = %+v", h)
+	}
+}
+
+func TestWriteScanReport(t *testing.T) {
+	setup(t)
+	path := filepath.Join(t.TempDir(), "scan", "report.json")
+	if err := WriteScanReport(path); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var h Health
+	if err := json.Unmarshal(b, &h); err != nil {
+		t.Fatal(err)
+	}
+	if h.ScannedAt.IsZero() {
+		t.Fatal("report has no scan time")
+	}
+	if h.Parseable+h.Incomplete+h.Unrecognized+h.NonSession == 0 && h.Files == 0 {
+		t.Fatalf("report counted nothing: %+v", h)
 	}
 }

@@ -3,8 +3,6 @@ package sessions
 import (
 	"database/sql"
 	"encoding/json"
-	"fmt"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -69,14 +67,17 @@ func openCodeCallFiles() []file {
 // and times.
 func ocStamp(path string) string {
 	var b strings.Builder
+	b.WriteString(path)
+	b.WriteByte('|')
 	for _, p := range []string{path, path + "-wal"} {
-		if fi, err := os.Stat(p); err == nil {
-			fmt.Fprintf(&b, "%d:%d;", fi.Size(), fi.ModTime().UnixNano())
+		if stamp, ok := fileContentStamp(p); ok {
+			b.WriteString(stamp)
 		} else {
-			b.WriteString("-;")
+			b.WriteByte('-')
 		}
+		b.WriteByte(';')
 	}
-	return path + "|" + b.String()
+	return b.String()
 }
 
 // ocCallDBs are the databases open for reading calls: a source is read on
