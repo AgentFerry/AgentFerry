@@ -331,6 +331,70 @@ func TestModelCopyUndoRemovesAFileItCreated(t *testing.T) {
 	}
 }
 
+func TestModelCopyLeavesCodexTablesAtTheTopLevel(t *testing.T) {
+	dir := t.TempDir()
+	mustWrite(t, filepath.Join(dir, ".claude", "settings.json"), `{"model":"opus"}`)
+	const original = "approval_policy = \"never\"\n\n[mcp_servers.foo]\ncommand = \"run\"\n"
+	mustWrite(t, filepath.Join(dir, ".codex", "config.toml"), original)
+	p, err := Plan(Request{Dir: dir, From: "claude", To: "codex"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasItem(p.Items, Settings, Add, ".codex/config.toml") {
+		t.Fatalf("items %+v", p.Items)
+	}
+	if _, err := Apply(Request{Dir: dir, From: "claude", To: "codex"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, ".codex", "config.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	if strings.Index(s, `model = "opus"`) < 0 || strings.Index(s, `model = "opus"`) > strings.Index(s, "[mcp_servers.foo]") {
+		t.Fatalf("model landed inside a table:\n%s", s)
+	}
+	if !strings.Contains(s, "approval_policy = \"never\"") || !strings.Contains(s, `command = "run"`) {
+		t.Fatalf("toml changed:\n%s", s)
+	}
+}
+
+func TestPlainModelIgnoresTOMLInsideATable(t *testing.T) {
+	if got := plainModel(".codex/config.toml", []byte("[profiles.opus]\nmodel = \"opus\"\n")); got != "" {
+		t.Fatalf("nested model read as top level: %q", got)
+	}
+	if got := plainModel(".codex/config.toml", []byte("model = \"opus\" # chosen\n")); got != "opus" {
+		t.Fatalf("top level model %q", got)
+	}
+}
+
+func TestModelCopyEditsTheTargetsExistingSettingsFile(t *testing.T) {
+	dir := t.TempDir()
+	mustWrite(t, filepath.Join(dir, ".claude", "settings.json"), `{"model":"opus"}`)
+	mustWrite(t, filepath.Join(dir, "opencode.jsonc"), "{\n  // keep this comment\n  \"theme\": \"dark\"\n}\n")
+	p, err := Plan(Request{Dir: dir, From: "claude", To: "opencode"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasItem(p.Items, Settings, Add, "opencode.jsonc") {
+		t.Fatalf("items %+v", p.Items)
+	}
+	if _, err := Apply(Request{Dir: dir, From: "claude", To: "opencode"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "opencode.json")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("created a second settings file: %v", err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "opencode.jsonc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	if !strings.Contains(s, `"model": "opus"`) || !strings.Contains(s, "// keep this comment") || !strings.Contains(s, `"theme": "dark"`) {
+		t.Fatalf("settings:\n%s", s)
+	}
+}
+
 func TestIgnoreRulesCopyToTheTargetsFile(t *testing.T) {
 	dir := t.TempDir()
 	mustWrite(t, filepath.Join(dir, ".cursorignore"), "build/\n")
