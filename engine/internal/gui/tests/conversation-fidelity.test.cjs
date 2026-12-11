@@ -130,3 +130,46 @@ test("health dialog sets fidelity and starts with privacy on", async (t) => {
   assert.equal(posts.at(-1).privacy, true);
   assert.deepEqual(errors, []);
 });
+
+test("project row stops syncing both ways", async (t) => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await (await browser.newContext({ viewport: { width: 1100, height: 800 }, reducedMotion: "reduce" })).newPage();
+  page.setDefaultTimeout(8000);
+  const errors = [];
+  const posts = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const both = {
+    ...project,
+    fork: { id: "m1", from: "claude", to: "kimi", bidirectional: true, at: last },
+  };
+  await page.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    const json = (data) => route.fulfill({ json: data });
+    if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"en",theme:"light",web:false};` });
+    if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
+    if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: { lang: "en", theme: "light" } });
+    if (url.pathname === "/api/plugins") return json({ plugins: [] });
+    if (url.pathname === "/api/groups") return json({ groups: [] });
+    if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true } });
+    if (url.pathname === "/api/projects") return json({
+      projects: [both], home: "/Users/me",
+      looks: { claude: { name: "Claude", icon: "claude" }, kimi: { name: "Kimi", icon: "generic" } },
+      targets: [], reads: { asked: true },
+    });
+    if (url.pathname === "/api/projects/switch" && route.request().method() === "POST") {
+      posts.push(route.request().postDataJSON());
+      return json({ steps: [] });
+    }
+    if (url.pathname.startsWith("/api/")) return json({});
+    return files(route, url);
+  });
+  await page.goto("http://agentferry.test/?view=projects");
+  await page.getByText("Both ways, from Claude to Kimi").waitFor();
+  await page.getByRole("button", { name: "Stop syncing both ways" }).click();
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].leave, true);
+  assert.equal(posts[0].from, "claude");
+  assert.equal(posts[0].to, "kimi");
+  assert.deepEqual(errors, []);
+});

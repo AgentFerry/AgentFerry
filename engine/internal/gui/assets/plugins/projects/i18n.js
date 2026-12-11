@@ -191,6 +191,9 @@ agentferry.strings({
     "Skip the write when this project's sessions match the last ferry.": "这个项目的会话和上次摆渡一样时，不再写入。",
     "Retry {step}": "重试{step}",
     "Sync both ways": "双向同步",
+    "Both ways, from {from} to {to}": "双向，从 {from} 到 {to}",
+    "Stop syncing both ways": "停止双向同步",
+    "Later syncs stay one way. Files already written stay.": "之后只按一个方向同步。已经写过的文件留着。",
     "Either side may be the source. If both changed, nothing is written.": "任一侧都可以是来源。两边都改过时，什么都不写。",
   },
   "zh-TW": {
@@ -231,6 +234,9 @@ agentferry.strings({
     "Skip the write when this project's sessions match the last ferry.": "這個專案的會話和上次擺渡一樣時，不再寫入。",
     "Retry {step}": "重試{step}",
     "Sync both ways": "雙向同步",
+    "Both ways, from {from} to {to}": "雙向，從 {from} 到 {to}",
+    "Stop syncing both ways": "停止雙向同步",
+    "Later syncs stay one way. Files already written stay.": "之後只按一個方向同步。已經寫過的檔案留著。",
     "Either side may be the source. If both changed, nothing is written.": "任一側都可以是來源。兩邊都改過時，什麼都不寫。",
   },
   ja: {
@@ -271,6 +277,9 @@ agentferry.strings({
     "Skip the write when this project's sessions match the last ferry.": "このプロジェクトの会話が前回の受け渡しと同じなら、書きません。",
     "Retry {step}": "{step} をやり直す",
     "Sync both ways": "双方向で同期",
+    "Both ways, from {from} to {to}": "双方向、{from} から {to} へ",
+    "Stop syncing both ways": "双方向の同期を止める",
+    "Later syncs stay one way. Files already written stay.": "この後の同期は一方向です。書き込み済みのファイルはそのままです。",
     "Either side may be the source. If both changed, nothing is written.": "どちら側も元になれます。両方変わったときは何も書きません。",
   },
   de: {
@@ -311,6 +320,9 @@ agentferry.strings({
     "Skip the write when this project's sessions match the last ferry.": "Wenn die Sitzungen dieses Projekts der letzten Übergabe gleichen, wird nichts geschrieben.",
     "Retry {step}": "{step} wiederholen",
     "Sync both ways": "In beide Richtungen",
+    "Both ways, from {from} to {to}": "Beide Richtungen, von {from} nach {to}",
+    "Stop syncing both ways": "Beidseitiges Synchronisieren beenden",
+    "Later syncs stay one way. Files already written stay.": "Spätere Synchronisation bleibt einseitig. Bereits geschriebene Dateien bleiben.",
     "Either side may be the source. If both changed, nothing is written.": "Jede Seite kann die Quelle sein. Haben sich beide geändert, wird nichts geschrieben.",
   },
 });

@@ -341,6 +341,38 @@ func TestZCodeFerryReadsBackTheInstructionFile(t *testing.T) {
 	}
 }
 
+func TestLeaveKeepsWrittenFiles(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "AGENTS.md"), []byte("kept\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveLinkForTest(dir, Link{From: "claude", To: "kimi", Bidirectional: true}); err != nil {
+		t.Fatal(err)
+	}
+	fork := filepath.Join(dir, ".agentferry", "forks")
+	if err := os.MkdirAll(fork, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fork, "m1.json"), []byte(`{"id":"m1","at":"2026-09-20T12:00:00Z","from":"claude","to":"kimi"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	info, err := Last(dir)
+	if err != nil || info == nil || !info.Bidirectional || info.From != "claude" || info.To != "kimi" {
+		t.Fatalf("%+v %v", info, err)
+	}
+	if _, err := Apply(Request{Dir: dir, From: "claude", To: "kimi", Leave: true, Mode: "share"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	info, err = Last(dir)
+	if err != nil || info == nil || info.Bidirectional {
+		t.Fatalf("still both ways: %+v %v", info, err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "AGENTS.md"))
+	if err != nil || string(b) != "kept\n" {
+		t.Fatalf("%q %v", b, err)
+	}
+}
+
 func skillsRel(agent string) string {
 	switch agent {
 	case "omp":

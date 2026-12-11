@@ -720,6 +720,24 @@ agentferry.plugin("projects", (ctx) => {
     return box;
   }
 
+  function leavePick(p) {
+    const b = el("button", "text pj-leave", t("Stop syncing both ways"));
+    b.type = "button";
+    b.title = t("Later syncs stay one way. Files already written stay.");
+    b.onclick = async (e) => {
+      e.stopPropagation();
+      b.disabled = true;
+      try {
+        await api("projects/switch", { cwd: p.cwd, from: p.fork.from, to: p.fork.to, leave: true, project: true, mode: "share" });
+        await load();
+      } catch (err) {
+        b.disabled = false;
+        status(err.message, "err");
+      }
+    };
+    return b;
+  }
+
   function row(p) {
     // the picked agent's sessions of this project: its count, its newest
     // session (the one carried on) and its newest few, not every agent's
@@ -738,7 +756,12 @@ agentferry.plugin("projects", (ctx) => {
     const title = p.unattributed ? t("Not attributed") : (p.name || baseName(p.cwd));
     const sub = p.unattributed ? t("No folder was recorded, so these sessions are not filed under a project") : [whereOf(p.cwd), p.remote].filter(Boolean).join(" · ");
     line.append(el("span", "name", title), el("span", "sub sm-path", sub));
-    if (p.fork?.from) line.append(el("span", "note pj-src", t("From {agent}", { agent: agentName(p, p.fork.from) })));
+    if (p.fork?.from) {
+      const label = p.fork.bidirectional
+        ? t("Both ways, from {from} to {to}", { from: agentName(p, p.fork.from), to: agentName(p, p.fork.to) })
+        : t("From {agent}", { agent: agentName(p, p.fork.from) });
+      line.append(el("span", "note pj-src", label));
+    }
     words.append(line, agentChips(p));
     fold.append(svg(CHEV_R, 10, 1.6), words);
     fold.onclick = () => {
@@ -755,6 +778,7 @@ agentferry.plugin("projects", (ctx) => {
     const ferry = ferryPick(p);
     if (ferry) r.append(ferry);
     if (p.fork) r.append(undoPick(p));
+    if (p.fork?.bidirectional) r.append(leavePick(p));
     r.title = p.remote ? p.cwd + " · " + p.remote : p.cwd;
     g.append(r);
     if (open.has(p.cwd)) {

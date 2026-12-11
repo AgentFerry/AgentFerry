@@ -143,10 +143,11 @@ type FerrySession struct {
 // ForkInfo names a switch recorded in a folder, for the plan and the
 // response.
 type ForkInfo struct {
-	ID   string    `json:"id"`
-	At   time.Time `json:"at"`
-	From string    `json:"from"`
-	To   string    `json:"to"`
+	ID            string    `json:"id"`
+	At            time.Time `json:"at"`
+	From          string    `json:"from"`
+	To            string    `json:"to"`
+	Bidirectional bool      `json:"bidirectional,omitempty"`
 }
 
 // Result is a switch's plan: everything it would do, and the last switch
@@ -2090,7 +2091,11 @@ func latest(dir string) (*ForkInfo, error) {
 		}
 		return nil, err
 	}
-	return &ForkInfo{ID: m.ID, At: m.At, From: m.From, To: m.To}, nil
+	info := &ForkInfo{ID: m.ID, At: m.At, From: m.From, To: m.To}
+	if l, ok := readLink(dir); ok {
+		info.Bidirectional = l.Bidirectional
+	}
+	return info, nil
 }
 
 // find reads the manifest of id, or the newest one.
