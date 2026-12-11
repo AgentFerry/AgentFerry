@@ -80,6 +80,7 @@ func main() {
 			MinClient:    cfg.MinClient,
 			Embedder:     embed.New(cfg.Embedding.URL, cfg.Embedding.Model, cfg.Embedding.Key),
 			Model:        llm.New(cfg.LLM.URL, cfg.LLM.Model, cfg.LLM.Key),
+			DataDir:      cfg.DataDir,
 		}).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       2 * time.Minute,

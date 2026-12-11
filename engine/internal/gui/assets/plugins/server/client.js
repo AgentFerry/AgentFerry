@@ -842,6 +842,7 @@ agentferry.plugin("server", (ctx) => {
     const box = el("div", "sv-devices");
     box.setAttribute("role", "group");
     box.setAttribute("aria-label", t("Computers"));
+    box.append(el("p", "hint", t("The device agent is off. This computer does not run tasks until you turn that on here.")));
     const all = el("button", "sv-dev" + (device ? "" : " on"));
     all.type = "button";
     all.setAttribute("aria-pressed", String(!device));

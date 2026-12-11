@@ -46,6 +46,8 @@ type Server struct {
 	// user asks. nil, or not Enabled, when this deployment has none:
 	// extraction then answers 503 and nothing else changes.
 	Model *llm.Client
+	// DataDir is where task definitions are stored. The server does not run them.
+	DataDir string
 
 	limitMu sync.Mutex
 	limit   *loginLimit
@@ -75,6 +77,9 @@ func (s *Server) Handler() http.Handler {
 	auth := s.withDevice
 	mux.HandleFunc("GET /v2/me", auth(s.me))
 	mux.HandleFunc("GET /v2/devices", auth(s.devices))
+	mux.HandleFunc("POST /v2/devices/heartbeat", auth(s.heartbeat))
+	mux.HandleFunc("GET /v2/tasks", auth(s.listTasks))
+	mux.HandleFunc("POST /v2/tasks", auth(s.putTask))
 	mux.HandleFunc("DELETE /v2/devices/{id}", auth(s.revokeDevice))
 
 	mux.HandleFunc("POST /v2/sync/push", auth(s.push))

@@ -3,6 +3,7 @@
 agentferry.strings({
   zh: {
     "Inbox": "收件箱",
+    "The device agent is off. This computer does not run tasks until you turn that on here.": "设备代理是关着的。在这台电脑上打开之前，这里不会执行任务。",
     "Sign out {name}": "让「{name}」退出登录",
     "Connected to {server}": "已连接到 {server}",
     "Pushing this computer's conversations…": "正在推送这台电脑的对话…",
@@ -118,6 +119,7 @@ agentferry.strings({
   },
   "zh-TW": {
     "Inbox": "收件匣",
+    "The device agent is off. This computer does not run tasks until you turn that on here.": "裝置代理是關著的。在這台電腦上打開之前，這裡不會執行任務。",
     "Sign out {name}": "讓「{name}」登出",
     "Connected to {server}": "已連線到 {server}",
     "Pushing this computer's conversations…": "正在推送這台電腦的對話…",
@@ -253,6 +255,7 @@ agentferry.strings({
   },
   ja: {
     "Inbox": "受信箱",
+    "The device agent is off. This computer does not run tasks until you turn that on here.": "デバイスエージェントはオフです。このコンピューターでオンにするまで、タスクは実行されません。",
     "Sign out {name}": "「{name}」をサインアウト",
     "Connected to {server}": "{server} に接続しました",
     "Pushing this computer's conversations…": "このコンピューターの会話を送信中…",
@@ -333,6 +336,7 @@ agentferry.strings({
   },
   de: {
     "Inbox": "Posteingang",
+    "The device agent is off. This computer does not run tasks until you turn that on here.": "Der Geräte-Agent ist aus. Dieser Computer führt keine Aufgaben aus, bis er hier eingeschaltet wird.",
     "Sign out {name}": "{name} abmelden",
     "Connected to {server}": "Mit {server} verbunden",
     "Pushing this computer's conversations…": "Die Unterhaltungen dieses Computers werden gesendet …",
