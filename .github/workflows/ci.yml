@@ -30,10 +30,11 @@ jobs:
         env:
           GOTOOLCHAIN: auto
         run: npm run build:headless
-      - name: Fontconfig for the fonts package
+      - name: Build packages for the tests (fontconfig and GTK 3)
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config libfontconfig1-dev
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libfontconfig1-dev libgtk-3-dev libwebkit2gtk-4.1-dev
       - name: Smoke-test the web surface
         run: npm run smoke
       - name: Test the packages AgentFerry changes
@@ -41,9 +42,9 @@ jobs:
         env:
           GOTOOLCHAIN: auto
         run: |
-          go test ./internal/memory ./internal/stats -count=1
-          go test ./internal/cli -run 'TestMemoryCLI' -count=1
-          go test ./internal/provider -run 'Partner' -count=1
+          go test -tags gtk3 ./internal/memory ./internal/stats -count=1
+          go test -tags gtk3 ./internal/cli -run 'TestMemoryCLI' -count=1
+          go test -tags gtk3 ./internal/provider -run 'Partner' -count=1
 
   server:
     name: server and client link
@@ -88,6 +89,10 @@ jobs:
           AGENTFERRY_DATA_DIR: /tmp/agentferry-ci-data
           AGENTFERRY_ADMIN_USER: ci-admin
           AGENTFERRY_ADMIN_PASSWORD: ci-admin-password
+          # The server tests above leave an administrator in this database, so
+          # EnsureAdmin will not make ci-admin; let the link test register its
+          # own unique account instead.
+          AGENTFERRY_REGISTRATION: "on"
         run: |
           /tmp/agentferry-server &
           for i in $(seq 1 30); do
@@ -100,6 +105,11 @@ jobs:
         with:
           go-version-file: engine/go.mod
           cache-dependency-path: engine/go.sum
+      - name: Build packages for the client's tests (fontconfig and GTK 3)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libfontconfig1-dev libgtk-3-dev libwebkit2gtk-4.1-dev
       - name: The client's whole link, against this server
         working-directory: engine
         env:
@@ -107,7 +117,7 @@ jobs:
           AGENTFERRY_TEST_SERVER_URL: http://127.0.0.1:17640
           AGENTFERRY_TEST_ADMIN_USER: ci-admin
           AGENTFERRY_TEST_ADMIN_PASSWORD: ci-admin-password
-        run: go test ./internal/serverlink -run TestLiveServer -count=1 -v
+        run: go test -tags gtk3 ./internal/serverlink -run TestLiveServer -count=1 -v
 
   app:
     name: app (${{ matrix.os }})
