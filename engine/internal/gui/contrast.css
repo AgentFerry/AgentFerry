@@ -1,0 +1,67 @@
+/* Settings › Appearance › Increase contrast, as the system's (usrname1833
+   on Discord: grey on white, hairline edges, projects and their sessions
+   hard to tell apart). lookCSS (appearance.go) adds it after the accent's
+   rules, as written when it is turned on and inside
+   @media (prefers-contrast: more) when it is left to the system.
+
+   The light rule holds wherever the theme isn't dark; the dark ones come
+   after it at its weight, so each sets every colour the light one does
+   (TestContrastSetsEveryColourInBoth). body.panel is named beside :root,
+   as the tray panel draws its surfaces there, at a weight over app.css's
+   panel rules.
+
+   WCAG contrast ratios, at agentferry's own accent, on every ground the
+   colour is drawn on (bg, card, card-2, pill, pill-hover, the selection
+   and the panel's bg and card):
+   light  text  --fg 15.8  --fg-2 9.9  --muted 7.9  --faint 5.9
+                --ctl-fg 7.0  accent 4.7 (focus ring 5.7 on bg)
+          edges --line 3.5 (3.8 on card)  --line-2 1.8, was 1.2
+   dark   text  --fg 17.3  --fg-2 13.0  --muted 10.5  --faint 9.5
+                --ctl-fg 10.8  accent 12.7 (focus ring 12.7 on bg)
+          edges --line 4.7 (4.2 on card)  --line-2 2.3, was 1.2
+   Row separators (--line-2) mark no control's edge, so 3:1 isn't asked of
+   them; the lists' and fields' edges (--line, --pill-line) are 3:1. */
+html:not(.omarchy):root:not([data-theme="dark"]), html:not(.omarchy):root:not([data-theme="dark"]) body.panel {
+  --fg: #0f1f19; --fg-2: #2f4239; --muted: #3d5147; --faint: #4f6359; --ctl-fg: #45584e;
+  --line: #74877d; --line-2: #b6c7be; --pill-line: var(--line);
+  --card-edge: 0 0 0 1px var(--line);
+  --pill-hover: #d3e2d8; --seg-track: #dbe8df;
+  --seg-edge: 0 0 0 1px var(--line), 0 1px 2px rgba(16, 48, 38, .14);
+  --sel: color-mix(in srgb, var(--accent) 18%, #ffffff);
+  --shadow: 0 16px 44px rgba(16, 48, 38, .16), 0 2px 8px rgba(16, 48, 38, .06), 0 0 0 1px var(--line);
+}
+@media (prefers-color-scheme: dark) {
+  html:not(.omarchy):root:not([data-theme="light"]), html:not(.omarchy):root:not([data-theme="light"]) body.panel {
+    --fg: #eef8f3; --fg-2: #c9dbd2; --muted: #b3c6bd; --faint: #aabdb4; --ctl-fg: #b6c9c0;
+    --line: #6f847b; --line-2: #465b52; --pill-line: var(--line);
+    --card-edge: inset 0 0 0 1px var(--line);
+    --pill-hover: #2a4a41; --seg-track: rgba(255, 255, 255, .08);
+    --seg-edge: inset 0 0 0 1px var(--line), 0 1px 2px rgba(0, 0, 0, .3);
+    --sel: color-mix(in srgb, var(--accent) 22%, #10201b);
+    --shadow: 0 16px 44px rgba(0, 0, 0, .55), 0 2px 8px rgba(0, 0, 0, .3), 0 0 0 1px var(--line);
+  }
+}
+html:not(.omarchy):root[data-theme="dark"], html:not(.omarchy):root[data-theme="dark"] body.panel {
+  --fg: #eef8f3; --fg-2: #c9dbd2; --muted: #b3c6bd; --faint: #aabdb4; --ctl-fg: #b6c9c0;
+  --line: #6f847b; --line-2: #465b52; --pill-line: var(--line);
+  --card-edge: inset 0 0 0 1px var(--line);
+  --pill-hover: #2a4a41; --seg-track: rgba(255, 255, 255, .08);
+  --seg-edge: inset 0 0 0 1px var(--line), 0 1px 2px rgba(0, 0, 0, .3);
+  --sel: color-mix(in srgb, var(--accent) 22%, #10201b);
+  --shadow: 0 16px 44px rgba(0, 0, 0, .55), 0 2px 8px rgba(0, 0, 0, .3), 0 0 0 1px var(--line);
+}
+/* a focused control's ring a step wider */
+html:not(.omarchy) :is(button, input, textarea, [tabindex]):focus-visible { outline-width: 3px; }
+/* Sessions: a project's row reads as the head of its sessions. Its name
+   is heavier and its row a shade off the card; its sessions sit further
+   in, their titles in the second text colour at regular weight; and a
+   project is parted from the next by an edge, its sessions by a
+   separator */
+html:not(.omarchy) .row.sm-folder, html:not(.omarchy) .row.sm-others-row { background: color-mix(in srgb, var(--fg) 5%, var(--card)); }
+html:not(.omarchy) .row.sm-folder:hover, html:not(.omarchy) .row.sm-others-row:hover { background: var(--pill-hover); }
+html:not(.omarchy) .sm-fline .name, html:not(.omarchy) .sm-others-row .name { font-weight: 650; }
+html:not(.omarchy) .row.sm-sess > .who > .name { font-weight: 400; color: var(--fg-2); }
+html:not(.omarchy) .sm-group .row.sm-sess { padding-left: 40px; }
+html:not(.omarchy) body.window .sm-group .row.sm-sess { padding-left: 44px; }
+html:not(.omarchy) .sm-folders > .sm-group + .sm-group, html:not(.omarchy) .sm-folders > .sm-group + .sm-more-folders,
+html:not(.omarchy) .sm-others > .sm-group, html:not(.omarchy) .sm-others > .sm-more-folders { border-top-color: var(--line); }

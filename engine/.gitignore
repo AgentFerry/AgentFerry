@@ -1,0 +1,15 @@
+/agentferry
+/agentferry.exe
+/agentferry.app/
+/dist/
+/agentferry-dev
+/rsrc_windows_*.syso
+/agentferry-dev-backend
+/agentferry-dev.new
+/internal/update/launcher-*.com
+/internal/gui/assets.zip
+/.overlay/
+/internal/conptypair/amd64/
+/internal/conptypair/arm64/
+/.amp/portals/*
+/bin/

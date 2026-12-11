@@ -1,4 +1,14 @@
-* text=auto
+# Check every text file out with LF, whatever core.autocrlf says on the
+# machine: the same bytes in CI, Docker and every editor.
+* text=auto eol=lf
+
+# Shell scripts and the Dockerfile run inside Linux containers: a CRLF
+# checkout would make /bin/sh fail on the carriage returns.
+*.sh text eol=lf
+Dockerfile text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+
 *.png binary
 *.jpg binary
 *.ico binary

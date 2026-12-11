@@ -1,0 +1,91 @@
+# AgentFerry, self-hosted. Everything it keeps is in data/ beside this file,
+# one folder per thing, so backing up or moving the stack is copying data/.
+#
+#   docker compose up -d                      the app only
+#   docker compose --profile knowledge up -d  the app and PostgreSQL/pgvector
+#   docker compose --profile qdrant up -d     the app and Qdrant
+#
+# On Linux, the app runs as uid/gid 65532; give it the data folders once:
+#   mkdir -p data/config data/home data/cache data/xdg-data data/state
+#   sudo chown -R 65532:65532 data
+# Docker Desktop on Windows and macOS does this itself.
+#
+# Only the app has published ports. The databases join the compose network
+# and are reached by service name, never from outside.
+
+name: agentferry
+
+services:
+  agentferry:
+    image: ${AGENTFERRY_IMAGE:-ghcr.io/agentferry/agentferry:latest}
+    build: .
+    container_name: agentferry
+    restart: unless-stopped
+    init: true
+    # The web UI is the app's own pages: a browser, or another computer's
+    # agentferry opened as a "Remote agentferry" window, signs in with the
+    # key in the printed link. Over a private network or VPN only; put TLS in
+    # front (or add --tls-cert/--tls-key here) before exposing it further.
+    command: ["serve", "--web=0.0.0.0:17630"]
+    ports:
+      - "${AGENTFERRY_GATEWAY_PORT:-17625}:17625"   # models, MCP router, skills, conversations for other machines
+      - "${AGENTFERRY_WEB_PORT:-17630}:17630"       # the app's pages: library, keys, memory, usage, archive
+    volumes:
+      - ./data/config:/config/agentferry
+      - ./data/home:/config/home
+      - ./data/cache:/config/cache
+      - ./data/xdg-data:/config/data
+      - ./data/state:/config/state
+    environment:
+      AGENTFERRY_ADDR: "0.0.0.0:17625"
+      # A stable web key across restarts. Empty: a new key each start, printed
+      # in the logs (docker compose logs agentferry | grep 'http').
+      AGENTFERRY_WEB_KEY: ${AGENTFERRY_WEB_KEY:-}
+      TZ: ${TZ:-UTC}
+      # The knowledge base (not wired in yet): the server's Postgres, reached
+      # by service name. Set it in .env with the knowledge profile on, e.g.
+      # postgres://agentferry:change-me@postgres:5432/agentferry?sslmode=disable
+      AGENTFERRY_DATABASE_URL: ${AGENTFERRY_DATABASE_URL:-}
+      # Qdrant instead of Postgres, when the qdrant profile is on:
+      # http://qdrant:6333, with the QDRANT_API_KEY set in .env.
+      AGENTFERRY_VECTOR_URL: ${AGENTFERRY_VECTOR_URL:-}
+      AGENTFERRY_VECTOR_KEY: ${QDRANT_API_KEY:-}
+    healthcheck:
+      test: ["CMD", "/agentferry", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+
+  # PostgreSQL with pgvector: conversation chunks, their metadata, users and
+  # the knowledge base in one database, one backup. The recommended store
+  # (docs/KNOWLEDGE-BASE.md).
+  postgres:
+    image: pgvector/pgvector:0.8.7-pg17
+    profiles: ["knowledge"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-agentferry}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      POSTGRES_DB: ${POSTGRES_DB:-agentferry}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-agentferry} -d $${POSTGRES_DB:-agentferry}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # A dedicated vector database, for a stack that grows past one Postgres or
+  # wants Qdrant's filtering. One of postgres or qdrant is enough.
+  qdrant:
+    image: qdrant/qdrant:v1.20.0
+    profiles: ["qdrant"]
+    restart: unless-stopped
+    environment:
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:-change-me}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - ./data/qdrant/storage:/qdrant/storage
+      - ./data/qdrant/snapshots:/qdrant/snapshots

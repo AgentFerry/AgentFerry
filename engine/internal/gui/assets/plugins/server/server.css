@@ -1,0 +1,151 @@
+/* Server: this computer's link to an agentferry server (plugins/server/
+   client.js). The setup card while there is no link; signed in, the
+   account's computers, its projects and conversations, the inbox and the
+   server's library. The rows borrow the window's list styles. */
+.sv-head { gap: 12px; }
+.sv-head-who { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.sv-title { font-size: 15px; font-weight: 650; color: var(--fg); }
+.sv-addr { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv-account { font-size: 11.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
+
+/* the link's one-glance state: connected, offline, or not signed in */
+.sv-cap { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px 2px 6px; border: 1px solid var(--line); border-radius: 99px; background: var(--card); font-size: 11px; color: var(--muted); white-space: nowrap; }
+.sv-cap-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); }
+.sv-cap.ok { border-color: transparent; background: color-mix(in srgb, var(--green, #2f9e6e) 14%, transparent); color: var(--green, #2f9e6e); }
+.sv-cap.ok .sv-cap-dot { background: currentColor; }
+.sv-cap.warn { border-color: color-mix(in srgb, var(--amber) 45%, transparent); background: color-mix(in srgb, var(--amber) 12%, transparent); color: var(--amber); }
+.sv-cap.warn .sv-cap-dot { background: currentColor; }
+
+/* the setup card, before this computer is signed in */
+.sv-setup { max-width: 580px; margin: 8px auto 0; }
+.sv-setup-in { display: flex; flex-direction: column; gap: 14px; padding: 26px 24px 22px; }
+.sv-setup-title { margin: 0; font-size: 19px; font-weight: 650; letter-spacing: -0.01em; color: var(--fg); }
+.sv-setup-sub { margin: 0; max-width: 56ch; font-size: 12.5px; line-height: 1.6; color: var(--muted); }
+.sv-field { display: flex; flex-direction: column; gap: 6px; }
+.sv-label { font-size: 11.5px; font-weight: 550; color: var(--fg-2); }
+.sv-field .set-field { width: 100%; box-sizing: border-box; }
+.sv-err { font-size: 12px; line-height: 1.45; color: var(--red); }
+.sv-info { font-size: 11.5px; color: var(--muted); }
+.sv-setup-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 2px; }
+.sv-primary { height: 32px; padding: 0 16px; }
+.sv-setup-foot { margin: 4px 0 0; font-size: 11px; line-height: 1.5; color: var(--faint); }
+
+/* a server that isn't answering: the link is kept, and the page says so */
+.sv-offline { display: flex; flex-direction: column; gap: 2px; padding: 9px 12px; border: 1px solid color-mix(in srgb, var(--amber) 45%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--amber) 10%, transparent); font-size: 12px; color: var(--fg-2); }
+.sv-offline b { color: var(--amber); font-weight: 600; }
+
+/* the account's computers, each a filter for the projects below */
+.sv-devices { display: flex; flex-wrap: wrap; gap: 6px; }
+.sv-dev-wrap { display: inline-flex; align-items: stretch; border: 1px solid var(--line); border-radius: 99px; background: var(--card); overflow: hidden; }
+.sv-dev-wrap.on { border-color: transparent; background: var(--accent-soft); }
+.sv-dev { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border: 1px solid var(--line); border-radius: 99px; background: var(--card); color: var(--fg-2); font: inherit; font-size: 12px; white-space: nowrap; }
+.sv-dev-wrap .sv-dev { border: 0; background: none; border-radius: 0; }
+.sv-dev:hover { background: var(--pill); }
+.sv-dev[aria-pressed="true"] { border-color: transparent; background: var(--accent-soft); color: var(--accent); }
+.sv-dev .name { font-weight: 550; }
+.sv-dev .note { font-size: 10.5px; color: var(--muted); }
+.sv-dev[aria-pressed="true"] .note { color: inherit; opacity: 0.75; }
+.sv-dev-wheel, .sv-dev-x { display: inline-flex; align-items: center; justify-content: center; width: 24px; border: 0; border-left: 1px solid var(--line); background: transparent; color: var(--faint); font: inherit; font-size: 15px; line-height: 1; cursor: pointer; }
+.sv-dev-x:hover { background: var(--pill); color: var(--red); }
+.sv-dev-wrap.on .sv-dev-x { border-left-color: transparent; }
+
+/* the three lists */
+.sv-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.sv-tab { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border: 1px solid var(--line); border-radius: 99px; background: var(--card); color: var(--fg-2); font: inherit; font-size: 12px; }
+.sv-tab:hover { background: var(--pill); }
+.sv-tab.on { border-color: transparent; background: var(--accent-soft); color: var(--accent); }
+.sv-tab em { font-style: normal; font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.sv-tab.on em { color: inherit; }
+.sv-body { gap: 10px; }
+
+/* a project, and its conversations unfolded under it */
+.row.sv-proj { min-height: 48px; gap: 10px; cursor: pointer; }
+.row.sv-proj:hover { background: var(--pill); }
+.row.sv-proj:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.sv-caret { display: inline-flex; flex: none; color: var(--faint); transition: transform 140ms ease; }
+.sv-caret.on { transform: rotate(90deg); }
+.sv-agents { display: inline-flex; align-items: center; gap: 3px; flex: none; opacity: 0.85; }
+.sv-agents .ic { width: 14px; height: 14px; }
+.sv-proj-share { flex: none; }
+.sv-sess { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 4px 11px 4px 34px; border-top: 1px solid var(--line-2); text-align: left; }
+.sv-sess-open { display: flex; flex: 1 1 auto; align-items: center; gap: 8px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.sv-sess-open:hover .name { text-decoration: underline; text-underline-offset: 2px; }
+.sv-sess-open .ic { width: 14px; height: 14px; flex: none; }
+.sv-sess-open .who { display: flex; flex-direction: column; min-width: 0; }
+.sv-sess-open .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv-sess-act { flex: none; font-size: 12px; }
+.sv-sess-wait { color: var(--muted); font-size: 12px; padding: 9px 12px 9px 34px; border-top: 1px solid var(--line-2); }
+
+/* the inbox: what another of the account's computers handed here */
+.sv-inbox { display: flex; flex-direction: column; gap: 10px; }
+.sv-delivery { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.sv-delivery.done { opacity: 0.6; }
+.sv-delivery-top { display: flex; align-items: flex-start; gap: 9px; min-width: 0; }
+.sv-delivery-top .who { min-width: 0; }
+.sv-delivery-top .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv-kind { flex: none; padding: 3px 7px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); font-size: 10.5px; font-weight: 550; white-space: nowrap; }
+.sv-note-text { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--fg-2); white-space: pre-wrap; }
+.sv-delivery-meta { font-size: 11.5px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv-delivery-bar { display: flex; align-items: center; gap: 10px; }
+
+/* the server's library */
+.row.sv-lib { min-height: 46px; gap: 10px; }
+.row.sv-lib .who { min-width: 0; }
+
+/* the knowledge base's search, above the library's items */
+.sv-ksearch { display: flex; align-items: center; gap: 8px; padding: 4px 2px 8px; }
+.sv-ksearch .set-field { flex: 1; min-width: 0; }
+.sv-ksub { padding: 2px 2px 6px; font-size: 11px; color: var(--faint); }
+.sv-khit { display: flex; flex-direction: column; gap: 5px; padding: 10px; border: 1px solid var(--line-2); border-radius: 10px; }
+.sv-khit .name { font-size: 13px; font-weight: 600; }
+.sv-khit .sub { font-size: 11px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv-ktext { font-size: 12px; line-height: 1.5; color: var(--fg-2); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 7.5em; overflow: hidden; }
+
+/* the model's document, before it is saved */
+.sv-draft-sheet { width: min(760px, 94vw); }
+.sv-draft { min-height: 300px; max-height: 55vh; resize: vertical; font-family: var(--code); font-size: 12px; line-height: 1.5; box-sizing: border-box; }
+
+/* the sheets: sharing, signing a computer out, reading a conversation */
+.sv-sheet { display: flex; flex-direction: column; gap: 11px; padding: 18px 20px 16px; width: min(520px, 90vw); box-sizing: border-box; }
+.sv-sheet-title { font-size: 15px; font-weight: 650; color: var(--fg); }
+.sv-sheet-sub { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+.sv-dev-pick { display: flex; align-items: center; gap: 9px; padding: 4px 0; font-size: 12.5px; color: var(--fg-2); cursor: pointer; }
+.sv-dev-pick .name { font-weight: 550; color: var(--fg); }
+.sv-dev-pick .note { font-size: 11px; color: var(--muted); }
+.sv-note { width: 100%; box-sizing: border-box; }
+.sv-read { width: min(900px, 92vw); }
+.sv-read-head .name { font-size: 15px; font-weight: 650; }
+.sv-read-body { display: flex; flex-direction: column; max-height: 62vh; overflow: auto; border-top: 1px solid var(--line); }
+.sv-part { padding: 9px 2px; border-bottom: 1px solid var(--line-2); }
+.sv-part-who { margin-bottom: 4px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--faint); }
+.sv-part.user .sv-part-who { color: var(--accent); }
+.sv-part-text { font-size: 12.5px; line-height: 1.55; color: var(--fg-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.sv-part-text.sv-tool { margin-top: 2px; padding: 7px 9px; border-radius: 8px; background: var(--pill); font-family: var(--code); font-size: 11.5px; overflow-x: auto; }
+
+/* a push's plan: the folders it would take, and how large it is */
+.sv-plan { width: min(640px, 92vw); }
+.sv-plan-row { justify-content: flex-start; }
+.sv-plan-row .who { display: flex; flex-direction: column; min-width: 0; }
+.sv-plan-row .note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv-plan-total { margin: 0; font-size: 11.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
+
+/* what a share or a delivery meets on the other computer */
+.sv-conflict-dev { margin-top: 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase; color: var(--faint); }
+.sv-conflict { font-size: 12px; line-height: 1.5; color: var(--fg-2); overflow-wrap: anywhere; }
+.sv-conflict-sum { font-size: 11px; color: var(--faint); }
+
+/* the administrator's accounts */
+.sv-admin { display: flex; flex-direction: column; gap: 6px; }
+.sv-admin-top { display: flex; align-items: center; gap: 10px; padding: 2px 2px 6px; }
+.sv-admin-note { font-size: 11.5px; color: var(--muted); }
+.row.sv-acct { min-height: 46px; gap: 8px; flex-wrap: wrap; }
+.row.sv-acct.off { opacity: 0.55; }
+.sv-audit-row { font-size: 12px; line-height: 1.5; color: var(--fg-2); padding: 4px 0; border-bottom: 1px solid var(--line-2); overflow-wrap: anywhere; }
+
+@media (max-width: 640px) {
+  .sv-setup-in { padding: 18px 15px 16px; }
+  .sv-sheet { width: 100%; padding: 16px 14px 14px; }
+  .sv-read { width: 100%; }
+  .sv-sess { padding-left: 20px; }
+  .sv-sess-wait { padding-left: 20px; }
+}

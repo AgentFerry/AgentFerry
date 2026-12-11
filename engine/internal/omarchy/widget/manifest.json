@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "agentferry.agentferry",
+  "name": "agentferry",
+  "version": "1.0.0",
+  "author": "agentferry",
+  "license": "MIT",
+  "description": "agentferry's icon in the bar: a click drops down its panel, a right click opens its window.",
+  "kinds": ["bar-widget"],
+  "entryPoints": {
+    "barWidget": "Widget.qml"
+  },
+  "barWidget": {
+    "displayName": "agentferry",
+    "description": "Pick every agent's model from the bar: a click drops down agentferry's panel, a right click opens its window.",
+    "category": "AI",
+    "aliases": ["agentferry"],
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}
