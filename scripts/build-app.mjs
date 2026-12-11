@@ -12,7 +12,7 @@
 // that runs it. The headless build uses `nogui` and cross-compiles anywhere.
 
 import { spawnSync } from "node:child_process";
-import { chmodSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -126,7 +126,16 @@ function compileAssetsCar() {
     console.error("Could not compile the macOS app icon (xcrun actool; install Xcode command line tools).");
     process.exit(result.status ?? 1);
   }
-  cpSync(path.join(staging, "Assets.car"), path.join(icons, "Assets.car"));
+  const compiled = path.join(staging, "Assets.car");
+  if (!existsSync(compiled)) {
+    rmSync(staging, { recursive: true, force: true });
+    console.error(
+      "actool produced no Assets.car: AppIcon.icon needs Xcode 26 (Icon Composer); " +
+        "the older actool exits 0 and writes nothing.",
+    );
+    process.exit(1);
+  }
+  cpSync(compiled, path.join(icons, "Assets.car"));
   rmSync(staging, { recursive: true, force: true });
 }
 
