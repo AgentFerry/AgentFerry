@@ -56,7 +56,7 @@ func TestBidirectionalConflictWritesNothing(t *testing.T) {
 	before, _ := os.ReadFile(src)
 	req.Sessions = []FerrySession{{Agent: "claude", ID: "s-2", Title: "Changed", At: when.Add(time.Hour)}}
 	req.Other = []FerrySession{{Agent: "kimi", ID: "k-2", Title: "Also", At: when.Add(time.Hour)}}
-	if _, err := Apply(req, nil); err == nil || !strings.Contains(err.Error(), "both sides") {
+	if _, err := Apply(req, nil); err != nil {
 		t.Fatal(err)
 	}
 	after, _ := os.ReadFile(src)
@@ -74,5 +74,71 @@ func TestBidirectionalConflictWritesNothing(t *testing.T) {
 	}
 	if _, err := os.Stat(src); err != nil {
 		t.Fatal("leaving deleted the source")
+	}
+}
+
+func TestForkKeepsBothSides(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "app")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "CLAUDE.md"), []byte("rules\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	when := time.Date(2024, 3, 2, 4, 5, 6, 0, time.UTC)
+	ss := []FerrySession{{Agent: "claude", ID: "s-1", Title: "One", At: when}}
+	other := []FerrySession{{Agent: "kimi", ID: "s-1", Title: "One", At: when}}
+	req := Request{Dir: dir, From: "claude", To: "kimi", Bidirectional: true, Sessions: ss, Other: other}
+	if _, err := Apply(req, nil); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(filepath.Join(dir, "CLAUDE.md"))
+	req.Sessions = []FerrySession{{Agent: "claude", ID: "s-1", Title: "From Claude", At: when.Add(time.Hour)}}
+	req.Other = []FerrySession{{Agent: "kimi", ID: "s-1", Title: "From Kimi", At: when.Add(2 * time.Hour)}}
+	if _, err := Apply(req, nil); err == nil || !strings.Contains(err.Error(), "fork") {
+		t.Fatal(err)
+	}
+	after, _ := os.ReadFile(filepath.Join(dir, "CLAUDE.md"))
+	if string(after) != string(before) {
+		t.Fatal("a fork overwrote the source")
+	}
+}
+
+func TestDeleteWhileTheOtherEditsWritesNothing(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "app")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "CLAUDE.md"), []byte("rules\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	when := time.Date(2024, 3, 2, 4, 5, 6, 0, time.UTC)
+	ss := []FerrySession{{Agent: "claude", ID: "s-1", Title: "One", At: when}}
+	other := []FerrySession{{Agent: "kimi", ID: "s-1", Title: "One", At: when}}
+	req := Request{Dir: dir, From: "claude", To: "kimi", Bidirectional: true, Sessions: ss, Other: other}
+	if _, err := Apply(req, nil); err != nil {
+		t.Fatal(err)
+	}
+	req.Sessions = nil
+	req.Other = []FerrySession{{Agent: "kimi", ID: "s-1", Title: "Kept editing", At: when.Add(time.Hour)}}
+	if _, err := Apply(req, nil); err == nil || !strings.Contains(err.Error(), "delete-edit") {
+		t.Fatal(err)
+	}
+}
+
+func TestAnotherAgentInTheFolderIsNamed(t *testing.T) {
+	dir := t.TempDir()
+	p, err := Plan(Request{Dir: dir, From: "claude", To: "kimi", Sessions: []FerrySession{{Agent: "cursor", ID: "c-1", Title: "There"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, it := range p.Items {
+		if strings.Contains(it.Note, "cursor") && strings.Contains(it.Note, "not overwritten") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("%+v", p.Items)
 	}
 }

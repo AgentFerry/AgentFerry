@@ -408,6 +408,11 @@ func TestGateBlocksAShortScan(t *testing.T) {
 	if ok.Pass() {
 		t.Fatal("a short scan was allowed")
 	}
+	ok.Coverage = 100
+	ok.Unrecognized = 2
+	if ok.Pass() {
+		t.Fatal("unrecognized files were allowed")
+	}
 }
 
 func TestHostedSessionIsMarked(t *testing.T) {

@@ -202,6 +202,7 @@ func Plan(r Request) (Result, error) {
 	out.Items = append(out.Items, settingsPlan(r.Dir, r.From, r.To)...)
 	out.Items = append(out.Items, ignorePlan(r.Dir, r.From, r.To)...)
 	out.Items = append(out.Items, hooksPlan(r.Dir, r.From, r.To)...)
+	out.Items = append(out.Items, otherAgentsHere(r)...)
 	if r.Relay != nil {
 		out.Relay = r.Relay
 		out.Items = append(out.Items, Item{Kind: Conversation, Action: Add, Name: r.Relay.Title, Note: "a new conversation of the target agent's, from this one"})
@@ -1317,7 +1318,16 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 	}
 	if r.Bidirectional {
 		if link, ok := readLink(r.Dir); ok && link.Bidirectional && link.Source.Hash != sum.Hash && link.Target.Hash != other.Hash && other.Hash != "" {
-			return Applied{}, errors.New("both sides changed; nothing was written")
+			kind := ClassifySessions(sessionsOf(link.Source.Items), sessionsOf(link.Target.Items), r.Sessions, r.Other)
+			if kind == "both-new" {
+				_ = saveLink(r.Dir, Link{From: r.From, To: r.To, Bidirectional: true, Source: sum, Target: other})
+				return Applied{Tally: Tally{Source: len(r.Sessions), Skipped: len(r.Sessions), Reasons: []string{"both sides added different sessions"}}}, nil
+			}
+			note := "both sides changed; nothing was written"
+			if kind != "" {
+				note = kind + ": " + note
+			}
+			return Applied{}, errors.New(note)
 		}
 	}
 	sessionWork := r.Full && len(r.Sessions) > 0 || r.Carry && plan.Relay != nil
@@ -1553,6 +1563,31 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 	}
 	_ = saveSteps(r.Dir, out.Steps)
 	return out, nil
+}
+
+// otherAgentsHere names a third agent that already has sessions in this
+// folder. Share mode does not overwrite those sessions.
+func otherAgentsHere(r Request) []Item {
+	seen := map[string]bool{}
+	var names []string
+	note := func(agent string) {
+		if agent == "" || agent == r.From || agent == r.To || seen[agent] {
+			return
+		}
+		seen[agent] = true
+		names = append(names, agent)
+	}
+	for _, s := range r.Sessions {
+		note(s.Agent)
+	}
+	for _, s := range r.Other {
+		note(s.Agent)
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	sort.Strings(names)
+	return []Item{{Kind: Conversation, Action: Skip, Note: "another agent also has sessions in this folder (" + strings.Join(names, ", ") + "); those sessions are not overwritten"}}
 }
 
 func hasWork(items []Item) bool {
