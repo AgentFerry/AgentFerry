@@ -328,7 +328,7 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 		}
 		req.Project = in.Project
 		req.Carry = in.Carry && !in.Full && !in.Project
-		req.Full = in.Full || in.Project
+		req.Full = in.Full || (in.Project && sessions.CanTakeConversation(in.To))
 		req.Mode = in.Mode
 		req.Incremental = in.Incremental
 		req.Bidirectional = in.Bidirectional

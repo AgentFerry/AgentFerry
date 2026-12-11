@@ -406,10 +406,15 @@ agentferry.plugin("projects", (ctx) => {
     const head = el("div", "ehead");
     head.append(el("b", "", t("Ferry this project to {agent}", { agent: plan.toName })));
     const body = el("div", "ebody pj-switch-body");
-    const listed = !!(data?.targets || []).find((a) => a.agent === plan.to && a.project);
-    body.append(el("p", "lib-confirm", listed
+    const target = (data?.targets || []).find((a) => a.agent === plan.to) || {};
+    const listed = !!target.project;
+    const talk = !!target.talk;
+    const lead = listed && talk
       ? t("Every conversation in this project is copied into {agent}. The source folder is not removed.", { agent: plan.toName })
-      : t("Conversations are copied into {agent}. It has no project list agentferry can read back, so this is not a project it lists. The source folder is not removed.", { agent: plan.toName })));
+      : listed
+        ? t("{agent} opens this folder as the project. Its conversations stay where they are: this agent has no session store agentferry can write. The source folder is not removed.", { agent: plan.toName })
+        : t("Conversations are copied into {agent}. It has no project list agentferry can read back, so this is not a project it lists. The source folder is not removed.", { agent: plan.toName });
+    body.append(el("p", "lib-confirm", lead));
     const mode = el("select", "pj-switch-mode");
     for (const [v, name] of [["share", "Same folder"], ["copy", "Copy the folder"], ["unbound", "A folder of its own"]]) {
       const o = el("option");
@@ -437,7 +442,7 @@ agentferry.plugin("projects", (ctx) => {
     cancel.onclick = () => closeModal();
     const go = el("button", "primary", t("Ferry to {agent}", { agent: plan.toName }));
     go.type = "button";
-    const send = (retry) => api("projects/switch", { cwd: p.cwd, from: plan.from, to: plan.to, project: listed, full: true, mode: mode.value, incremental: inc.checked, bidirectional: both.checked, retry });
+    const send = (retry) => api("projects/switch", { cwd: p.cwd, from: plan.from, to: plan.to, project: listed, full: talk, mode: mode.value, incremental: inc.checked, bidirectional: both.checked, retry });
     const finish = async (r) => {
       const dir = r.dir || p.cwd;
       open.add(dir);

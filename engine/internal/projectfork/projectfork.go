@@ -1030,8 +1030,10 @@ func copyProject(src, dst string) error {
 
 func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 	if r.Project {
-		r.Full = true
 		r.Carry = false
+		// Copy conversations only when this agent can store one. Otherwise
+		// the project still ferries, and the page says the sessions stay put.
+		r.Full = sessions.CanTakeConversation(r.To)
 	}
 	if r.Retry != "" {
 		return retryStep(r, carry)

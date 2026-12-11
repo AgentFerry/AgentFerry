@@ -221,6 +221,28 @@ func TestAntigravityFerryWithoutMCP(t *testing.T) {
 	}
 }
 
+func TestAntigravityFerryDoesNotCopySessions(t *testing.T) {
+	home := emptyHome(t)
+	dir := filepath.Join(t.TempDir(), "app")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	got, err := Apply(Request{
+		Dir: dir, From: "claude-desktop", To: "antigravity", Home: home, Project: true,
+		Sessions: []FerrySession{{Agent: "claude-desktop", ID: "s-1", Title: "Hello"}},
+	}, func(Relay) (Session, error) {
+		calls++
+		return Session{}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != 0 || got.Tally.Written != 0 || got.Official == nil {
+		t.Fatalf("calls %d tally %+v official %+v", calls, got.Tally, got.Official)
+	}
+}
+
 func TestExistingMCPFileIsNotRewritten(t *testing.T) {
 	home := emptyHome(t)
 	dir := filepath.Join(t.TempDir(), "app")
