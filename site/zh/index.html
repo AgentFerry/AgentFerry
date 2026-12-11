@@ -70,7 +70,7 @@
           <p>没有导入向导，也不用导出文件。AgentFerry 只读打开每个 agent 已经在写的存储，第一次启动就能看到这台机器经历过的所有项目和对话。</p>
         </div>
         <div class="agents">
-          <span class="agents-label">读取，也写回：</span>
+          <span class="agents-label">读取：</span>
           <span class="agent"><img src="../assets/claudecode-color.svg" alt="" width="20" height="20">Claude Code</span>
           <span class="agent"><img src="../assets/codex-color.svg" alt="" width="20" height="20">Codex</span>
           <span class="agent"><img src="../assets/cursor.svg" alt="" width="20" height="20">Cursor</span>
@@ -78,6 +78,7 @@
           <span class="agent"><img src="../assets/opencode.svg" alt="" width="20" height="20">OpenCode</span>
           <span class="agent"><img src="../assets/kimi.svg" alt="" width="20" height="20">Kimi</span>
           <span class="agent"><img src="../assets/grok.svg" alt="" width="20" height="20">Grok</span>
+          <p class="agents-note"><strong>摆渡到：</strong>Claude Code、Codex、OpenCode、Grok、Pi 和 oh-my-pi，写成目标 agent 自己的会话格式。</p>
         </div>
       </div>
     </section>
@@ -266,6 +267,12 @@
           </div>
         </div>
         <p class="dl-note">桌面应用是一个二进制。共享服务端是容器镜像 <code>ghcr.io/agentferry/agentferry-server:latest</code>，支持 linux/amd64 与 linux/arm64。</p>
+        <div class="note">
+          <strong>macOS 提示「AgentFerry 已损坏，无法打开」？</strong>
+          <p>构建没有使用 Apple Developer ID 签名，也没有经过公证，所以 Gatekeeper 会给应用加上隔离标记。下载本身是完整的——这是 macOS 拒绝运行未签名的应用，而不是 zip 包损坏。把 <strong>AgentFerry.app</strong> 移到「应用程序」后，执行一次下面的命令去掉隔离标记：</p>
+          <div class="snippet"><pre>xattr -dr com.apple.quarantine /Applications/AgentFerry.app</pre></div>
+          <p>然后正常打开应用即可。右键 →「打开」只处理「无法验证开发者」的提示，对「已损坏」无效。要排除下载损坏，可以把 <code>shasum -a 256 agentferry-macos-arm64.zip</code>（Intel 版为 <code>-amd64</code>）的结果与同一个 release 附带的 <code>SHA256SUMS.txt</code> 对比。</p>
+        </div>
       </div>
     </section>
 
