@@ -311,6 +311,8 @@ agentferry.plugin("projects", (ctx) => {
     mcp: "MCP servers",
     subagents: "Subagents",
     hooks: "Hooks",
+    settings: "Model & provider settings",
+    ignore: "Ignore rules",
     session: "Conversation",
   };
   const ACTION = {
@@ -327,7 +329,9 @@ agentferry.plugin("projects", (ctx) => {
     const head = el("div", "ehead");
     head.append(el("b", "", t("Give this project to {agent}", { agent: plan.toName })));
     const body = el("div", "ebody pj-switch-body");
-    const rows = plan.items.filter((it) => it.kind !== "session");
+    // the conversation a switch could carry is the checkbox below; what it
+    // can't carry stays in the list, with how many are left behind
+    const rows = plan.items.filter((it) => !(it.kind === "session" && it.action === "add"));
     const seeded = rows.some((it) => it.kind === "instructions" && !it.source && it.action === "add");
     body.append(el("p", "lib-confirm", t("The folder stays where it is, so both agents work in the same checkout. Nothing of {from}'s is overwritten; the setup goes into the files {to} reads, and anything already there is kept.", { from: plan.fromName, to: plan.toName })));
     if (seeded) body.append(el("p", "hint", t("This project has no instructions file yet, so a short memory seed is made for it first.")));

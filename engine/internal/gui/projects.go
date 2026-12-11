@@ -304,13 +304,11 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 	})
 }
 
-// withConversationNote says, when no conversation here can go on in the
-// target agent, how many are left behind — a switch is not silent about
-// them (the plan's F-025).
+// withConversationNote says how many conversations are left behind: all of
+// them when none can go on in the target agent, or every one but the newest
+// when that one is carried — a switch is not silent about them (the plan's
+// F-025).
 func withConversationNote(plan projectfork.Result, cwd, from, to string) projectfork.Result {
-	if plan.Relay != nil {
-		return plan
-	}
 	defer sessions.OneListing()()
 	list := sessions.List(sessions.All)
 	var mine []sessions.Session
@@ -320,12 +318,19 @@ func withConversationNote(plan projectfork.Result, cwd, from, to string) project
 		}
 	}
 	mine = sessions.Conversations(mine)
-	if len(mine) == 0 {
-		return plan
-	}
 	name := to
 	if l, ok := agentLooks()[to]; ok {
 		name = l.Shared
+	}
+	if plan.Relay != nil {
+		if others := len(mine) - 1; others > 0 {
+			plan.Items = append(plan.Items, projectfork.Item{Kind: projectfork.Conversation, Action: projectfork.Unsupported,
+				Note: fmt.Sprintf("%d other conversation(s) here stay with %s", others, name)})
+		}
+		return plan
+	}
+	if len(mine) == 0 {
+		return plan
 	}
 	note := fmt.Sprintf("%d conversation(s) here can't be converted to %s", len(mine), name)
 	plan.Items = append(plan.Items, projectfork.Item{Kind: projectfork.Conversation, Action: projectfork.Unsupported, Note: note})
