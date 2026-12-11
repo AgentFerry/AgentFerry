@@ -265,10 +265,14 @@ agentferry.plugin("projects", (ctx) => {
         if (!c) return;
         if (c.convert) {
           api("sessions/carry", { agent: s.agent, id: s.id, to, open: false }).then((r) => {
-            status(t("Made a new {agent} session from this conversation", { agent: agentName(p, to) }), "ok");
+            status(t("This conversation was written into {agent}'s history", { agent: agentName(p, to) }), "ok");
             reveal({ agent: r.agent, id: r.id }, p.cwd);
           }, (err) => status(err.message, "err"));
-        } else copy(c.command, t("Command"));
+        } else {
+          copy(c.command, t("Command"));
+          status(t("This did not enter {agent}'s own history. Run the copied command there to continue.", { agent: agentName(p, to) }), "ok");
+          reveal(s, p.cwd);
+        }
       }, "Continue the newest conversation in another agent", "sess-carry-menu", "right");
       document.querySelectorAll(".proto-menu .pm-item").forEach((b2, i) => b2.firstChild.after(icon(lookOf(opts[i]?.v).icon)));
     };
@@ -311,6 +315,149 @@ agentferry.plugin("projects", (ctx) => {
       document.querySelectorAll(".proto-menu .pm-item").forEach((b2, i) => b2.firstChild.after(icon(targets[i]?.icon)));
     };
     return b;
+  }
+
+  // ferryPick is the project-level ferry: the target agent's own project
+  // list must show the folder, and every conversation in the project is
+  // copied. A fork stays the other button.
+  function ferryPick(p) {
+    if (p.unattributed || !p.cwd) return null;
+    const from = p.latest.agent;
+    const targets = (data?.targets || []).filter((a) => a.project && a.agent && a.agent !== from);
+    if (!targets.length) return null;
+    const b = el("button", "sess-pick pj-ferry");
+    b.type = "button";
+    b.setAttribute("aria-haspopup", "menu");
+    b.setAttribute("aria-expanded", "false");
+    b.title = t("Ferry this project, including its conversations");
+    b.append(el("span", "", t("Ferry project")), svg(CHEV, 11, 1.6));
+    b.onclick = (e) => {
+      e.stopPropagation();
+      const opts = targets.map((a) => ({
+        v: a.agent, name: a.name,
+        note: t("Its own project list, with the conversations"),
+        title: t("Ferry this project to {agent}", { agent: a.name }),
+      }));
+      openProtoMenu(b, opts, "", (to) => {
+        b.focus({ preventScroll: true });
+        previewFerry(p, to);
+      }, "Ferry this project, including its conversations", "pj-ferry-menu", "right");
+      document.querySelectorAll(".proto-menu .pm-item").forEach((b2, i) => b2.firstChild.after(icon(targets[i]?.icon)));
+    };
+    return b;
+  }
+
+  async function previewFerry(p, to) {
+    const from = p.latest.agent;
+    let plan;
+    try {
+      plan = await api("projects/switch?cwd=" + encodeURIComponent(p.cwd) + "&from=" + encodeURIComponent(from) + "&to=" + encodeURIComponent(to));
+    } catch (e) { status(e.message, "err"); return; }
+    askFerry(p, plan);
+  }
+
+  function askFerry(p, plan) {
+    const ed = el("div", "editor pj-ferry-ask");
+    const head = el("div", "ehead");
+    head.append(el("b", "", t("Ferry this project to {agent}", { agent: plan.toName })));
+    const body = el("div", "ebody pj-switch-body");
+    body.append(el("p", "lib-confirm", t("Every conversation in this project is copied into {agent}. The source folder is not removed.", { agent: plan.toName })));
+    const mode = el("select", "pj-switch-mode");
+    for (const [v, name] of [["share", "Same folder"], ["copy", "Copy the folder"], ["unbound", "A folder of its own"]]) {
+      const o = el("option");
+      o.value = v;
+      o.textContent = t(name);
+      mode.append(o);
+    }
+    mode.title = t("Where the other agent's files go. The source folder stays.");
+    body.append(mode);
+    const inc = el("input");
+    inc.type = "checkbox";
+    const incLab = el("label", "pj-switch-carry");
+    incLab.append(inc, el("span", "who", t("Only what changed")));
+    incLab.title = t("Skip the write when this project's sessions match the last ferry.");
+    body.append(incLab);
+    const both = el("input");
+    both.type = "checkbox";
+    const bothLab = el("label", "pj-switch-carry");
+    bothLab.append(both, el("span", "who", t("Sync both ways")));
+    bothLab.title = t("Either side may be the source. If both changed, nothing is written.");
+    body.append(bothLab);
+    const bar = el("div", "bar");
+    const cancel = el("button", "text", t("Cancel"));
+    cancel.type = "button";
+    cancel.onclick = () => closeModal();
+    const go = el("button", "primary", t("Ferry to {agent}", { agent: plan.toName }));
+    go.type = "button";
+    const send = (retry) => api("projects/switch", { cwd: p.cwd, from: plan.from, to: plan.to, project: true, full: true, mode: mode.value, incremental: inc.checked, bidirectional: both.checked, retry });
+    const finish = async (r) => {
+      const dir = r.dir || p.cwd;
+      open.add(dir);
+      agent = plan.to;
+      await load();
+      ferryDone(plan, r, dir);
+    };
+    go.onclick = async () => {
+      go.disabled = true;
+      go.classList.add("busy");
+      try {
+        const r = await send("");
+        const undone = (r.steps || []).filter((s) => !s.done);
+        if (undone.length) {
+          const again = el("div", "list");
+          for (const s of undone) {
+            const b = el("button", "text", t("Retry {step}", { step: t(stepName(s.name)) }));
+            b.type = "button";
+            b.onclick = async () => {
+              b.disabled = true;
+              try {
+                const next = await send(s.name);
+                if ((next.steps || []).every((x) => x.done || x.name !== s.name)) b.remove();
+                if (!again.childElementCount) finish(next);
+              } catch (err) { b.disabled = false; status(err.message, "err"); }
+            };
+            again.append(b);
+          }
+          body.replaceChildren(again);
+          return;
+        }
+        await finish(r);
+      } catch (e) {
+        go.disabled = false;
+        go.classList.remove("busy");
+        status(e.message, "err");
+      }
+    };
+    bar.append(el("span", "grow"), cancel, go);
+    ed.append(head, body, bar);
+    openModal(ed);
+    go.focus({ preventScroll: true });
+  }
+
+  function ferryDone(plan, r, dir) {
+    const ed = el("div", "editor pj-ferry-done");
+    const head = el("div", "ehead");
+    head.append(el("b", "", t("Ferry this project to {agent}", { agent: plan.toName })));
+    const body = el("div", "ebody pj-switch-body");
+    const when = r.fork && r.fork.at ? shownWhen({ last: r.fork.at }) : "";
+    body.append(el("p", "lib-confirm", t("From {agent}", { agent: plan.fromName }) + (when ? " · " + when : "")));
+    if (r.tally) body.append(el("p", "", t("{source} source, {written} written, {skipped} skipped, {failed} failed", r.tally)));
+    if (r.official) body.append(el("p", "hint", t("The target agent lists this folder.")));
+    const reasons = r.tally && r.tally.reasons || [];
+    if (reasons.length) {
+      body.append(el("p", "hint", t("Partial result")));
+      const list = el("div", "list");
+      for (const reason of reasons) list.append(el("div", "row", el("div", "who", el("div", "name", reason))));
+      body.append(list);
+    }
+    const bar = el("div", "bar");
+    const done = el("button", "primary", t("Done"));
+    done.type = "button";
+    done.onclick = () => closeModal();
+    bar.append(el("span", "grow"), done);
+    ed.append(head, body, bar);
+    openModal(ed);
+    done.focus({ preventScroll: true });
   }
 
   // previewSwitch asks what the switch would do, then shows it before
@@ -465,7 +612,7 @@ agentferry.plugin("projects", (ctx) => {
         }
         status([t("Gave this project to {agent}", { agent: plan.toName }), steps, tally].filter(Boolean).join(" · "), "ok");
         await load();
-        if (r.session) reveal({ agent: r.session.agent, id: r.session.id }, p.cwd);
+        if (r.session && !r.project) reveal({ agent: r.session.agent, id: r.session.id }, p.cwd);
       } catch (e) {
         go.disabled = false;
         go.classList.remove("busy");
@@ -542,6 +689,8 @@ agentferry.plugin("projects", (ctx) => {
     if (latest.carry?.length && !p.unattributed) r.append(carryPick(p, latest));
     const sw = switchPick(p);
     if (sw) r.append(sw);
+    const ferry = ferryPick(p);
+    if (ferry) r.append(ferry);
     if (p.fork) r.append(undoPick(p));
     r.title = p.remote ? p.cwd + " · " + p.remote : p.cwd;
     g.append(r);

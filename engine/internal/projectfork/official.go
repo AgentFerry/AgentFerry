@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -155,11 +156,27 @@ func registerOfficial(r Request) (*Official, string, error) {
 }
 
 func officialHas(list []Official, dir string) bool {
-	want := filepath.Clean(dir)
 	for _, o := range list {
-		if filepath.Clean(o.Path) == want {
+		if sameProjectPath(o.Path, dir) {
 			return true
 		}
+	}
+	return false
+}
+
+// sameProjectPath reports one folder. Windows and macOS keep a path's case
+// as the program that wrote it did, so those two compare without case.
+func sameProjectPath(a, b string) bool {
+	return projectPathsEqual(runtime.GOOS, a, b)
+}
+
+func projectPathsEqual(goos, a, b string) bool {
+	a, b = filepath.Clean(a), filepath.Clean(b)
+	if a == b {
+		return true
+	}
+	if goos == "windows" || goos == "darwin" {
+		return strings.EqualFold(a, b)
 	}
 	return false
 }

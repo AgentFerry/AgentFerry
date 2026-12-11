@@ -94,6 +94,10 @@ type Request struct {
 	// the delivery is the seed, a handoff of recent titles, and a read-only
 	// recall note. The source sessions stay where they are either way.
 	Full bool `json:"full,omitempty"`
+	// Project is a project-level ferry. It copies every session the target
+	// can import and is done only when that agent's own project list shows
+	// the folder. A fork leaves this off.
+	Project bool `json:"project,omitempty"`
 	// Home is the target agent's configuration home. When it is set and the
 	// target has a project list agentferry can write, the folder is added
 	// there and that list is read back.
@@ -176,7 +180,11 @@ type Applied struct {
 	Steps    []Step    `json:"steps,omitempty"`
 	Official *Official `json:"official,omitempty"`
 	// Delivery is "L1+L2+L4" unless Full was set, which is "full".
+	// A project-level ferry is "project".
 	Delivery string `json:"delivery,omitempty"`
+	// Project is set when this was a project-level ferry. The page stays
+	// on the target project instead of opening one conversation.
+	Project bool `json:"project,omitempty"`
 }
 
 // Plan reads the folder and says what a switch to another agent would do.
@@ -1015,8 +1023,15 @@ func copyProject(src, dst string) error {
 }
 
 func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
+	if r.Project {
+		r.Full = true
+		r.Carry = false
+	}
 	if r.Retry != "" {
 		return retryStep(r, carry)
+	}
+	if r.Project && !HasOfficialList(r.To) {
+		return Applied{}, errors.New(ProjectFerry(r.To, false).Why)
 	}
 	if err := placeDir(&r); err != nil {
 		return Applied{}, err
@@ -1035,11 +1050,26 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 	other := SummaryOf(r.Other)
 	if r.Incremental {
 		if link, ok := readLink(r.Dir); ok && link.Source.Hash == sum.Hash && (!r.Bidirectional || link.Target.Hash == other.Hash) {
-			tally := Tally{Source: len(r.Sessions), Skipped: len(r.Sessions), Reasons: []string{"summary unchanged"}}
-			if len(r.Sessions) == 0 {
-				tally = Tally{}
+			listed := false
+			if r.Project {
+				got, err := ReadOfficial(r.Home, r.To)
+				if err != nil || !officialHas(got, r.Dir) {
+					listed = false
+				} else {
+					listed = true
+				}
 			}
-			return Applied{Result: plan, Tally: tally, Delivery: "L1+L2+L4", Steps: ferrySteps("summary unchanged", false, "L1+L2+L4")}, nil
+			if !r.Project || listed {
+				tally := Tally{Source: len(r.Sessions), Skipped: len(r.Sessions), Reasons: []string{"summary unchanged"}}
+				if len(r.Sessions) == 0 {
+					tally = Tally{}
+				}
+				delivery := "L1+L2+L4"
+				if r.Project {
+					delivery = "project"
+				}
+				return Applied{Result: plan, Tally: tally, Delivery: delivery, Project: r.Project, Steps: ferrySteps("summary unchanged", listed, delivery)}, nil
+			}
 		}
 	}
 	if r.Bidirectional {
@@ -1179,6 +1209,13 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 	if err != nil {
 		return fail(err)
 	}
+	if r.Project && official == nil {
+		why := listNote
+		if why == "" {
+			why = "the target agent's project list does not show this folder"
+		}
+		return fail(errors.New(why))
+	}
 	if official != nil {
 		if p, ok := officialPath(r.Home, r.To); ok {
 			m.ListFile, m.ListDir = p, r.Dir
@@ -1188,18 +1225,20 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 		return fail(err)
 	}
 	delivery := "L1+L2+L4"
-	if r.Full {
+	if r.Project {
+		delivery = "project"
+	} else if r.Full {
 		delivery = "full"
 	}
 	out := Applied{
 		Result: plan, Fork: ForkInfo{ID: m.ID, At: m.At, From: m.From, To: m.To},
-		Sessions: carried, Tally: tally, Official: official, Delivery: delivery,
+		Sessions: carried, Tally: tally, Official: official, Delivery: delivery, Project: r.Project,
 		Steps: ferrySteps(listNote, official != nil, delivery),
 	}
 	if m.Relay != nil {
 		out.Session = &carried[0]
 	}
-	if r.Incremental || r.Bidirectional {
+	if r.Incremental || r.Bidirectional || r.Project {
 		_ = saveLink(r.Dir, Link{From: r.From, To: r.To, Bidirectional: r.Bidirectional, Source: sum, Target: other})
 	}
 	_ = saveSteps(r.Dir, out.Steps)

@@ -85,6 +85,9 @@ type projectLook struct {
 	Agent string `json:"agent,omitempty"`
 	Name  string `json:"name"`
 	Icon  string `json:"icon"`
+	// Project is set when this agent has a project list a project ferry
+	// can write and read back.
+	Project bool `json:"project,omitempty"`
 }
 
 // projectFromSessions is one row for sessions that share no folder: they
@@ -305,6 +308,7 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 			Carry, Full                bool
 			Incremental, Bidirectional bool
 			Leave                      bool
+			Project                    bool
 			Retry                      string
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
@@ -316,8 +320,9 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 			fail(rw, err)
 			return
 		}
-		req.Carry = in.Carry && !in.Full
-		req.Full = in.Full
+		req.Project = in.Project
+		req.Carry = in.Carry && !in.Full && !in.Project
+		req.Full = in.Full || in.Project
 		req.Mode = in.Mode
 		req.Incremental = in.Incremental
 		req.Bidirectional = in.Bidirectional
@@ -416,10 +421,12 @@ func switchAnswer(plan projectfork.Result, applied *projectfork.Applied) any {
 		Steps    []projectfork.Step    `json:"steps,omitempty"`
 		Official *projectfork.Official `json:"official,omitempty"`
 		Delivery string                `json:"delivery,omitempty"`
+		Project  bool                  `json:"project,omitempty"`
 	}{Result: plan, FromName: name(plan.From), ToName: name(plan.To)}
 	if applied != nil {
 		out.Fork, out.Session = &applied.Fork, applied.Session
 		out.Tally, out.Steps, out.Official, out.Delivery = &applied.Tally, applied.Steps, applied.Official, applied.Delivery
+		out.Project = applied.Project
 	}
 	return out
 }
@@ -566,7 +573,7 @@ func switchTargets(projects []projectJSON) []projectLook {
 			return
 		}
 		seen[id] = true
-		out = append(out, projectLook{Agent: id, Name: name, Icon: icon})
+		out = append(out, projectLook{Agent: id, Name: name, Icon: icon, Project: projectfork.HasOfficialList(id)})
 	}
 	for _, a := range agent.Detected() {
 		add(a.ID, a.SharedName(), a.Icon)

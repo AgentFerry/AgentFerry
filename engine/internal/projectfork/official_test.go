@@ -162,6 +162,95 @@ func TestFullImportResumesAndKeepsTheSource(t *testing.T) {
 	}
 }
 
+func TestProjectLevelFerryCopiesSessions(t *testing.T) {
+	home := emptyHome(t)
+	dir := filepath.Join(t.TempDir(), "app")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(dir, "CLAUDE.md")
+	if err := os.WriteFile(src, []byte("# rules\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	when := time.Date(2024, 3, 2, 4, 5, 6, 0, time.UTC)
+	var ids []string
+	req := Request{
+		Dir: dir, From: "claude", To: "codex", Home: home, Project: true,
+		Sessions: []FerrySession{
+			{Agent: "claude", ID: "s-1", Title: "One", At: when},
+			{Agent: "claude", ID: "s-2", Title: "Two", At: when.Add(time.Minute)},
+		},
+	}
+	got, err := Apply(req, func(rel Relay) (Session, error) {
+		ids = append(ids, rel.ID)
+		return Session{Agent: "codex", ID: "new-" + rel.ID, Original: rel.Last}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Project || got.Delivery != "project" || got.Official == nil {
+		t.Fatalf("project ferry %+v official %+v", got.Delivery, got.Official)
+	}
+	if got.Tally.Written != 2 || got.Tally.Source != 2 || len(ids) != 2 {
+		t.Fatalf("tally %+v ids %v", got.Tally, ids)
+	}
+	if err := got.Tally.Balanced(); err != nil {
+		t.Fatal(err)
+	}
+	listed, err := ReadOfficial(home, "codex")
+	if err != nil || !officialHas(listed, dir) {
+		t.Fatalf("list %+v %v", listed, err)
+	}
+	if body, err := os.ReadFile(src); err != nil || !strings.Contains(string(body), "# rules") {
+		t.Fatal("source instructions changed")
+	}
+	req.Incremental = true
+	calls := 0
+	again, err := Apply(req, func(Relay) (Session, error) {
+		calls++
+		return Session{}, nil
+	})
+	if err != nil || calls != 0 || again.Tally.Skipped != 2 || !again.Steps[2].Done {
+		t.Fatalf("second click calls %d tally %+v steps %+v err %v", calls, again.Tally, again.Steps, err)
+	}
+}
+
+func TestProjectLevelFerryStopsWithoutAList(t *testing.T) {
+	home := emptyHome(t)
+	dir := t.TempDir()
+	src := filepath.Join(dir, "CLAUDE.md")
+	if err := os.WriteFile(src, []byte("rules\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Apply(Request{
+		Dir: dir, From: "claude", To: "kimi", Home: home, Project: true,
+		Sessions: []FerrySession{{Agent: "claude", ID: "s-1", Title: "One"}},
+	}, func(Relay) (Session, error) {
+		t.Fatal("a project ferry wrote a session for an agent with no project list")
+		return Session{}, nil
+	})
+	if err == nil {
+		t.Fatal("expected a refusal")
+	}
+	if body, err := os.ReadFile(src); err != nil || string(body) != "rules\n" {
+		t.Fatalf("source %q %v", body, err)
+	}
+}
+
+func TestProjectPathsMatchOnWindowsAndMac(t *testing.T) {
+	a := filepath.Join("D:", "Work", "App")
+	b := filepath.Join("D:", "work", "app")
+	if projectPathsEqual("linux", a, b) && a != b {
+		t.Fatal("linux folded case")
+	}
+	if !projectPathsEqual("windows", a, b) || !projectPathsEqual("darwin", a, b) {
+		t.Fatal("windows or macOS kept two cases of one folder apart")
+	}
+	if !projectPathsEqual("linux", a, a) {
+		t.Fatal("the same path did not match")
+	}
+}
+
 func TestProjectFerryRefusesAnAgentWithoutAList(t *testing.T) {
 	home := emptyHome(t)
 	dir := t.TempDir()
