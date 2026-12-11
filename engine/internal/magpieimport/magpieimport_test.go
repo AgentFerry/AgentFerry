@@ -202,6 +202,28 @@ func TestSymlinkIsSkipped(t *testing.T) {
 	}
 }
 
+func TestMagpieHomesFollowTheSystem(t *testing.T) {
+	home := filepath.Join(string(filepath.Separator), "Users", "me")
+	linux := magpieHomes("linux", home, "", "")
+	if len(linux) != 1 || linux[0] != filepath.Join(home, ".config", "magpie") {
+		t.Fatalf("linux: %v", linux)
+	}
+	xdg := filepath.Join(string(filepath.Separator), "xdg")
+	withXDG := magpieHomes("linux", home, xdg, "")
+	if withXDG[0] != filepath.Join(xdg, "magpie") {
+		t.Fatalf("xdg: %v", withXDG)
+	}
+	mac := magpieHomes("darwin", home, "", "")
+	if mac[len(mac)-1] != filepath.Join(home, "Library", "Application Support", "magpie") {
+		t.Fatalf("mac: %v", mac)
+	}
+	appdata := filepath.Join(string(filepath.Separator), "AppData", "Roaming")
+	win := magpieHomes("windows", home, "", appdata)
+	if win[len(win)-1] != filepath.Join(appdata, "magpie") {
+		t.Fatalf("windows: %v", win)
+	}
+}
+
 func TestLocateNeedsAnExistingFolder(t *testing.T) {
 	dir := t.TempDir()
 	if got, err := Locate(dir); err != nil || got != dir {

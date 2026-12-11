@@ -40,7 +40,7 @@ window.magpieImportRows = function magpieImportRows() {
   } else if (magpieView.error) {
     sub.append(el("div", "sub wraps bad", magpieView.error));
   } else {
-    sub.append(el("div", "sub", t("No Magpie installation found (looked in ~/.config/magpie)")));
+    sub.append(el("div", "sub", t("No Magpie installation found in its usual config folder")));
   }
   return [r];
 };

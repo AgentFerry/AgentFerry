@@ -25,6 +25,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -132,9 +133,9 @@ var pluginsDirs = []string{"plugins"}
 var pluginsFiles = []string{"plugins.json", "plugin-auth.json"}
 
 // Locate finds Magpie's config folder: from when it is given, and otherwise
-// the same place Magpie itself keeps it (~/.config/magpie, or
-// $XDG_CONFIG_HOME/magpie). A portable Magpie's data folder is only found
-// with --from, since this program's own data folder has the same name.
+// the first usual folder that holds Magpie's files (magpieHomes). A portable
+// Magpie's data folder is only found with --from, since this program's own
+// data folder has the same name.
 func Locate(from string) (string, error) {
 	if from != "" {
 		from = expandHome(from)
@@ -143,12 +144,27 @@ func Locate(from string) (string, error) {
 			return "", err
 		}
 		from = abs
-	} else if x := os.Getenv("XDG_CONFIG_HOME"); x != "" && filepath.IsAbs(x) {
-		from = filepath.Join(x, "magpie")
-	} else if home, err := os.UserHomeDir(); err == nil {
-		from = filepath.Join(home, ".config", "magpie")
 	} else {
-		return "", errors.New("could not find your home folder: pass --from <magpie config folder>")
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", errors.New("could not find your home folder: pass --from <magpie config folder>")
+		}
+		var found string
+		for _, dir := range magpieHomes(runtime.GOOS, home, os.Getenv("XDG_CONFIG_HOME"), os.Getenv("APPDATA")) {
+			if fi, err := os.Stat(dir); err == nil && fi.IsDir() && LooksLikeMagpie(dir) {
+				found = dir
+				break
+			}
+		}
+		if found == "" {
+			tried := magpieHomes(runtime.GOOS, home, os.Getenv("XDG_CONFIG_HOME"), os.Getenv("APPDATA"))
+			where := ""
+			if len(tried) > 0 {
+				where = tried[0]
+			}
+			return "", notFound{fmt.Sprintf("no Magpie folder at %s: pass --from <magpie config folder>", where)}
+		}
+		from = found
 	}
 	fi, err := os.Stat(from)
 	if err != nil {
@@ -169,6 +185,35 @@ type notFound struct{ msg string }
 
 func (e notFound) Error() string { return e.msg }
 func (e notFound) Unwrap() error { return fs.ErrNotExist }
+
+// magpieHomes are the folders Magpie keeps its config in. Linux uses
+// $XDG_CONFIG_HOME/magpie or ~/.config/magpie. macOS also uses
+// ~/Library/Application Support/magpie. Windows also uses %APPDATA%\magpie.
+func magpieHomes(goos, home, xdg, appdata string) []string {
+	var out []string
+	if xdg != "" && filepath.IsAbs(xdg) {
+		out = append(out, filepath.Join(xdg, "magpie"))
+	}
+	if home != "" {
+		out = append(out, filepath.Join(home, ".config", "magpie"))
+	}
+	switch goos {
+	case "darwin":
+		if home != "" {
+			out = append(out, filepath.Join(home, "Library", "Application Support", "magpie"))
+		}
+	case "windows":
+		if appdata == "" || !filepath.IsAbs(appdata) {
+			if home != "" {
+				appdata = filepath.Join(home, "AppData", "Roaming")
+			}
+		}
+		if appdata != "" {
+			out = append(out, filepath.Join(appdata, "magpie"))
+		}
+	}
+	return out
+}
 
 // expandHome turns a folder typed as ~/… (or ~\… on Windows) into the
 // user's own, as a shell would.
