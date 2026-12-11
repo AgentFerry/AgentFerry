@@ -137,8 +137,32 @@ function buildWindows() {
   }
 }
 
+// macOS 26 draws the app icon from Assets.car, which Xcode's actool compiles
+// from AppIcon.icon. The .car kept in the tree lets a build made elsewhere
+// produce a bundle, but it goes stale whenever the mark changes, so compile it
+// on every macOS package build; otherwise macOS 26 keeps showing the icon
+// from the previous build.
+function compileAssetsCar() {
+  const icons = path.join(engineDir, "build", "darwin");
+  const staging = path.join(icons, "actool");
+  rmSync(staging, { recursive: true, force: true });
+  mkdirSync(staging, { recursive: true });
+  run("xcrun", [
+    "actool",
+    path.join(icons, "AppIcon.icon"),
+    "--compile", staging,
+    "--platform", "macosx",
+    "--minimum-deployment-target", "11.0",
+    "--app-icon", "AppIcon",
+    "--output-partial-info-plist", path.join(staging, "partial.plist"),
+  ]);
+  cpSync(path.join(staging, "Assets.car"), path.join(icons, "Assets.car"));
+  rmSync(staging, { recursive: true, force: true });
+}
+
 function buildMacOS() {
   assetsPack();
+  compileAssetsCar();
   const arch = process.arch === "arm64" ? "arm64" : "amd64";
   const app = path.join(releaseDir, "AgentFerry.app");
   const macOSDir = path.join(app, "Contents", "MacOS");
