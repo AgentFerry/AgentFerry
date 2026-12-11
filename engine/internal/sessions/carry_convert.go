@@ -342,19 +342,19 @@ func writeCarryItems(items []carryItem, cwd, title, from, to string) (CarryResul
 			}
 		}
 	case "codex":
-		r, err = writeCodexCarry(CodexDir(), cwd, items, time.Now())
+		r, err = writeCodexCarry(CodexDir(), cwd, title, items, time.Now())
 	case "opencode":
 		r, err = writeOpenCodeCarry(from, cwd, title, items, time.Now())
 	case "grok":
 		r, err = writeGrokCarry(GrokDir(), cwd, title, items, time.Now())
 	case "pi":
-		r, err = writePiCarry(cwd, items, time.Now())
+		r, err = writePiCarry(cwd, title, items, time.Now())
 	case "omp":
 		r, err = writeOmpCarry(cwd, title, items, time.Now())
 	case "gemini":
-		r, err = writeGeminiCarry(cwd, items, time.Now())
+		r, err = writeGeminiCarry(cwd, title, items, time.Now())
 	case "qwen":
-		r, err = writeQwenCarry(cwd, items, time.Now())
+		r, err = writeQwenCarry(cwd, title, items, time.Now())
 	case "droid":
 		r, err = writeDroidCarry(cwd, title, items, time.Now())
 	case "cline":
@@ -974,7 +974,7 @@ func partTime(s string) time.Time {
 // as it was. The file carries projectHash, the SHA-256 of the absolute
 // project root, and kind "main". Tool calls stay on the reply that made
 // them. No API key is written.
-func writeGeminiCarry(cwd string, items []carryItem, now time.Time) (CarryResult, error) {
+func writeGeminiCarry(cwd, title string, items []carryItem, now time.Time) (CarryResult, error) {
 	abs := geminiAbs(cwd)
 	if abs == "" {
 		return CarryResult{}, errors.New("the conversation has no folder to carry into")
@@ -1011,7 +1011,8 @@ func writeGeminiCarry(cwd string, items []carryItem, now time.Time) (CarryResult
 		ProjectHash string    `json:"projectHash"`
 		Start       time.Time `json:"startTime"`
 		Last        time.Time `json:"lastUpdated"`
-	}{Kind: "main", SessionID: id, ProjectHash: geminiProjectHash(abs), Start: now, Last: last}
+		Summary     string    `json:"summary,omitempty"`
+	}{Kind: "main", SessionID: id, ProjectHash: geminiProjectHash(abs), Start: now, Last: last, Summary: strings.TrimSpace(title)}
 	if err := enc.Encode(meta); err != nil {
 		return CarryResult{}, err
 	}
@@ -1360,7 +1361,7 @@ func geminiAddProject(path string, root map[string]json.RawMessage, raw []byte, 
 // ~/.qwen/projects/<sanitized cwd>/chats/<session id>.jsonl. The directory
 // is the one sanitizeCwd derives, so a second carry of the same folder
 // lands beside the first. Qwen's projects.json is not rewritten.
-func writeQwenCarry(cwd string, items []carryItem, now time.Time) (CarryResult, error) {
+func writeQwenCarry(cwd, title string, items []carryItem, now time.Time) (CarryResult, error) {
 	abs := geminiAbs(cwd)
 	if abs == "" {
 		return CarryResult{}, errors.New("the conversation has no folder to carry into")
@@ -1397,6 +1398,22 @@ func writeQwenCarry(cwd string, items []carryItem, now time.Time) (CarryResult, 
 			if err := write(qwenRecord(id, parent, abs, at, carryItem{Kind: "result", Name: it.Name, Text: it.Result})); err != nil {
 				return CarryResult{}, err
 			}
+		}
+	}
+	if strings.TrimSpace(title) != "" {
+		rec := qwenRecord(id, parent, abs, now, carryItem{})
+		if rec == nil {
+			rec = map[string]any{
+				"uuid": uuid.NewString(), "parentUuid": parent, "sessionId": id,
+				"timestamp": now.UTC().Format(time.RFC3339Nano), "cwd": abs, "version": "0.0.0",
+			}
+		}
+		rec["type"] = "system"
+		rec["subtype"] = "custom_title"
+		rec["systemPayload"] = map[string]any{"customTitle": title, "titleSource": "manual"}
+		delete(rec, "message")
+		if err := enc.Encode(rec); err != nil {
+			return CarryResult{}, err
 		}
 	}
 	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
@@ -1767,7 +1784,7 @@ func splitDataURL(u string) (string, string, bool) {
 // gives its own. Each user message and answer is written as Codex's own
 // event too, which its TUI shows a resumed session's history from. Codex
 // adds the thread to its state database itself when it opens it.
-func writeCodexCarry(home, cwd string, items []carryItem, now time.Time) (CarryResult, error) {
+func writeCodexCarry(home, cwd, title string, items []carryItem, now time.Time) (CarryResult, error) {
 	u, err := uuid.NewV7()
 	if err != nil {
 		return CarryResult{}, err
@@ -1833,5 +1850,29 @@ func writeCodexCarry(home, cwd string, items []carryItem, now time.Time) (CarryR
 	if err := writeNew(path, lines); err != nil {
 		return CarryResult{}, err
 	}
+	if err := appendCodexTitle(home, id, title, now); err != nil {
+		return CarryResult{}, err
+	}
 	return CarryResult{Agent: "codex", ID: id, Path: path}, nil
+}
+
+// appendCodexTitle adds one thread_name row. Codex shows that name instead
+// of the first prompt. Existing rows are left as they are.
+func appendCodexTitle(home, id, title string, now time.Time) error {
+	title = strings.TrimSpace(title)
+	if title == "" {
+		return nil
+	}
+	path := filepath.Join(home, "session_index.jsonl")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	enc := json.NewEncoder(f)
+	enc.SetEscapeHTML(false)
+	return enc.Encode(map[string]any{"id": id, "thread_name": title, "updated_at": now.UTC().Format(time.RFC3339Nano)})
 }

@@ -94,6 +94,10 @@ type projectLook struct {
 	// Talk is set when a conversation can be written into this agent's
 	// store even if it has no project list.
 	Talk bool `json:"talk,omitempty"`
+	// Mark is set when a shared folder can show which agent the project
+	// came from, in the instruction file this agent opens. Otherwise the
+	// confirm says the shared folder will not show that.
+	Mark bool `json:"mark,omitempty"`
 }
 
 // projectFromSessions is one row for sessions that share no folder: they
@@ -584,7 +588,7 @@ func switchTargets(projects []projectJSON) []projectLook {
 			return
 		}
 		seen[id] = true
-		out = append(out, projectLook{Agent: id, Name: name, Icon: icon, Project: project, List: projectfork.HasOfficialList(id), Talk: talk})
+		out = append(out, projectLook{Agent: id, Name: name, Icon: icon, Project: project, List: projectfork.HasOfficialList(id), Talk: talk, Mark: library.ProjectInstrFile(id) != ""})
 	}
 	for _, a := range agent.Detected() {
 		add(a.ID, a.SharedName(), a.Icon)

@@ -88,6 +88,14 @@ func ProjectInstrNames(agentID string) []string {
 	return slices.Clone(projectInstrNames[agentID])
 }
 
+// ProjectInstrShown is the instruction file agentID reads in dir. An
+// override is that file when it is there, because Codex and Pi open it
+// instead of AGENTS.md. When none of the names is there, this is the name
+// that would be created. It is "" when this agent has no instruction file.
+func ProjectInstrShown(dir, agentID string) string {
+	return projectInstrRel(dir, agentID, "")
+}
+
 // projectInstrRel is the file, relative to dir, agent id reads the
 // project's instructions from there: the first of its names there is,
 // else the first. renamed is the name its settings' context.fileName

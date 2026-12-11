@@ -423,7 +423,15 @@ agentferry.plugin("projects", (ctx) => {
       mode.append(o);
     }
     mode.title = t("Where the other agent's files go. The source folder stays.");
-    body.append(mode);
+    const markHint = el("p", "hint");
+    const paintMark = () => {
+      const hidden = mode.value !== "share" || target.mark || !listed;
+      markHint.hidden = hidden;
+      markHint.textContent = hidden ? "" : t("{agent} does not show a project note, and this folder keeps its name, so it will not say the project came from {from}.", { agent: plan.toName, from: plan.fromName });
+    };
+    mode.addEventListener("change", paintMark);
+    paintMark();
+    body.append(markHint, mode);
     const inc = el("input");
     inc.type = "checkbox";
     const incLab = el("label", "pj-switch-carry");

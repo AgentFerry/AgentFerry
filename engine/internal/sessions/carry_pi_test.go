@@ -304,7 +304,7 @@ func TestPiCarryModel(t *testing.T) {
 	carrySetup(t)
 	wd := t.TempDir()
 	items := []carryItem{{Kind: "user", Text: "hi"}, {Kind: "assistant", Text: "hello"}}
-	r, err := writePiCarry(wd, items, time.Now())
+	r, err := writePiCarry(wd, "", items, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +321,7 @@ func TestPiCarryModel(t *testing.T) {
 	// Pi told to keep its sessions in one folder
 	flat := filepath.Join(t.TempDir(), "flat")
 	t.Setenv("PI_CODING_AGENT_SESSION_DIR", flat)
-	r, err = writePiCarry(wd, items, time.Now())
+	r, err = writePiCarry(wd, "", items, time.Now())
 	if err != nil || filepath.Dir(r.Path) != flat {
 		t.Fatalf("flat %+v %v", r, err)
 	}
@@ -385,10 +385,11 @@ func TestCarryCodexToOmp(t *testing.T) {
 	}
 	lines := readLines(t, r.Path)
 	title, _ := lines[0]["title"].(string)
-	if lines[0]["type"] != "title" || title == "" || !strings.HasPrefix(s.Title, title) || !utf8.ValidString(title) {
+	wantTitle := FerryTitle("codex", s.Title)
+	if lines[0]["type"] != "title" || title == "" || !strings.HasPrefix(wantTitle, title) || !utf8.ValidString(title) {
 		t.Fatalf("title %v", lines[0])
 	}
-	if h := lines[1]; h["type"] != "session" || h["id"] != r.ID || h["title"] != s.Title || h["cwd"] != carryCwd {
+	if h := lines[1]; h["type"] != "session" || h["id"] != r.ID || h["title"] != wantTitle || h["cwd"] != carryCwd {
 		t.Fatalf("header %v", h)
 	}
 	if strings.Contains(raw, "model_change") {

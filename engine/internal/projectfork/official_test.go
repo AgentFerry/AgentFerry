@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/agentferry/agentferry/engine/internal/desktopdir"
+	"github.com/agentferry/agentferry/engine/internal/library"
 	"github.com/agentferry/agentferry/engine/internal/sessions"
 )
 
@@ -370,6 +371,44 @@ func TestFerryNoteShowsTheSourceOnce(t *testing.T) {
 	}
 }
 
+func TestFerryNoteUsesTheOverrideTheAgentReads(t *testing.T) {
+	home := emptyHome(t)
+	for _, to := range []string{"codex", "pi"} {
+		t.Run(to, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "app")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "CLAUDE.md"), []byte("# rules\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			agents := filepath.Join(dir, "AGENTS.md")
+			over := filepath.Join(dir, "AGENTS.override.md")
+			if err := os.WriteFile(agents, []byte("# shared\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(over, []byte("# override\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Apply(Request{Dir: dir, From: "claude", To: to, Home: home, Project: true, Mode: "share"}, nil); err != nil {
+				t.Fatal(err)
+			}
+			note := sessions.FerryNote("claude")
+			b, err := os.ReadFile(over)
+			if err != nil || strings.Count(string(b), note) != 1 || !strings.Contains(string(b), "# override") {
+				t.Fatalf("override %q %v", b, err)
+			}
+			shared, err := os.ReadFile(agents)
+			if err != nil || strings.Contains(string(shared), note) {
+				t.Fatalf("note landed in the file %s does not open:\n%s %v", to, shared, err)
+			}
+			if filepath.Base(dir) != "app" {
+				t.Fatal(dir)
+			}
+		})
+	}
+}
+
 func TestEveryOfferedProjectFerryReadsBack(t *testing.T) {
 	home := emptyHome(t)
 	seedDesktopAccount(t, home, "linux")
@@ -383,27 +422,65 @@ func TestEveryOfferedProjectFerryReadsBack(t *testing.T) {
 		"hermes", "devin", "alma", "minimax-code", "openmausbot", "catpaw",
 		"liveagent", "workbuddy", "zed", "raft", "cindy",
 	}
-	for _, from := range []string{"claude", "claude-desktop"} {
+	// Agents with no instruction file cannot show a source line in a shared
+	// folder. Copy mode still names the new folder from-<source>.
+	noMark := map[string]bool{}
+	for _, id := range ids {
+		if CanReceiveProject(id) && library.ProjectInstrFile(id) == "" {
+			noMark[id] = true
+		}
+	}
+	for _, from := range ids {
 		for _, to := range ids {
 			if from == to || !CanReceiveProject(to) {
 				continue
 			}
-			t.Run(from+"-"+to, func(t *testing.T) {
-				dir := filepath.Join(t.TempDir(), "Work App")
-				if err := os.MkdirAll(dir, 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(filepath.Join(dir, "CLAUDE.md"), []byte("# rules\n"), 0o644); err != nil {
-					t.Fatal(err)
-				}
-				got, err := Apply(Request{Dir: dir, From: from, To: to, Home: home, Project: true}, nil)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if got.Official == nil {
-					t.Fatalf("no read-back: %s", ferryNote(got.Items))
-				}
-			})
+			for _, mode := range []string{"share", "copy", "unbound"} {
+				t.Run(from+"-"+to+"-"+mode, func(t *testing.T) {
+					dir := filepath.Join(t.TempDir(), "Work App")
+					if err := os.MkdirAll(dir, 0o755); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(filepath.Join(dir, "CLAUDE.md"), []byte("# rules\n"), 0o644); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(filepath.Join(dir, "AGENTS.md"), []byte("# shared\n"), 0o644); err != nil {
+						t.Fatal(err)
+					}
+					got, err := Apply(Request{Dir: dir, From: from, To: to, Home: home, Project: true, Mode: mode}, nil)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if got.Official == nil {
+						t.Fatalf("no read-back: %s", ferryNote(got.Items))
+					}
+					landed := got.Dir
+					if landed == "" {
+						landed = dir
+					}
+					if mode == "copy" || mode == "unbound" {
+						if !strings.Contains(filepath.Base(landed), "from-"+from) {
+							t.Fatalf("copy folder %s", landed)
+						}
+						if filepath.Base(dir) != "Work App" {
+							t.Fatal("source folder renamed")
+						}
+						return
+					}
+					if noMark[to] {
+						if filepath.Base(landed) != "Work App" {
+							t.Fatal("share renamed the folder")
+						}
+						return
+					}
+					note := sessions.FerryNote(from)
+					rel := library.ProjectInstrShown(landed, to)
+					b, err := os.ReadFile(filepath.Join(landed, filepath.FromSlash(rel)))
+					if err != nil || !strings.Contains(string(b), note) {
+						t.Fatalf("share mark in %s: %v\n%s", rel, err, b)
+					}
+				})
+			}
 		}
 	}
 	win := projectRelPath(`C:\work\app`, ".agents/skills")
@@ -485,8 +562,8 @@ func TestClaudeDesktopProjectIsReadBack(t *testing.T) {
 			if err != nil || !officialHas(listed, dir) {
 				t.Fatalf("desktop list %+v %v", listed, err)
 			}
-			if body, err := os.ReadFile(src); err != nil || string(body) != "# rules\n" {
-				t.Fatalf("source changed %q", body)
+			if body, err := os.ReadFile(src); err != nil || !strings.Contains(string(body), "# rules\n") || !strings.Contains(string(body), "Ferried from Claude Code.") {
+				t.Fatalf("source note %q %v", body, err)
 			}
 			written := filepath.Join(desktopAccountFor(t, home, goos), "local_")
 			matches, _ := filepath.Glob(written + "*.json")

@@ -269,7 +269,7 @@ func instructionsPlan(r Request) []Item {
 		}
 		return out
 	}
-	target := instrTarget(dir, names)
+	target := library.ProjectInstrShown(dir, to)
 	tfi, err := os.Stat(filepath.Join(dir, filepath.FromSlash(target)))
 	switch {
 	case err != nil && !errors.Is(err, fs.ErrNotExist):
@@ -294,33 +294,22 @@ func instructionsPlan(r Request) []Item {
 	return append(out, Item{Kind: Instructions, Action: action, Source: srcRel, Target: target, Note: note})
 }
 
-// sourceInstr is the project instructions file agent reads here: the first
-// of its names that is there.
+// sourceInstr is the project instructions file agent reads here.
 func sourceInstr(dir, agent string) (rel, text string, ok bool) {
-	for _, n := range library.ProjectInstrNames(agent) {
-		p := filepath.Join(dir, filepath.FromSlash(n))
-		fi, err := os.Stat(p)
-		if err != nil || fi.IsDir() {
-			continue
-		}
-		b, err := os.ReadFile(p)
-		if err != nil {
-			continue
-		}
-		return n, string(b), true
+	rel = library.ProjectInstrShown(dir, agent)
+	if rel == "" {
+		return "", "", false
 	}
-	return "", "", false
-}
-
-// instrTarget is the file agent reads the project's instructions from
-// here: the first of its names that is there, else the first.
-func instrTarget(dir string, names []string) string {
-	for _, n := range names {
-		if fi, err := os.Stat(filepath.Join(dir, filepath.FromSlash(n))); err == nil && !fi.IsDir() {
-			return n
-		}
+	p := filepath.Join(dir, filepath.FromSlash(rel))
+	fi, err := os.Stat(p)
+	if err != nil || fi.IsDir() {
+		return "", "", false
 	}
-	return names[0]
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return "", "", false
+	}
+	return rel, string(b), true
 }
 
 func sameRel(rel string, names []string) bool {
@@ -1090,6 +1079,9 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 		if !r.Project {
 			return Applied{}, errors.New("nothing to switch: the target already has this project's setup")
 		}
+		if err := ensureFerryNote(r.Dir, r.From, r.To); err != nil {
+			return Applied{}, err
+		}
 		official, note, err := registerOfficial(r)
 		if err != nil {
 			return Applied{}, err
@@ -1206,8 +1198,8 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 		}
 	}
 	if !r.Full && len(r.Sessions) > 0 {
-		if names := library.ProjectInstrNames(r.To); len(names) > 0 {
-			if err := appendBlock(filepath.Join(r.Dir, filepath.FromSlash(names[0])), r.From, handoffText(r.Sessions)); err != nil && !errors.Is(err, errAlreadyFerried) {
+		if rel := library.ProjectInstrShown(r.Dir, r.To); rel != "" {
+			if err := appendBlock(filepath.Join(r.Dir, filepath.FromSlash(rel)), r.From, handoffText(r.Sessions)); err != nil && !errors.Is(err, errAlreadyFerried) {
 				return fail(err)
 			}
 		}
@@ -1249,6 +1241,9 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 		} else if p, ok := officialPath(r.Home, r.To); ok {
 			m.ListFile, m.ListDir = p, r.Dir
 		}
+	}
+	if err := ensureFerryNote(r.Dir, r.From, r.To); err != nil {
+		return fail(err)
 	}
 	if err := writeManifest(r.Dir, m); err != nil {
 		return fail(err)
@@ -1301,6 +1296,43 @@ func forgetFile(dir string, files []fileRec, rel string) []fileRec {
 
 // appendBlock appends the source's instructions to the target file as a
 // marked block, leaving everything already in the file as it is.
+// ensureFerryNote writes the sentence the target shows in its own
+// instruction file. Share mode keeps the folder name. An agent with no
+// instruction file is left unmarked here: the confirm says so, and a
+// copied folder still carries from-<source> in its name.
+func ensureFerryNote(dir, from, to string) error {
+	rel := library.ProjectInstrShown(dir, to)
+	if rel == "" {
+		return nil
+	}
+	path := filepath.Join(dir, filepath.FromSlash(rel))
+	note := sessions.FerryNote(from)
+	b, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if strings.Contains(string(b), note) {
+		return nil
+	}
+	var buf strings.Builder
+	buf.Write(b)
+	if len(b) > 0 && !strings.HasSuffix(string(b), "\n") {
+		buf.WriteByte('\n')
+	}
+	if len(b) > 0 {
+		buf.WriteByte('\n')
+	}
+	buf.WriteString(note)
+	buf.WriteByte('\n')
+	if !Marked(buf.String()) {
+		buf.WriteString(Stamp(""))
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, []byte(buf.String()), 0o644)
+}
+
 func appendBlock(path, from, text string) error {
 	text = strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))
 	if text == "" {

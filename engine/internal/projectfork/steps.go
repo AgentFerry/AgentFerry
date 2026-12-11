@@ -108,11 +108,11 @@ func confirmList(r Request) error {
 // restamp puts the loop mark on the target instruction file when a retry
 // finds it missing. A file that already has the mark is left as it is.
 func restamp(r Request) error {
-	names := library.ProjectInstrNames(r.To)
-	if len(names) == 0 {
+	rel := library.ProjectInstrShown(r.Dir, r.To)
+	if rel == "" {
 		return errors.New(ProjectFerry(r.To, false).Why)
 	}
-	path := filepath.Join(r.Dir, filepath.FromSlash(names[0]))
+	path := filepath.Join(r.Dir, filepath.FromSlash(rel))
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return err

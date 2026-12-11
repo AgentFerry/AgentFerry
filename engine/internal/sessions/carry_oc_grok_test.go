@@ -426,7 +426,7 @@ func TestCarryToOpenCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	ocID := regexp.MustCompile(`^(ses|msg)_[0-9a-f]{12}[0-9A-Za-z]{14}$`)
-	if !ocID.MatchString(e.Info.ID) || e.Info.ID != r.ID || e.Info.Title != "Fake title" || e.Info.Cost != 0 || e.Info.Tokens.Input != 0 || e.Info.Location.Directory != carryGrokWd {
+	if !ocID.MatchString(e.Info.ID) || e.Info.ID != r.ID || e.Info.Title != "From Grok Build: Fake title" || e.Info.Cost != 0 || e.Info.Tokens.Input != 0 || e.Info.Location.Directory != carryGrokWd {
 		t.Fatalf("info %+v", e.Info)
 	}
 	prev := ""

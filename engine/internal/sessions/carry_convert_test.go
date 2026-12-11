@@ -150,7 +150,7 @@ func TestCarryClaudeToCodex(t *testing.T) {
 	// agentferry lists it as Codex's, and reads it as Codex's
 	Reset()
 	c, ok := Find("codex", r.ID)
-	if !ok || c.Cwd != carryCwd || !strings.HasPrefix(c.Title, "My dog is called Biscuit") || len(c.Models) != 0 {
+	if !ok || c.Cwd != carryCwd || !strings.HasPrefix(c.Title, "From Claude Code: My dog is called Biscuit") || len(c.Models) != 0 {
 		t.Fatalf("listed %+v (found %v)", c, ok)
 	}
 	// asked again for the same file, the same session
@@ -197,6 +197,15 @@ func TestCarryCodexToClaude(t *testing.T) {
 	var bash, ids []string
 	results := map[string]string{}
 	for _, l := range lines {
+		// Claude Code's own custom-title lines carry no parentUuid or uuid.
+		// The fixtures in testdata/claude-forks are the same shape, and the
+		// reader treats them as a title, not as a turn in the chain.
+		if l["type"] == "custom-title" {
+			if l["customTitle"] == "" || l["sessionId"] != r.ID {
+				t.Fatalf("custom title %v", l)
+			}
+			continue
+		}
 		if l["parentUuid"] != parent || l["sessionId"] != r.ID || l["cwd"] != carryCwd {
 			t.Fatalf("line %v after %v", l, parent)
 		}
@@ -242,7 +251,7 @@ func TestCarryCodexToClaude(t *testing.T) {
 	// agentferry lists it as Claude Code's, with nothing spent
 	Reset()
 	c, ok := Find("claude", r.ID)
-	if !ok || c.Cwd != carryCwd || !strings.HasPrefix(c.Title, "My favourite colour is teal") || len(c.Models) != 0 || c.Cost != 0 {
+	if !ok || c.Cwd != carryCwd || !strings.HasPrefix(c.Title, "From Codex: ") || len(c.Models) != 0 || c.Cost != 0 {
 		t.Fatalf("listed %+v (found %v)", c, ok)
 	}
 	// and it is carried back the way it came
@@ -315,7 +324,7 @@ func TestCarryImagesAndCompaction(t *testing.T) {
 	if len(items) != 2 || items[0].Text != "what is this?" || len(items[0].Images) != 1 || items[0].Images[0] != "data:image/png;base64,"+img || items[1].Text != "a cat" {
 		t.Fatalf("items %+v", items)
 	}
-	r, err := writeCodexCarry(dir, "/w", items, time.Now())
+	r, err := writeCodexCarry(dir, "/w", "", items, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -454,7 +463,16 @@ func TestEveryCarryTargetReadsBack(t *testing.T) {
 		return e.Info.ID, err
 	}
 	parts := []Part{{Role: "user", Kind: "text", Text: "hello from the ferry"}, {Role: "assistant", Kind: "text", Text: "on it"}}
-	for _, from := range []string{"claude", "claude-desktop", "cursor"} {
+	sources := []string{
+		"claude", "claude-desktop", "qoder", "qoder-cn", "codex", "pi", "raft", "cindy", "stepcode", "omp",
+		"cursor", "opencode", "zcode", "kimi", "agy", "antigravity", "openmausbot", "catpaw", "dim",
+		"liveagent", "workbuddy", "workbuddy-ai", "codebuddy", "hermes", "devin", "grok", "gemini",
+		"minimax-code", "dsh", "qwen", "cline", "droid", "alma",
+	}
+	for _, from := range sources {
+		if !HasTranscript(from) {
+			continue
+		}
 		for _, to := range carryWriteTargets {
 			if from == to {
 				continue
@@ -471,6 +489,9 @@ func TestEveryCarryTargetReadsBack(t *testing.T) {
 				if to == "opencode" {
 					if !strings.Contains(string(exported), "hello from the ferry") || !strings.Contains(string(exported), "on it") {
 						t.Fatalf("OpenCode export %s", exported)
+					}
+					if !strings.Contains(string(exported), `"title":"From `) && !strings.Contains(string(exported), `"title": "From `) {
+						t.Fatalf("OpenCode title %s", exported)
 					}
 					return
 				}
@@ -493,6 +514,9 @@ func TestEveryCarryTargetReadsBack(t *testing.T) {
 				}
 				if !strings.Contains(text, "hello from the ferry") || !strings.Contains(text, "on it") {
 					t.Fatalf("transcript %q", text)
+				}
+				if !strings.HasPrefix(s.Title, "From ") {
+					t.Fatalf("%s title %q", to, s.Title)
 				}
 			})
 		}
@@ -519,7 +543,7 @@ func TestGeminiCarryReadsBack(t *testing.T) {
 		{Kind: "call", Name: "read_file", ID: "t1", Input: `{"path":"a.txt"}`, Result: "file body", Done: true},
 	}
 	for _, cwd := range []string{"/Users/me/mac-app", "/home/me/linux-app", `C:\work\garden`, `C:/work/garden`} {
-		r, err := writeGeminiCarry(cwd, items, now)
+		r, err := writeGeminiCarry(cwd, "", items, now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -561,7 +585,7 @@ func TestGeminiCarryReadsBack(t *testing.T) {
 			t.Fatalf("%s wrote a marker into the existing project: %v", cwd, err)
 		}
 	}
-	again, err := writeGeminiCarry("/home/me/linux-app", items, now.Add(time.Minute))
+	again, err := writeGeminiCarry("/home/me/linux-app", "", items, now.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -610,7 +634,7 @@ func TestGeminiCarryLegacyHashDir(t *testing.T) {
 		if err := os.MkdirAll(hashDir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		r, err := writeGeminiCarry(cwd, items, now)
+		r, err := writeGeminiCarry(cwd, "", items, now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -632,7 +656,7 @@ func TestGeminiCarryLegacyHashDir(t *testing.T) {
 		}
 	}
 	cwd := filepath.Join(home, "Fresh App")
-	r, err := writeGeminiCarry(cwd, items, now)
+	r, err := writeGeminiCarry(cwd, "", items, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -667,11 +691,11 @@ func TestQwenDroidClineCarryReadBack(t *testing.T) {
 		{Kind: "call", Name: "read_file", ID: "t1", Input: `{"path":"a.txt"}`, Result: "file body", Done: true},
 	}
 	now := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
-	q1, err := writeQwenCarry(cwd, items, now)
+	q1, err := writeQwenCarry(cwd, "", items, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	q2, err := writeQwenCarry(cwd, items, now.Add(time.Minute))
+	q2, err := writeQwenCarry(cwd, "", items, now.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}

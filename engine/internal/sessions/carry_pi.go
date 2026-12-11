@@ -404,7 +404,7 @@ func piModelChoice(cwd string) (provider, model string) {
 }
 
 // writePiCarry writes items as a new Pi session of the folder cwd.
-func writePiCarry(cwd string, items []carryItem, now time.Time) (CarryResult, error) {
+func writePiCarry(cwd, title string, items []carryItem, now time.Time) (CarryResult, error) {
 	u, err := uuid.NewV7()
 	if err != nil {
 		return CarryResult{}, err
@@ -416,7 +416,11 @@ func writePiCarry(cwd string, items []carryItem, now time.Time) (CarryResult, er
 	}
 	path := filepath.Join(dir, piFileName(now, sid))
 	id := piEntryIDs()
-	lines := [][]byte{jsonLine(o("type", "session", "version", 3, "id", sid, "timestamp", carryStamp(now, now), "cwd", cwd))}
+	header := o("type", "session", "version", 3, "id", sid, "timestamp", carryStamp(now, now), "cwd", cwd)
+	if strings.TrimSpace(title) != "" {
+		header = append(header, o("title", title)...)
+	}
+	lines := [][]byte{jsonLine(header)}
 	more, last := piLines(cwd, "", items, now, id)
 	lines = append(lines, more...)
 	if provider, model := piModelChoice(cwd); provider != "" && model != "" {

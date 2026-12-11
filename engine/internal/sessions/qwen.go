@@ -80,10 +80,14 @@ type qwenLine struct {
 	SessionID string    `json:"sessionId"`
 	Timestamp time.Time `json:"timestamp"`
 	Type      string    `json:"type"`
+	Subtype   string    `json:"subtype"`
 	Cwd       string    `json:"cwd"`
 	Message   struct {
 		Parts []qwenPart `json:"parts"`
 	} `json:"message"`
+	SystemPayload struct {
+		CustomTitle string `json:"customTitle"`
+	} `json:"systemPayload"`
 }
 
 func qwenEach(path string, add func(qwenLine)) error {
@@ -122,6 +126,10 @@ func parseQwen(f file) *state {
 			s.Cwd = l.Cwd
 		}
 		switch l.Type {
+		case "system":
+			if l.Subtype == "custom_title" && strings.TrimSpace(l.SystemPayload.CustomTitle) != "" {
+				s.own().Named = title(l.SystemPayload.CustomTitle)
+			}
 		case "user":
 			text := qwenText(l)
 			if strings.TrimSpace(text) == "" {

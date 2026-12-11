@@ -82,6 +82,7 @@ type geminiRecord struct {
 	SessionID string      `json:"sessionId"`
 	Start     time.Time   `json:"startTime"`
 	Last      time.Time   `json:"lastUpdated"`
+	Summary   string      `json:"summary"`
 	Messages  []geminiMsg `json:"messages"`
 	Set       *struct {
 		SessionID string      `json:"sessionId"`
@@ -90,6 +91,26 @@ type geminiRecord struct {
 	Rewind string `json:"$rewindTo"`
 	// a message line of a .jsonl session is a message itself
 	geminiMsg
+}
+
+// geminiSummaryOf is the session name Gemini keeps beside the messages.
+// The first user prompt names the session only when this is empty.
+func geminiSummaryOf(path string) string {
+	b, err := os.ReadFile(path)
+	if err != nil || len(b) == 0 {
+		return ""
+	}
+	line := b
+	if i := bytes.IndexByte(b, '\n'); i >= 0 && !bytes.Contains(b[:i], []byte(`"messages"`)) {
+		line = b[:i]
+	}
+	var d struct {
+		Summary string `json:"summary"`
+	}
+	if json.Unmarshal(line, &d) != nil {
+		return ""
+	}
+	return strings.TrimSpace(d.Summary)
 }
 
 // geminiEach calls add for each of a file's messages in order, each id
@@ -277,6 +298,9 @@ func geminiCwd(projectDir string) string {
 func parseGemini(f file) *state {
 	s := &state{Size: f.size, Mod: f.mod.UnixNano()}
 	projectDir := filepath.Base(filepath.Dir(filepath.Dir(f.path)))
+	if summary := geminiSummaryOf(f.path); summary != "" {
+		s.Title = title(summary)
+	}
 	sessionID, start, last, err := geminiEach(f.path, func(m geminiMsg) {
 		if m.Timestamp.IsZero() {
 			return

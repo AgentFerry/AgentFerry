@@ -36,9 +36,17 @@ function serve(delaySecond) {
       return json({
         projects, home: "/Users/me",
         looks: { claude: { name: "Claude", icon: "claude" }, agy: { name: "Antigravity CLI", icon: "generic" } },
-        targets: [{ agent: "agy", name: "Antigravity CLI", icon: "generic", project: true, talk: false }],
+        targets: [
+          { agent: "agy", name: "Antigravity CLI", icon: "generic", project: true, talk: false },
+          { agent: "kimi", name: "Kimi Code", icon: "generic", project: true, talk: false, mark: true },
+        ],
         reads: { asked: true },
       });
+    }
+    if (url.pathname === "/api/projects/switch") {
+      const to = url.searchParams.get("to") || "";
+      const toName = to === "kimi" ? "Kimi Code" : "Antigravity CLI";
+      return json({ from: "claude", to, fromName: "Claude Code", toName, items: [] });
     }
     if (url.pathname === "/api/sessions/health") return json({ files: 1, readable: 1, unrecognized: 0, agents: [{ agent: "claude", roots: ["/tmp/claude"] }] });
     if (url.pathname === "/api/sessions/progress") return json({ files: 1, done: 1 });
@@ -71,5 +79,21 @@ test("Projects stays drawn after a tab switch", async (t) => {
   assert.notEqual(text, "", "Projects was blank");
   assert.match(text, /app/);
   assert.match(text, /bare/);
+  assert.deepEqual(errors, []);
+
+  await page.locator(".pj-ferry").first().click();
+  await page.locator(".pm-item", { hasText: "Antigravity CLI" }).click();
+  const ask = page.locator(".pj-ferry-ask");
+  await ask.waitFor();
+  const hint = ask.locator(".hint");
+  assert.match(await hint.innerText(), /will not say the project came from Claude Code/);
+  await ask.locator(".pj-switch-mode").selectOption("copy");
+  assert.equal(await hint.isHidden(), true);
+  await page.locator(".pj-ferry-ask button.text").click();
+
+  await page.locator(".pj-ferry").first().click();
+  await page.locator(".pm-item", { hasText: "Kimi Code" }).click();
+  await ask.waitFor();
+  assert.equal(await hint.isHidden(), true);
   assert.deepEqual(errors, []);
 });

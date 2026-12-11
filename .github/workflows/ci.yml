@@ -42,6 +42,13 @@ jobs:
         env:
           GOTOOLCHAIN: auto
         run: go test -tags nogui ./internal/sessions -run 'TestScanGate|TestProbeExpires|TestExportHasNoPathOrText' -count=1
+      - name: Session carry and project ferry
+        working-directory: engine
+        env:
+          GOTOOLCHAIN: auto
+        run: |
+          go test -tags nogui ./internal/sessions -run 'TestCarry|TestEveryCarry' -count=1
+          go test -tags nogui ./internal/projectfork -count=1
       - name: Test the packages AgentFerry changes
         working-directory: engine
         env:
