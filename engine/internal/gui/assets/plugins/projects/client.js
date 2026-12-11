@@ -28,6 +28,9 @@ agentferry.plugin("projects", (ctx) => {
   let drawn = 0;        // the projects of the list drawn so far
   const SM_PAGE = 50;
   let busy = false;
+  // a load that finished while another tab was open still has to draw
+  // when Projects is shown again; dropping it left the page blank
+  let pending = false;
   // the agents picked in the consent (the Sessions page's, asked here too
   // because this is the window's first page), and whether it is being saved
   const picked = new Set();
@@ -48,8 +51,9 @@ agentferry.plugin("projects", (ctx) => {
     return parent === home ? "~" : parent.startsWith(home + "/") || parent.startsWith(home + "\\") ? "~" + parent.slice(home.length) : parent;
   };
 
+  const asList = (v) => Array.isArray(v) ? v : [];
   const matches = (p, words) => {
-    const hay = [p.cwd, p.name, p.remote, baseName(p.cwd), p.latest.title, ...p.agents.map((a) => a.name), ...p.recent.map((s) => s.title)]
+    const hay = [p.cwd, p.name, p.remote, baseName(p.cwd || ""), p.latest?.title, ...asList(p.agents).map((a) => a.name), ...asList(p.recent).map((s) => s.title)]
       .join(" ").toLowerCase();
     return words.every((w) => hay.includes(w));
   };
@@ -58,18 +62,18 @@ agentferry.plugin("projects", (ctx) => {
   const shown = () => {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     let all = data?.projects || [];
-    if (agent) all = all.filter((p) => p.agents.some((a) => a.agent === agent));
+    if (agent) all = all.filter((p) => asList(p.agents).some((a) => a.agent === agent));
     return words.length ? all.filter((p) => matches(p, words)) : all;
   };
   // agentOf is a project's row of the picked agent (null when every agent's
   // sessions are listed): its count, newest session and newest few
-  const agentOf = (p) => agent ? p.agents.find((a) => a.agent === agent) || null : null;
+  const agentOf = (p) => agent ? asList(p.agents).find((a) => a.agent === agent) || null : null;
   // scopeAgents is every agent that worked here, with the projects and
   // sessions it has among them, the most sessions first: the page's chips
   function scopeAgents() {
     const by = new Map();
     for (const p of data?.projects || []) {
-      for (const a of p.agents) {
+      for (const a of asList(p.agents)) {
         let x = by.get(a.agent);
         if (!x) { x = { agent: a.agent, name: a.name, icon: a.icon, projects: 0, sessions: 0 }; by.set(a.agent, x); }
         x.projects++;
@@ -79,12 +83,21 @@ agentferry.plugin("projects", (ctx) => {
     return [...by.values()].sort((a, b) => b.sessions - a.sessions || a.name.localeCompare(b.name));
   }
 
+  function safeDraw() {
+    try { draw(); }
+    catch (e) {
+      failed = e?.message || String(e);
+      if (!page) return;
+      page.replaceChildren(el("div", "empty-state", failed));
+    }
+  }
+
   async function load() {
-    if (busy) return;
+    if (busy) { pending = true; return; }
     busy = true;
     scanning = true;
     prog = null;
-    if (view === "projects") draw();
+    if (view === "projects") safeDraw();
     const poll = async () => {
       if (!scanning) return;
       try { prog = await api("sessions/progress"); } catch { /* the message stays */ }
@@ -99,14 +112,16 @@ agentferry.plugin("projects", (ctx) => {
       drawn = 0;
       // an agent the consent no longer lets this page read leaves the list
       // to every agent's
-      if (agent && !(data.projects || []).some((p) => p.agents.some((a) => a.agent === agent))) agent = "";
+      if (agent && !(data.projects || []).some((p) => asList(p.agents).some((a) => a.agent === agent))) agent = "";
     } catch (e) {
       failed = e?.message || String(e);
     } finally {
       scanning = false;
       clearTimeout(progTimer);
       busy = false;
-      if (view === "projects") draw();
+      if (view === "projects") safeDraw();
+      else pending = true;
+      if (pending && view === "projects") { pending = false; safeDraw(); }
     }
   }
 
@@ -313,7 +328,7 @@ agentferry.plugin("projects", (ctx) => {
   // them: its own sessions here name it, or the server's looks do (a carry
   // target that worked in no folder of this computer's yet).
   const lookOf = (id) => data?.looks?.[id] || { name: id, icon: "generic" };
-  const agentName = (p, id) => p.agents.find((a) => a.agent === id)?.name || lookOf(id).name;
+  const agentName = (p, id) => asList(p.agents).find((a) => a.agent === id)?.name || lookOf(id).name;
 
   // switchPick gives the project to another agent: the same folder, with
   // the source agent's instructions, skills, subagents and MCP servers
@@ -322,7 +337,7 @@ agentferry.plugin("projects", (ctx) => {
   // target already has is named in the preview and kept.
   function switchPick(p) {
     if (p.unattributed || !p.cwd) return null;
-    const from = p.latest.agent;
+    const from = p.latest?.agent || "";
     const targets = (data?.targets || []).filter((a) => a.agent && a.agent !== from);
     if (!targets.length) return null;
     const b = el("button", "sess-pick pj-switch");
@@ -352,7 +367,7 @@ agentferry.plugin("projects", (ctx) => {
   // copied. A fork stays the other button.
   function ferryPick(p) {
     if (p.unattributed || !p.cwd) return null;
-    const from = p.latest.agent;
+    const from = p.latest?.agent || "";
     const targets = (data?.targets || []).filter((a) => (a.project || a.talk) && a.agent && a.agent !== from);
     if (!targets.length) return null;
     const b = el("button", "sess-pick pj-ferry");
@@ -378,7 +393,7 @@ agentferry.plugin("projects", (ctx) => {
   }
 
   async function previewFerry(p, to) {
-    const from = p.latest.agent;
+    const from = p.latest?.agent || "";
     let plan;
     try {
       plan = await api("projects/switch?cwd=" + encodeURIComponent(p.cwd) + "&from=" + encodeURIComponent(from) + "&to=" + encodeURIComponent(to));
@@ -498,7 +513,7 @@ agentferry.plugin("projects", (ctx) => {
   // previewSwitch asks what the switch would do, then shows it before
   // anything is written.
   async function previewSwitch(p, to) {
-    const from = p.latest.agent;
+    const from = p.latest?.agent || "";
     let plan;
     try {
       plan = await api("projects/switch?cwd=" + encodeURIComponent(p.cwd) + "&from=" + encodeURIComponent(from) + "&to=" + encodeURIComponent(to));
@@ -684,7 +699,7 @@ agentferry.plugin("projects", (ctx) => {
 
   function agentChips(p) {
     const box = el("span", "pj-agents");
-    for (const a of p.agents) {
+    for (const a of asList(p.agents)) {
       const c = el("span", "pj-agent");
       c.append(icon(a.icon), el("span", "", a.name), el("em", "", String(a.count)));
       box.append(c);
@@ -696,9 +711,9 @@ agentferry.plugin("projects", (ctx) => {
     // the picked agent's sessions of this project: its count, its newest
     // session (the one carried on) and its newest few, not every agent's
     const mine = agentOf(p);
-    const latest = mine ? mine.latest : p.latest;
+    const latest = (mine ? mine.latest : p.latest) || {};
     const count = mine ? mine.count : p.sessions;
-    const recent = mine ? mine.recent : p.recent;
+    const recent = asList(mine ? mine.recent : p.recent);
     const g = el("div", "sm-group pj-group");
     const r = el("div", "row sm-folder pj-row");
     r.dataset.cwd = p.cwd;
@@ -747,7 +762,7 @@ agentferry.plugin("projects", (ctx) => {
     const row = el("div", "row pj-sess");
     const b = el("button", "pj-sess-open");
     b.type = "button";
-    b.append(icon(p.agents.find((a) => a.agent === s.agent)?.icon || "generic"));
+    b.append(icon(asList(p.agents).find((a) => a.agent === s.agent)?.icon || "generic"));
     const who = el("div", "who");
     who.append(el("div", "name", s.title || t("(no prompt)")));
     who.append(el("div", "sub", [agentName(p, s.agent), shownWhen(s)].filter(Boolean).join(" · ")));
@@ -931,7 +946,7 @@ agentferry.plugin("projects", (ctx) => {
     key: "projects",
     title: "Projects",
     mount(main) { page = main; },
-    open: () => load(),
+    open: () => { if (data) safeDraw(); return load(); },
     relang: () => { if (data) draw(); },
   });
 });

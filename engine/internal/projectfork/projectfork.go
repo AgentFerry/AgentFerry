@@ -973,7 +973,9 @@ func placeDir(r *Request) error {
 		return fmt.Errorf("unknown directory mode %s", r.Mode)
 	}
 	parent, base := filepath.Dir(r.Dir), filepath.Base(r.Dir)
-	suffix := r.To
+	// The new folder's name is what a file list shows. share keeps the
+	// source folder's name, because renaming it would rename the source.
+	suffix := "from-" + r.From
 	if r.Mode == "unbound" {
 		suffix += "-unbound"
 	}
@@ -1318,6 +1320,11 @@ func appendBlock(path, from, text string) error {
 		return errAlreadyFerried
 	}
 	b.WriteString(blockBegin + from + " >>> -->\n")
+	note := sessions.FerryNote(from)
+	if !strings.Contains(string(old), note) && !strings.Contains(text, note) {
+		b.WriteString(note)
+		b.WriteString("\n\n")
+	}
 	b.WriteString(text)
 	if !strings.HasSuffix(text, "\n") {
 		b.WriteString("\n")
