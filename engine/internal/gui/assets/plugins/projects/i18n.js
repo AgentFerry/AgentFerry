@@ -95,6 +95,11 @@ agentferry.strings({
     "Append": "追加",
     "Already there": "已存在",
     "Not carried over": "不迁移",
+    "From {agent}": "来自 {agent}",
+    "Import every conversation": "导入全部对话",
+    "Copies each of this project's conversations into the target. Leave this off for a handoff only.": "把这个项目的每条对话复制到目标。不勾选则只留下交接摘要。",
+    "{source} source, {written} written, {skipped} skipped, {failed} failed": "源 {source}，写入 {written}，跳过 {skipped}，失败 {failed}",
+    "{done} of 6 steps": "6 步中的 {done} 步",
   },
   "zh-TW": {
     "Switch agent": "切換 Agent",
@@ -114,6 +119,11 @@ agentferry.strings({
     "Append": "附加",
     "Already there": "已存在",
     "Not carried over": "不移轉",
+    "From {agent}": "來自 {agent}",
+    "Import every conversation": "匯入全部對話",
+    "Copies each of this project's conversations into the target. Leave this off for a handoff only.": "把這個專案的每則對話複製到目標。不勾選則只留下交接摘要。",
+    "{source} source, {written} written, {skipped} skipped, {failed} failed": "來源 {source}，寫入 {written}，略過 {skipped}，失敗 {failed}",
+    "{done} of 6 steps": "6 步中的 {done} 步",
   },
   ja: {
     "Switch agent": "エージェントを切り替え",
@@ -133,6 +143,11 @@ agentferry.strings({
     "Append": "追記",
     "Already there": "すでにあり",
     "Not carried over": "移さない",
+    "From {agent}": "{agent} から",
+    "Import every conversation": "すべての会話を取り込む",
+    "Copies each of this project's conversations into the target. Leave this off for a handoff only.": "このプロジェクトの会話をすべて移行先にコピーします。外すと引き継ぎの要約だけです。",
+    "{source} source, {written} written, {skipped} skipped, {failed} failed": "元 {source}、書き込み {written}、スキップ {skipped}、失敗 {failed}",
+    "{done} of 6 steps": "6 ステップ中 {done}",
   },
   de: {
     "Switch agent": "Agent wechseln",
@@ -152,6 +167,11 @@ agentferry.strings({
     "Append": "Anhängen",
     "Already there": "Schon da",
     "Not carried over": "Nicht übernommen",
+    "From {agent}": "Von {agent}",
+    "Import every conversation": "Jedes Gespräch importieren",
+    "Copies each of this project's conversations into the target. Leave this off for a handoff only.": "Kopiert jedes Gespräch dieses Projekts ins Ziel. Ausgeschaltet bleibt nur die Übergabe.",
+    "{source} source, {written} written, {skipped} skipped, {failed} failed": "Quelle {source}, geschrieben {written}, übersprungen {skipped}, fehlgeschlagen {failed}",
+    "{done} of 6 steps": "{done} von 6 Schritten",
   },
 });
 
@@ -177,6 +197,9 @@ agentferry.strings({
     "model and provider settings aren't carried between agents yet": "模型和提供商设置暂时还不能在 Agent 之间迁移",
     "agent-specific ignore rules aren't carried between agents yet": "某个 Agent 专用的忽略规则暂时还不能在 Agent 之间迁移",
     "agentferry knows of no project MCP file this agent reads": "agentferry 还不知道这个 Agent 会读取哪个项目 MCP 文件",
+    "this agent has no project file agentferry can write, so a project ferry is not offered": "这个 Agent 没有 agentferry 能写入的项目列表，所以不提供项目级摆渡",
+    "the target agent's own project list is updated and read back": "会写入目标 Agent 自己的项目列表，并回读确认",
+    "default delivery is L1+L2+L4; full import was not chosen": "默认只交付种子、交接摘要和只读回溯；没有选择全量导入",
   },
   "zh-TW": {
     "This project has no instructions file yet, so a short memory seed is made for it first.": "這個專案還沒有指令檔案，會先為它產生一份簡短的專案記憶。",
@@ -197,6 +220,9 @@ agentferry.strings({
     "model and provider settings aren't carried between agents yet": "模型與供應商設定暫時還不能在 Agent 之間移轉",
     "agent-specific ignore rules aren't carried between agents yet": "某個 Agent 專用的忽略規則暫時還不能在 Agent 之間移轉",
     "agentferry knows of no project MCP file this agent reads": "agentferry 還不知道這個 Agent 會讀取哪個專案 MCP 檔案",
+    "this agent has no project file agentferry can write, so a project ferry is not offered": "這個 Agent 沒有 agentferry 能寫入的專案清單，所以不提供專案級擺渡",
+    "the target agent's own project list is updated and read back": "會寫入目標 Agent 自己的專案清單，並回讀確認",
+    "default delivery is L1+L2+L4; full import was not chosen": "預設只交付種子、交接摘要和唯讀回溯；沒有選擇全量匯入",
   },
   ja: {
     "This project has no instructions file yet, so a short memory seed is made for it first.": "このプロジェクトにはまだ指示ファイルがないため、先に短いプロジェクトメモリを作ります。",
@@ -217,6 +243,9 @@ agentferry.strings({
     "model and provider settings aren't carried between agents yet": "モデルとプロバイダーの設定はまだエージェント間で移せません",
     "agent-specific ignore rules aren't carried between agents yet": "エージェント固有の無視ルールはまだエージェント間で移せません",
     "agentferry knows of no project MCP file this agent reads": "このエージェントが読むプロジェクト MCP ファイルを agentferry はまだ知りません",
+    "this agent has no project file agentferry can write, so a project ferry is not offered": "このエージェントには agentferry が書けるプロジェクト一覧がないため、プロジェクトの受け渡しは出しません",
+    "the target agent's own project list is updated and read back": "移行先エージェント自身のプロジェクト一覧に書き、読み返して確認します",
+    "default delivery is L1+L2+L4; full import was not chosen": "既定は種・引き継ぎ・読み取り専用の参照だけです。全件の取り込みは選ばれていません",
   },
   de: {
     "This project has no instructions file yet, so a short memory seed is made for it first.": "Dieses Projekt hat noch keine Anweisungsdatei; zuerst wird ein kurzer Projektgedächtnis-Start angelegt.",
@@ -237,5 +266,8 @@ agentferry.strings({
     "model and provider settings aren't carried between agents yet": "Modell- und Anbieter-Einstellungen werden noch nicht zwischen Agenten übernommen",
     "agent-specific ignore rules aren't carried between agents yet": "Agent-spezifische Ignore-Regeln werden noch nicht zwischen Agenten übernommen",
     "agentferry knows of no project MCP file this agent reads": "agentferry kennt keine Projekt-MCP-Datei, die dieser Agent liest",
+    "this agent has no project file agentferry can write, so a project ferry is not offered": "Dieser Agent hat keine Projektliste, die agentferry schreiben kann, daher wird keine Projekt-Übergabe angeboten",
+    "the target agent's own project list is updated and read back": "Die eigene Projektliste des Ziel-Agenten wird geschrieben und zurückgelesen",
+    "default delivery is L1+L2+L4; full import was not chosen": "Standard ist Saat, Übergabe und nur lesender Rückgriff; ein voller Import wurde nicht gewählt",
   },
 });

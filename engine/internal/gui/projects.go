@@ -303,6 +303,7 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 		var in struct {
 			Cwd, From, To string
 			Carry         bool
+			Full          bool
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			fail(rw, err)
@@ -313,16 +314,12 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 			fail(rw, err)
 			return
 		}
-		req.Carry = in.Carry
+		req.Carry = in.Carry && !in.Full
+		req.Full = in.Full
 		var carry func(projectfork.Relay) (projectfork.Session, error)
-		if in.Carry {
-			if req.Relay == nil {
-				fail(rw, errors.New("this conversation can't go on in that agent"))
-				return
-			}
-			relay := *req.Relay
-			carry = func(projectfork.Relay) (projectfork.Session, error) {
-				s, ok := sessions.Find(relay.Agent, relay.ID)
+		if req.Carry || req.Full {
+			carry = func(got projectfork.Relay) (projectfork.Session, error) {
+				s, ok := sessions.Find(got.Agent, got.ID)
 				if !ok {
 					return projectfork.Session{}, errors.New("the conversation is no longer there")
 				}
@@ -330,7 +327,7 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 				if err != nil {
 					return projectfork.Session{}, err
 				}
-				return projectfork.Session{Agent: c.Agent, ID: c.ID, Path: c.Path, Command: c.Command}, nil
+				return projectfork.Session{Agent: c.Agent, ID: c.ID, Path: c.Path, Command: c.Command, Original: got.Last}, nil
 			}
 		}
 		applied, err := projectfork.Apply(req, carry)
@@ -408,9 +405,14 @@ func switchAnswer(plan projectfork.Result, applied *projectfork.Applied) any {
 		ToName   string                `json:"toName"`
 		Fork     *projectfork.ForkInfo `json:"fork,omitempty"`
 		Session  *projectfork.Session  `json:"session,omitempty"`
+		Tally    *projectfork.Tally    `json:"tally,omitempty"`
+		Steps    []projectfork.Step    `json:"steps,omitempty"`
+		Official *projectfork.Official `json:"official,omitempty"`
+		Delivery string                `json:"delivery,omitempty"`
 	}{Result: plan, FromName: name(plan.From), ToName: name(plan.To)}
 	if applied != nil {
 		out.Fork, out.Session = &applied.Fork, applied.Session
+		out.Tally, out.Steps, out.Official, out.Delivery = &applied.Tally, applied.Steps, applied.Official, applied.Delivery
 	}
 	return out
 }
@@ -426,6 +428,24 @@ func sameFolder(a, b string) bool {
 		return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
 	}
 	return false
+}
+
+// projectSessions are the source agent's conversations in this folder,
+// newest first, with the time the session itself recorded.
+func projectSessions(list []sessions.Session, cwd, from string) []projectfork.FerrySession {
+	var mine []sessions.Session
+	for _, s := range list {
+		if sameFolder(s.Cwd, cwd) && s.Agent == from {
+			mine = append(mine, s)
+		}
+	}
+	mine = sessions.Conversations(mine)
+	sort.SliceStable(mine, func(i, j int) bool { return sessions.Newer(mine[i], mine[j]) })
+	out := make([]projectfork.FerrySession, 0, len(mine))
+	for _, s := range mine {
+		out = append(out, projectfork.FerrySession{Agent: s.Agent, ID: s.ID, Title: s.Title, At: sessions.RecordedAt(s)})
+	}
+	return out
 }
 
 // switchRequest checks a switch's folder and agents against the listing,
@@ -450,7 +470,8 @@ func switchRequest(cwd, from, to string) (projectfork.Request, error) {
 	if !mine {
 		return projectfork.Request{}, errors.New("no session of that agent's ran in this folder")
 	}
-	req := projectfork.Request{Dir: cwd, From: from, To: to}
+	home, _ := os.UserHomeDir()
+	req := projectfork.Request{Dir: cwd, From: from, To: to, Home: home, Sessions: projectSessions(list, cwd, from)}
 	req.Relay = newestRelay(list, cwd, from, to)
 	// a project with no instructions file gets one made from what
 	// agentferry knows of it, so the target has a project memory to read

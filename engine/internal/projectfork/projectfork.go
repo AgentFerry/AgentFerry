@@ -90,11 +90,30 @@ type Request struct {
 	To    string `json:"to"`
 	Relay *Relay `json:"relay,omitempty"`
 	Carry bool   `json:"carry,omitempty"`
+	// Full copies every session of this project into the target. Left off,
+	// the delivery is the seed, a handoff of recent titles, and a read-only
+	// recall note. The source sessions stay where they are either way.
+	Full bool `json:"full,omitempty"`
+	// Home is the target agent's configuration home. When it is set and the
+	// target has a project list agentferry can write, the folder is added
+	// there and that list is read back.
+	Home string `json:"home,omitempty"`
+	// Sessions are this project's conversations, newest first. A ferry
+	// counts every one. Full writes them; the default leaves them in the source.
+	Sessions []FerrySession `json:"sessions,omitempty"`
 	// Seed is the project memory a switch makes in the source agent's
 	// instructions file when the project has none: its name, its folder and
 	// the recent work there. It is then carried to the target like any
 	// project's own instructions.
 	Seed string `json:"seed,omitempty"`
+}
+
+// FerrySession is one conversation that belongs to the project being ferried.
+type FerrySession struct {
+	Agent string    `json:"agent"`
+	ID    string    `json:"id"`
+	Title string    `json:"title"`
+	At    time.Time `json:"at,omitzero"`
 }
 
 // ForkInfo names a switch recorded in a folder, for the plan and the
@@ -120,18 +139,28 @@ type Result struct {
 }
 
 // Session is a conversation carried over, as the caller's writers say it.
+// Original is the source session's own time. Imported is when this ferry
+// wrote the copy. The words inside the file keep the source times.
 type Session struct {
-	Agent   string `json:"agent"`
-	ID      string `json:"id"`
-	Path    string `json:"path"`
-	Command string `json:"command"`
+	Agent    string    `json:"agent"`
+	ID       string    `json:"id"`
+	Path     string    `json:"path"`
+	Command  string    `json:"command"`
+	Original time.Time `json:"original,omitzero"`
+	Imported time.Time `json:"imported,omitzero"`
 }
 
 // Applied is a switch made: its plan's items as done, and what it recorded.
 type Applied struct {
 	Result
-	Fork    ForkInfo `json:"fork"`
-	Session *Session `json:"session,omitempty"`
+	Fork     ForkInfo  `json:"fork"`
+	Session  *Session  `json:"session,omitempty"`
+	Sessions []Session `json:"sessions,omitempty"`
+	Tally    Tally     `json:"tally"`
+	Steps    []Step    `json:"steps,omitempty"`
+	Official *Official `json:"official,omitempty"`
+	// Delivery is "L1+L2+L4" unless Full was set, which is "full".
+	Delivery string `json:"delivery,omitempty"`
 }
 
 // Plan reads the folder and says what a switch to another agent would do.
@@ -151,6 +180,11 @@ func Plan(r Request) (Result, error) {
 	if r.Relay != nil {
 		out.Relay = r.Relay
 		out.Items = append(out.Items, Item{Kind: Conversation, Action: Add, Name: r.Relay.Title, Note: "a new conversation of the target agent's, from this one"})
+	}
+	if cap := ProjectFerry(r.To, HasOfficialList(r.To)); cap.Project {
+		out.Items = append(out.Items, Item{Kind: "project", Action: Add, Note: "the target agent's own project list is updated and read back"})
+	} else {
+		out.Items = append(out.Items, Item{Kind: "project", Action: Unsupported, Note: cap.Why})
 	}
 	if u, err := latest(r.Dir); err == nil && u != nil {
 		out.Undo = u
@@ -880,15 +914,16 @@ type relayRec struct {
 }
 
 type manifest struct {
-	ID       string    `json:"id"`
-	At       time.Time `json:"at"`
-	Dir      string    `json:"dir"`
-	From     string    `json:"from"`
-	To       string    `json:"to"`
-	Files    []fileRec `json:"files,omitempty"`
-	Added    []string  `json:"added,omitempty"`
-	MadeDirs []string  `json:"madeDirs,omitempty"`
-	Relay    *relayRec `json:"relay,omitempty"`
+	ID       string     `json:"id"`
+	At       time.Time  `json:"at"`
+	Dir      string     `json:"dir"`
+	From     string     `json:"from"`
+	To       string     `json:"to"`
+	Files    []fileRec  `json:"files,omitempty"`
+	Added    []string   `json:"added,omitempty"`
+	MadeDirs []string   `json:"madeDirs,omitempty"`
+	Relay    *relayRec  `json:"relay,omitempty"`
+	Carried  []relayRec `json:"carried,omitempty"`
 }
 
 // Apply makes a switch: the plan's additions and changes are written, the
@@ -900,7 +935,8 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 	if err != nil {
 		return Applied{}, err
 	}
-	if !hasWork(plan.Items) && (plan.Relay == nil || !r.Carry) {
+	sessionWork := r.Full && len(r.Sessions) > 0 || r.Carry && plan.Relay != nil
+	if !hasWork(plan.Items) && !sessionWork {
 		return Applied{}, errors.New("nothing to switch: the target already has this project's setup")
 	}
 	m := &manifest{ID: nextID(r.Dir), At: time.Now(), Dir: r.Dir, From: r.From, To: r.To}
@@ -943,7 +979,7 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 				if err != nil {
 					return fail(err)
 				}
-				if err := os.WriteFile(p, []byte(strings.TrimSpace(r.Seed)+"\n"), 0o644); err != nil {
+				if err := os.WriteFile(p, []byte(Stamp(strings.TrimSpace(r.Seed)+"\n")), 0o644); err != nil {
 					return fail(err)
 				}
 				m.Added = append(m.Added, it.Target)
@@ -970,7 +1006,7 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 				return fail(err)
 			}
 			m.MadeDirs = append(m.MadeDirs, dirs...)
-			if err := appendBlock(filepath.Join(r.Dir, filepath.FromSlash(it.Target)), r.From, text); err != nil {
+			if err := appendBlock(filepath.Join(r.Dir, filepath.FromSlash(it.Target)), r.From, text); err != nil && !errors.Is(err, errAlreadyFerried) {
 				return fail(err)
 			}
 		case it.Kind == MCP && it.Action == Add:
@@ -1006,22 +1042,45 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 			m.MadeDirs = append(m.MadeDirs, dirs...)
 		}
 	}
-	if plan.Relay != nil && r.Carry {
-		if carry == nil {
-			return fail(errors.New("no writer was given for the conversation"))
+	if !r.Full && len(r.Sessions) > 0 {
+		if names := library.ProjectInstrNames(r.To); len(names) > 0 {
+			if err := appendBlock(filepath.Join(r.Dir, filepath.FromSlash(names[0])), r.From, handoffText(r.Sessions)); err != nil && !errors.Is(err, errAlreadyFerried) {
+				return fail(err)
+			}
 		}
-		c, err := carry(*plan.Relay)
-		if err != nil {
-			return fail(err)
-		}
-		m.Relay = &relayRec{Agent: c.Agent, ID: c.ID, Path: c.Path, Command: c.Command}
+	}
+	carried, tally, err := carrySessions(r, carry)
+	if err != nil {
+		return fail(err)
+	}
+	for _, c := range carried {
+		rec := relayRec{Agent: c.Agent, ID: c.ID, Path: c.Path, Command: c.Command}
+		m.Carried = append(m.Carried, rec)
+	}
+	if len(m.Carried) > 0 {
+		m.Relay = &m.Carried[0]
+	}
+	if err := tally.Balanced(); err != nil {
+		return fail(err)
+	}
+	official, listNote, err := registerOfficial(r)
+	if err != nil {
+		return fail(err)
 	}
 	if err := writeManifest(r.Dir, m); err != nil {
 		return fail(err)
 	}
-	out := Applied{Result: plan, Fork: ForkInfo{ID: m.ID, At: m.At, From: m.From, To: m.To}}
+	delivery := "L1+L2+L4"
+	if r.Full {
+		delivery = "full"
+	}
+	out := Applied{
+		Result: plan, Fork: ForkInfo{ID: m.ID, At: m.At, From: m.From, To: m.To},
+		Sessions: carried, Tally: tally, Official: official, Delivery: delivery,
+		Steps: ferrySteps(listNote, official != nil, delivery),
+	}
 	if m.Relay != nil {
-		out.Session = &Session{Agent: m.Relay.Agent, ID: m.Relay.ID, Path: m.Relay.Path, Command: m.Relay.Command}
+		out.Session = &carried[0]
 	}
 	return out, nil
 }
@@ -1070,9 +1129,15 @@ func appendBlock(path, from, text string) error {
 	if len(old) > 0 && !strings.HasSuffix(string(old), "\n\n") {
 		b.WriteString("\n")
 	}
+	if Marked(string(old)) && strings.Contains(string(old), text) {
+		return errAlreadyFerried
+	}
 	b.WriteString(blockBegin + from + " >>> -->\n")
 	b.WriteString(text)
-	b.WriteString("\n")
+	if !strings.HasSuffix(text, "\n") {
+		b.WriteString("\n")
+	}
+	b.WriteString(Stamp(""))
 	b.WriteString(blockEnd)
 	b.WriteString("\n")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -1275,13 +1340,17 @@ func Undo(dir, id string) (UndoResult, error) {
 		// only a folder this switch made is taken, and only once empty
 		_ = os.Remove(filepath.Join(dir, filepath.FromSlash(m.MadeDirs[i])))
 	}
-	if m.Relay != nil {
-		if p := m.Relay.Path; p != "" {
+	carried := m.Carried
+	if len(carried) == 0 && m.Relay != nil {
+		carried = []relayRec{*m.Relay}
+	}
+	for _, c := range carried {
+		if p := c.Path; p != "" {
 			if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
 				if err := os.Remove(p); err != nil {
 					return res, err
 				}
-				res.Session = m.Relay.ID
+				res.Session = c.ID
 			}
 		}
 	}
@@ -1312,9 +1381,16 @@ func rollback(dir string, m *manifest) error {
 	for i := len(m.MadeDirs) - 1; i >= 0; i-- {
 		_ = os.Remove(filepath.Join(dir, filepath.FromSlash(m.MadeDirs[i])))
 	}
-	if m.Relay != nil && m.Relay.Path != "" {
-		if fi, err := os.Stat(m.Relay.Path); err == nil && !fi.IsDir() {
-			_ = os.Remove(m.Relay.Path)
+	carried := m.Carried
+	if len(carried) == 0 && m.Relay != nil {
+		carried = []relayRec{*m.Relay}
+	}
+	for _, c := range carried {
+		if c.Path == "" {
+			continue
+		}
+		if fi, err := os.Stat(c.Path); err == nil && !fi.IsDir() {
+			_ = os.Remove(c.Path)
 		}
 	}
 	_ = os.RemoveAll(filepath.Join(dir, filepath.FromSlash(backupDir), m.ID))

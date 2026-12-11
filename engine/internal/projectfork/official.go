@@ -1,0 +1,375 @@
+package projectfork
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// errAlreadyFerried is a write that found its own loop mark and the same
+// text, so it is not written again.
+var errAlreadyFerried = errors.New("already ferried")
+
+// Step is one of the six ferry steps. A step that did not finish keeps Note.
+type Step struct {
+	Name string `json:"name"`
+	Done bool   `json:"done"`
+	Note string `json:"note,omitempty"`
+}
+
+// Official is one folder as the target agent lists it.
+type Official struct {
+	Agent string `json:"agent"`
+	Path  string `json:"path"`
+	Name  string `json:"name,omitempty"`
+}
+
+// HasOfficialList says agentferry knows a project list this agent reads.
+func HasOfficialList(agent string) bool {
+	_, ok := officialPath(".", agent)
+	return ok
+}
+
+func officialPath(home, agent string) (string, bool) {
+	switch agent {
+	case "claude":
+		if d := os.Getenv("CLAUDE_CONFIG_DIR"); d != "" {
+			return filepath.Join(d, ".claude.json"), true
+		}
+		if home == "" {
+			return "", false
+		}
+		return filepath.Join(home, ".claude.json"), true
+	case "gemini":
+		if home == "" {
+			return "", false
+		}
+		return filepath.Join(home, ".gemini", "projects.json"), true
+	default:
+		return "", false
+	}
+}
+
+// ReadOfficial reads the target agent's own project list. It does not
+// look at agentferry's Projects page.
+func ReadOfficial(home, agent string) ([]Official, error) {
+	path, ok := officialPath(home, agent)
+	if !ok {
+		return nil, fmt.Errorf("%s", ProjectFerry(agent, false).Why)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	switch agent {
+	case "claude":
+		var m struct {
+			Projects map[string]struct {
+				Trusted bool `json:"hasTrustDialogAccepted"`
+			} `json:"projects"`
+		}
+		if err := json.Unmarshal(b, &m); err != nil {
+			return nil, err
+		}
+		var out []Official
+		for p, e := range m.Projects {
+			if e.Trusted {
+				out = append(out, Official{Agent: agent, Path: p})
+			}
+		}
+		return out, nil
+	case "gemini":
+		var m struct {
+			Projects map[string]string `json:"projects"`
+		}
+		if err := json.Unmarshal(b, &m); err != nil {
+			return nil, err
+		}
+		var out []Official
+		for p, name := range m.Projects {
+			out = append(out, Official{Agent: agent, Path: p, Name: name})
+		}
+		return out, nil
+	default:
+		return nil, fmt.Errorf("%s", ProjectFerry(agent, false).Why)
+	}
+}
+
+func registerOfficial(r Request) (*Official, string, error) {
+	cap := ProjectFerry(r.To, HasOfficialList(r.To))
+	if !cap.Project {
+		return nil, cap.Why, nil
+	}
+	if r.Home == "" && os.Getenv("CLAUDE_CONFIG_DIR") == "" {
+		return nil, "no home was given, so the target agent's project list was not written", nil
+	}
+	prevPath, _ := officialPath(r.Home, r.To)
+	prev, _ := os.ReadFile(prevPath)
+	if err := writeOfficial(r.Home, r.To, r.Dir); err != nil {
+		return nil, "", err
+	}
+	listed, err := ReadOfficial(r.Home, r.To)
+	if err != nil || !officialHas(listed, r.Dir) {
+		if len(prev) == 0 {
+			_ = os.Remove(prevPath)
+		} else {
+			_ = os.WriteFile(prevPath, prev, 0o600)
+		}
+		if err != nil {
+			return nil, "", err
+		}
+		return nil, "", errors.New("the target agent's project list does not show this folder")
+	}
+	name := filepath.Base(r.Dir)
+	return &Official{Agent: r.To, Path: r.Dir, Name: name}, "", nil
+}
+
+func officialHas(list []Official, dir string) bool {
+	want := filepath.Clean(dir)
+	for _, o := range list {
+		if filepath.Clean(o.Path) == want {
+			return true
+		}
+	}
+	return false
+}
+
+func writeOfficial(home, agent, dir string) error {
+	path, ok := officialPath(home, agent)
+	if !ok {
+		return fmt.Errorf("%s", ProjectFerry(agent, false).Why)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	root := map[string]json.RawMessage{}
+	if b, err := os.ReadFile(path); err == nil && len(strings.TrimSpace(string(b))) > 0 {
+		if err := json.Unmarshal(b, &root); err != nil {
+			return err
+		}
+	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	switch agent {
+	case "claude":
+		projects := map[string]json.RawMessage{}
+		if raw := root["projects"]; len(raw) > 0 {
+			if err := json.Unmarshal(raw, &projects); err != nil {
+				return err
+			}
+		}
+		entry := map[string]any{}
+		if raw := projects[dir]; len(raw) > 0 {
+			if err := json.Unmarshal(raw, &entry); err != nil {
+				return err
+			}
+		}
+		entry["hasTrustDialogAccepted"] = true
+		entry["agentferryFerry"] = LoopMark
+		eb, err := json.Marshal(entry)
+		if err != nil {
+			return err
+		}
+		projects[dir] = eb
+		pb, err := json.Marshal(projects)
+		if err != nil {
+			return err
+		}
+		root["projects"] = pb
+	case "gemini":
+		projects := map[string]string{}
+		if raw := root["projects"]; len(raw) > 0 {
+			if err := json.Unmarshal(raw, &projects); err != nil {
+				return err
+			}
+		}
+		projects[dir] = filepath.Base(dir)
+		pb, err := json.Marshal(projects)
+		if err != nil {
+			return err
+		}
+		root["projects"] = pb
+		root["ferry"] = json.RawMessage(strconvQuote(LoopMark))
+	default:
+		return fmt.Errorf("%s", ProjectFerry(agent, false).Why)
+	}
+	out, err := json.MarshalIndent(root, "", "  ")
+	if err != nil {
+		return err
+	}
+	if !Marked(string(out)) {
+		return errors.New("the project list was written without the loop mark")
+	}
+	return os.WriteFile(path, append(out, '\n'), 0o600)
+}
+
+func strconvQuote(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
+}
+
+func handoffText(ss []FerrySession) string {
+	var b strings.Builder
+	b.WriteString("## Handoff\n")
+	n := len(ss)
+	if n > 8 {
+		n = 8
+	}
+	for _, s := range ss[:n] {
+		b.WriteString("- ")
+		if s.Title != "" {
+			b.WriteString(s.Title)
+		} else {
+			b.WriteString(s.ID)
+		}
+		if s.At.Year() > 1 {
+			b.WriteString(" (")
+			b.WriteString(s.At.UTC().Format(time.RFC3339))
+			b.WriteString(")")
+		}
+		b.WriteString("\n")
+	}
+	b.WriteString("Recall stays read-only through the source. These sessions were not copied.\n")
+	return b.String()
+}
+
+func ferrySteps(listNote string, listed bool, delivery string) []Step {
+	list := Step{Name: "list", Done: listed, Note: listNote}
+	read := Step{Name: "readback", Done: listed, Note: listNote}
+	return []Step{
+		{Name: "preview", Done: true},
+		{Name: "write", Done: true},
+		list,
+		{Name: "sessions", Done: true, Note: delivery},
+		{Name: "stamp", Done: true},
+		read,
+	}
+}
+
+const batchFile = ".agentferry/ferry-batch.json"
+
+func loadBatch(dir string) map[string]bool {
+	out := map[string]bool{}
+	b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(batchFile)))
+	if err != nil {
+		return out
+	}
+	var ids []string
+	if json.Unmarshal(b, &ids) != nil {
+		return out
+	}
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out
+}
+
+func saveBatch(dir string, done map[string]bool) error {
+	var ids []string
+	for id := range done {
+		ids = append(ids, id)
+	}
+	b, err := json.Marshal(ids)
+	if err != nil {
+		return err
+	}
+	p := filepath.Join(dir, filepath.FromSlash(batchFile))
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(p, append(b, '\n'), 0o644)
+}
+
+func carrySessions(r Request, carry func(Relay) (Session, error)) ([]Session, Tally, error) {
+	list := r.Sessions
+	var tally Tally
+	tally.Source = len(list)
+	if r.Full {
+		if carry == nil && tally.Source > 0 {
+			return nil, tally, errors.New("no writer was given for the conversation")
+		}
+		done := loadBatch(r.Dir)
+		var reasons []string
+		var out []Session
+		for _, s := range list {
+			if done[s.ID] {
+				tally.Skipped++
+				reasons = append(reasons, s.ID+": already written in this batch")
+				continue
+			}
+			c, err := carry(Relay{Agent: s.Agent, ID: s.ID, Title: s.Title, Last: s.At})
+			if err != nil {
+				tally.Failed++
+				reasons = append(reasons, s.ID+": "+err.Error())
+				continue
+			}
+			if c.Original.Year() <= 1 {
+				c.Original = s.At
+			}
+			if c.Imported.Year() <= 1 {
+				c.Imported = time.Now().UTC()
+			}
+			out = append(out, c)
+			tally.Written++
+			done[s.ID] = true
+			if err := saveBatch(r.Dir, done); err != nil {
+				return out, tally, err
+			}
+		}
+		tally.Reasons = reasons
+		return out, tally, tally.Balanced()
+	}
+	var out []Session
+	var reasons []string
+	carried := ""
+	if r.Carry && r.Relay != nil {
+		if carry == nil {
+			return nil, tally, errors.New("no writer was given for the conversation")
+		}
+		c, err := carry(*r.Relay)
+		if err != nil {
+			return nil, tally, err
+		}
+		if c.Original.Year() <= 1 {
+			c.Original = r.Relay.Last
+		}
+		if c.Imported.Year() <= 1 {
+			c.Imported = time.Now().UTC()
+		}
+		out = append(out, c)
+		tally.Written++
+		carried = r.Relay.ID
+		if len(list) == 0 {
+			tally.Source = 1
+		}
+	}
+	seen := false
+	for _, s := range list {
+		if s.ID == carried {
+			seen = true
+			continue
+		}
+		tally.Skipped++
+	}
+	if carried != "" && !seen && len(list) > 0 {
+		tally.Source++
+	}
+	if tally.Skipped > 0 {
+		reasons = append(reasons, "default delivery is L1+L2+L4; full import was not chosen")
+	}
+	if tally.Source == 0 && r.Relay != nil && !r.Carry {
+		tally.Source = 1
+		tally.Skipped = 1
+		reasons = []string{"default delivery is L1+L2+L4; full import was not chosen"}
+	}
+	tally.Reasons = reasons
+	return out, tally, tally.Balanced()
+}

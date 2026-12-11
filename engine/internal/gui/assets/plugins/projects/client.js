@@ -371,6 +371,13 @@ agentferry.plugin("projects", (ctx) => {
       body.append(el("p", "hint", t("This agent already has everything the other one has here.")));
     }
     let carryBox = null;
+    const fullLab = el("label", "pj-switch-carry");
+    const fullBox = el("input");
+    fullBox.type = "checkbox";
+    const fullWords = el("span", "who");
+    fullWords.append(el("span", "name", t("Import every conversation")), el("span", "sub", t("Copies each of this project's conversations into the target. Leave this off for a handoff only.")));
+    fullLab.append(fullBox, fullWords);
+    body.append(fullLab);
     if (plan.relay) {
       const lab = el("label", "pj-switch-carry");
       carryBox = el("input");
@@ -394,16 +401,23 @@ agentferry.plugin("projects", (ctx) => {
     go.textContent = t("Switch to {agent}", { agent: plan.toName });
     go.disabled = !work;
     if (carryBox && !rows.some((it) => it.action === "add" || it.action === "change")) {
-      // the conversation is the only thing to carry: unticking it leaves nothing
-      carryBox.onchange = () => { go.disabled = !carryBox.checked; };
+      // the conversation is the only thing to carry: unticking it leaves nothing,
+      // unless every conversation is being imported
+      const onlyTalk = () => { go.disabled = !fullBox.checked && !carryBox.checked; };
+      carryBox.onchange = onlyTalk;
+      fullBox.onchange = () => { carryBox.disabled = fullBox.checked; onlyTalk(); };
+    } else {
+      fullBox.onchange = () => { if (carryBox) carryBox.disabled = fullBox.checked; };
     }
     go.onclick = async () => {
       go.disabled = true;
       go.classList.add("busy");
       try {
-        const r = await api("projects/switch", { cwd: p.cwd, from: plan.from, to: plan.to, carry: !!carryBox?.checked });
+        const r = await api("projects/switch", { cwd: p.cwd, from: plan.from, to: plan.to, carry: !!carryBox?.checked && !fullBox.checked, full: fullBox.checked });
         closeModal();
-        status(t("Gave this project to {agent}", { agent: plan.toName }), "ok");
+        const tally = r.tally ? t("{source} source, {written} written, {skipped} skipped, {failed} failed", r.tally) : "";
+        const steps = r.steps?.length ? t("{done} of 6 steps", { done: r.steps.filter((s) => s.done).length }) : "";
+        status([t("Gave this project to {agent}", { agent: plan.toName }), steps, tally].filter(Boolean).join(" · "), "ok");
         await load();
         if (r.session) reveal({ agent: r.session.agent, id: r.session.id }, p.cwd);
       } catch (e) {
@@ -468,6 +482,7 @@ agentferry.plugin("projects", (ctx) => {
     const title = p.unattributed ? t("Not attributed") : (p.name || baseName(p.cwd));
     const sub = p.unattributed ? t("No folder was recorded, so these sessions are not filed under a project") : [whereOf(p.cwd), p.remote].filter(Boolean).join(" · ");
     line.append(el("span", "name", title), el("span", "sub sm-path", sub));
+    if (p.fork?.from) line.append(el("span", "note pj-src", t("From {agent}", { agent: agentName(p, p.fork.from) })));
     words.append(line, agentChips(p));
     fold.append(svg(CHEV_R, 10, 1.6), words);
     fold.onclick = () => {
