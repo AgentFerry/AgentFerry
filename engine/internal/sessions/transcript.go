@@ -29,11 +29,14 @@ type Transcript struct {
 	Turns       int `json:"turns,omitempty"`
 	TurnsBefore int `json:"turnsBefore,omitempty"`
 	// Report counts this read. Level is the fidelity it was shown at.
-	Report  SessionReport `json:"report,omitempty"`
-	Level   int           `json:"level,omitempty"`
-	size    int           // characters of Parts' text, kept up as they are added
-	whole   bool
-	project string
+	// Fingerprint is the body the sync compares. A title change does not
+	// move it.
+	Report      SessionReport `json:"report,omitempty"`
+	Level       int           `json:"level,omitempty"`
+	Fingerprint Fingerprint   `json:"fingerprint,omitempty"`
+	size        int           // characters of Parts' text, kept up as they are added
+	whole       bool
+	project     string
 }
 
 // Next is the number of the message a read of the rest starts at (as

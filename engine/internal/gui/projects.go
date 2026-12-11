@@ -156,25 +156,37 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 		remotes := map[string]string{}
 		var loose []sessions.Session
 		for _, s := range list {
-			if s.Cwd == "" {
+			raw := s.Cwd
+			cwd := sessions.CanonicalStorePath(raw)
+			if cwd == "" {
 				loose = append(loose, s)
 				continue
 			}
-			remote, seen := remotes[s.Cwd]
+			remote, seen := remotes[cwd]
 			if !seen {
-				remote = gitRemote(s.Cwd)
-				remotes[s.Cwd] = remote
+				remote = gitRemote(raw)
+				remotes[cwd] = remote
 			}
-			key := s.Cwd
+			key := sessions.ProjectPathKey(raw)
 			if remote != "" {
 				key = "git:" + remote
 			}
 			g := by[key]
+			if g == nil && remote == "" {
+				for k, other := range by {
+					if strings.HasPrefix(k, "git:") {
+						continue
+					}
+					if sessions.SameFile(other.cwd, raw) {
+						g = other
+						key = k
+						break
+					}
+				}
+			}
 			if g == nil {
-				g = &projectGroup{cwd: s.Cwd, remote: remote}
+				g = &projectGroup{cwd: cwd, remote: remote}
 				by[key] = g
-			} else if s.Cwd < g.cwd {
-				g.cwd = s.Cwd
 			}
 			g.ss = append(g.ss, s)
 		}

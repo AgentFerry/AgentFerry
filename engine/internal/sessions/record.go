@@ -223,6 +223,7 @@ func (t *Transcript) finish() {
 		})
 	}
 	t.Report = Report(conv, cites)
+	t.Fingerprint = FingerprintOf(conv)
 }
 
 func preparePart(p Part, project string) Part {
@@ -957,6 +958,16 @@ func linuxAsWSL(p, distro string) string {
 // foldKey is a path key that ignores case, for a volume that does.
 func foldKey(p string) string {
 	return strings.Map(func(r rune) rune { return unicode.ToLower(r) }, CanonicalStorePath(p))
+}
+
+// ProjectPathKey is the key two folders share when they are one project
+// path. Windows and macOS compare it without case. A Linux path keeps its
+// case. The row still shows CanonicalStorePath.
+func ProjectPathKey(p string) string {
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		return foldKey(p)
+	}
+	return CanonicalStorePath(p)
 }
 
 // nativeIDFrom is where each listed agent's session id is read. It is the
