@@ -37,6 +37,7 @@ import (
 	"github.com/tidwall/jsonc"
 
 	"github.com/agentferry/agentferry/engine/internal/library"
+	"github.com/agentferry/agentferry/engine/internal/sessions"
 )
 
 // Item actions a plan shows.
@@ -1030,7 +1031,7 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 	if r.Retry != "" {
 		return retryStep(r, carry)
 	}
-	if r.Project && !HasOfficialList(r.To) {
+	if r.Project && !CanReceiveProject(r.To) {
 		return Applied{}, errors.New(ProjectFerry(r.To, false).Why)
 	}
 	if err := placeDir(&r); err != nil {
@@ -1079,7 +1080,20 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 	}
 	sessionWork := r.Full && len(r.Sessions) > 0 || r.Carry && plan.Relay != nil
 	if !hasWork(plan.Items) && !sessionWork {
-		return Applied{}, errors.New("nothing to switch: the target already has this project's setup")
+		if !r.Project {
+			return Applied{}, errors.New("nothing to switch: the target already has this project's setup")
+		}
+		official, note, err := registerOfficial(r)
+		if err != nil {
+			return Applied{}, err
+		}
+		if official == nil {
+			if note == "" {
+				note = "the target agent's project could not be read back"
+			}
+			return Applied{}, errors.New(note)
+		}
+		return Applied{Result: plan, Official: official, Project: true, Delivery: "project", Steps: ferrySteps(note, true, "project")}, nil
 	}
 	m := &manifest{ID: nextID(r.Dir), At: time.Now(), Dir: r.Dir, From: r.From, To: r.To}
 	written := map[string]bool{}
@@ -1217,7 +1231,9 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 		return fail(errors.New(why))
 	}
 	if official != nil {
-		if p, ok := officialPath(r.Home, r.To); ok {
+		if r.To == "claude-desktop" {
+			m.ListFile, m.ListDir = sessions.DesktopProjectFile(r.Dir), r.Dir
+		} else if p, ok := officialPath(r.Home, r.To); ok {
 			m.ListFile, m.ListDir = p, r.Dir
 		}
 	}

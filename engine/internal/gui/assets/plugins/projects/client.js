@@ -15,6 +15,9 @@ agentferry.plugin("projects", (ctx) => {
   let page = null;
   let data = null;      // /api/projects
   let scan = null;
+  let scanning = false;
+  let prog = null;
+  let progTimer = 0;
   let timelineOn = false;
   let timeline = [];      // /api/sessions/health, the scan status on this page
   let failed = "";
@@ -79,6 +82,16 @@ agentferry.plugin("projects", (ctx) => {
   async function load() {
     if (busy) return;
     busy = true;
+    scanning = true;
+    prog = null;
+    if (view === "projects") draw();
+    const poll = async () => {
+      if (!scanning) return;
+      try { prog = await api("sessions/progress"); } catch { /* the message stays */ }
+      if (scanning && view === "projects") draw();
+      if (scanning) progTimer = setTimeout(poll, 500);
+    };
+    poll();
     try {
       data = await api("projects");
       scan = await api("sessions/health").catch(() => null);
@@ -87,12 +100,13 @@ agentferry.plugin("projects", (ctx) => {
       // an agent the consent no longer lets this page read leaves the list
       // to every agent's
       if (agent && !(data.projects || []).some((p) => p.agents.some((a) => a.agent === agent))) agent = "";
-      if (view === "projects") draw();
     } catch (e) {
       failed = e?.message || String(e);
-      if (view === "projects") draw();
     } finally {
+      scanning = false;
+      clearTimeout(progTimer);
       busy = false;
+      if (view === "projects") draw();
     }
   }
 
@@ -339,7 +353,7 @@ agentferry.plugin("projects", (ctx) => {
   function ferryPick(p) {
     if (p.unattributed || !p.cwd) return null;
     const from = p.latest.agent;
-    const targets = (data?.targets || []).filter((a) => a.project && a.agent && a.agent !== from);
+    const targets = (data?.targets || []).filter((a) => (a.project || a.talk) && a.agent && a.agent !== from);
     if (!targets.length) return null;
     const b = el("button", "sess-pick pj-ferry");
     b.type = "button";
@@ -351,7 +365,7 @@ agentferry.plugin("projects", (ctx) => {
       e.stopPropagation();
       const opts = targets.map((a) => ({
         v: a.agent, name: a.name,
-        note: t("Its own project list, with the conversations"),
+        note: a.project ? t("Its own project list, with the conversations") : t("Conversations only. This agent has no project list to read back."),
         title: t("Ferry this project to {agent}", { agent: a.name }),
       }));
       openProtoMenu(b, opts, "", (to) => {
@@ -377,7 +391,10 @@ agentferry.plugin("projects", (ctx) => {
     const head = el("div", "ehead");
     head.append(el("b", "", t("Ferry this project to {agent}", { agent: plan.toName })));
     const body = el("div", "ebody pj-switch-body");
-    body.append(el("p", "lib-confirm", t("Every conversation in this project is copied into {agent}. The source folder is not removed.", { agent: plan.toName })));
+    const listed = !!(data?.targets || []).find((a) => a.agent === plan.to && a.project);
+    body.append(el("p", "lib-confirm", listed
+      ? t("Every conversation in this project is copied into {agent}. The source folder is not removed.", { agent: plan.toName })
+      : t("Conversations are copied into {agent}. It has no project list agentferry can read back, so this is not a project it lists. The source folder is not removed.", { agent: plan.toName })));
     const mode = el("select", "pj-switch-mode");
     for (const [v, name] of [["share", "Same folder"], ["copy", "Copy the folder"], ["unbound", "A folder of its own"]]) {
       const o = el("option");
@@ -405,7 +422,7 @@ agentferry.plugin("projects", (ctx) => {
     cancel.onclick = () => closeModal();
     const go = el("button", "primary", t("Ferry to {agent}", { agent: plan.toName }));
     go.type = "button";
-    const send = (retry) => api("projects/switch", { cwd: p.cwd, from: plan.from, to: plan.to, project: true, full: true, mode: mode.value, incremental: inc.checked, bidirectional: both.checked, retry });
+    const send = (retry) => api("projects/switch", { cwd: p.cwd, from: plan.from, to: plan.to, project: listed, full: true, mode: mode.value, incremental: inc.checked, bidirectional: both.checked, retry });
     const finish = async (r) => {
       const dir = r.dir || p.cwd;
       open.add(dir);
@@ -418,7 +435,7 @@ agentferry.plugin("projects", (ctx) => {
       go.classList.add("busy");
       try {
         const r = await send("");
-        const undone = (r.steps || []).filter((s) => !s.done);
+        const undone = (r.steps || []).filter((s) => !s.done && (listed || (s.name !== "list" && s.name !== "readback")));
         if (undone.length) {
           const again = el("div", "list");
           for (const s of undone) {
@@ -458,7 +475,9 @@ agentferry.plugin("projects", (ctx) => {
     const when = r.fork && r.fork.at ? shownWhen({ last: r.fork.at }) : "";
     body.append(el("p", "lib-confirm", t("From {agent}", { agent: plan.fromName }) + (when ? " · " + when : "")));
     if (r.tally) body.append(el("p", "", t("{source} source, {written} written, {skipped} skipped, {failed} failed", r.tally)));
-    if (r.official) body.append(el("p", "hint", t("The target agent lists this folder.")));
+    if (r.official && r.official.how === "folder") body.append(el("p", "hint", t("This agent opens this folder as the project.")));
+    else if (r.official) body.append(el("p", "hint", t("The target agent lists this folder.")));
+    else body.append(el("p", "hint", t("Copied as conversations. {agent} does not list this as a project.", { agent: plan.toName })));
     const reasons = r.tally && r.tally.reasons || [];
     if (reasons.length) {
       body.append(el("p", "hint", t("Partial result")));
@@ -831,6 +850,17 @@ agentferry.plugin("projects", (ctx) => {
   // scanLine is the scan status on the Projects page: how many store
   // folders were looked at, how many session files were read, how many
   // were not recognized, and when the scan ran.
+  function scanProgress() {
+    if (!scanning) return null;
+    const p = el("p", "hint pj-scanning");
+    const files = Number(prog && prog.files) || 0;
+    const done = Number(prog && prog.done) || 0;
+    p.textContent = files > 0
+      ? t("Scanning sessions on this computer · {done} of {files} files", { done, files })
+      : t("Scanning sessions on this computer…");
+    return p;
+  }
+
   function scanLine() {
     if (!scan || consentApplies()) return null;
     const dirs = (scan.agents || []).reduce((n, a) => n + ((a.roots || []).length), 0);
@@ -845,7 +875,7 @@ agentferry.plugin("projects", (ctx) => {
   function draw() {
     if (!page) return;
     if (!data && !failed) {
-      page.replaceChildren(head(), body());
+      page.replaceChildren(...[head(), scanProgress(), body()].filter(Boolean));
       return;
     }
     // a new query draws the first page of the list again
@@ -857,7 +887,8 @@ agentferry.plugin("projects", (ctx) => {
     const h = head();
     h.classList.add("pj-head");
     const scanRow = scanLine();
-    page.replaceChildren(h, ...(scanRow ? [scanRow] : []), ...(data && !consentApplies() ? [scopeBar()] : []), body());
+    const progRow = scanProgress();
+    page.replaceChildren(h, ...(progRow ? [progRow] : []), ...(scanRow ? [scanRow] : []), ...(data && !consentApplies() ? [scopeBar()] : []), body());
   }
 
   // redraw draws the list again over the one there, leaving the filter

@@ -82,20 +82,38 @@ type CarryResult struct {
 // convertsTo are the agents a session of an agent can be converted for,
 // in the order they are offered.
 var convertsTo = map[string][]string{
-	"claude":   {"codex", "opencode", "grok", "pi", "omp"},
-	"codex":    {"claude", "opencode", "grok", "pi", "omp"},
-	"opencode": {"claude", "codex", "grok", "pi", "omp"},
-	"grok":     {"claude", "codex", "opencode", "pi", "omp"},
+	"claude":   {"codex", "opencode", "grok", "pi", "omp", "claude-desktop"},
+	"codex":    {"claude", "opencode", "grok", "pi", "omp", "claude-desktop"},
+	"opencode": {"claude", "codex", "grok", "pi", "omp", "claude-desktop"},
+	"grok":     {"claude", "codex", "opencode", "pi", "omp", "claude-desktop"},
 	// a Pi session goes on in omp natively too (carries)
-	"pi":  {"claude", "codex", "opencode", "grok"},
-	"omp": {"claude", "codex", "opencode", "grok", "pi"},
+	"pi":  {"claude", "codex", "opencode", "grok", "claude-desktop"},
+	"omp": {"claude", "codex", "opencode", "grok", "pi", "claude-desktop"},
+	// Desktop's Code and Cowork sessions are Claude Code jsonl.
+	"claude-desktop": {"claude", "codex", "opencode", "grok", "pi", "omp"},
 	// read only: Raft's and Cindy's agents are Pi files their app starts,
 	// and Qoder's CLI keeps Claude Code's form, but no line of agentferry's
 	// would open a session written for them
-	"raft":     {"claude", "codex", "opencode", "grok", "pi"},
-	"cindy":    {"claude", "codex", "opencode", "grok", "pi"},
-	"qoder":    {"claude", "codex", "opencode", "grok", "pi", "omp"},
-	"qoder-cn": {"claude", "codex", "opencode", "grok", "pi", "omp"},
+	"raft":     {"claude", "codex", "opencode", "grok", "pi", "claude-desktop"},
+	"cindy":    {"claude", "codex", "opencode", "grok", "pi", "claude-desktop"},
+	"qoder":    {"claude", "codex", "opencode", "grok", "pi", "omp", "claude-desktop"},
+	"qoder-cn": {"claude", "codex", "opencode", "grok", "pi", "omp", "claude-desktop"},
+}
+
+// CanTakeConversation says a conversation can be written into agent's own
+// store. It does not mean the agent has a project list.
+func CanTakeConversation(agent string) bool {
+	if agent == "claude-desktop" {
+		return true
+	}
+	for _, tos := range convertsTo {
+		for _, to := range tos {
+			if to == agent {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // agentThere says whether an agent is installed: its command, or its folder.
@@ -107,6 +125,8 @@ var convertsTo = map[string][]string{
 var agentThere = func(agent string) bool {
 	dir := ""
 	switch agent {
+	case "claude-desktop":
+		return true
 	case "claude":
 		dir = ClaudeDir()
 	case "codex":
@@ -214,7 +234,7 @@ func CarryOver(s Session, to string) (CarryResult, error) {
 	var items []carryItem
 	var err error
 	switch s.Agent {
-	case "claude", "qoder", "qoder-cn":
+	case "claude", "claude-desktop", "qoder", "qoder-cn":
 		items, err = claudeCarryItems(s.Path)
 	case "codex":
 		items, err = codexCarryItems(s.Path)
@@ -287,8 +307,13 @@ func writeCarryItems(items []carryItem, cwd, title, from, to string) (CarryResul
 	var r CarryResult
 	var err error
 	switch to {
-	case "claude":
+	case "claude", "claude-desktop":
 		r, err = writeClaudeCarry(cwd, items, time.Now())
+		if err == nil && to == "claude-desktop" {
+			if _, werr := WriteDesktopProject(cwd, title, r.ID); werr != nil {
+				err = werr
+			}
+		}
 	case "codex":
 		r, err = writeCodexCarry(CodexDir(), cwd, items, time.Now())
 	case "opencode":

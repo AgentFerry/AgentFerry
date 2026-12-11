@@ -88,6 +88,9 @@ type projectLook struct {
 	// Project is set when this agent has a project list a project ferry
 	// can write and read back.
 	Project bool `json:"project,omitempty"`
+	// Talk is set when a conversation can be written into this agent's
+	// store even if it has no project list.
+	Talk bool `json:"talk,omitempty"`
 }
 
 // projectFromSessions is one row for sessions that share no folder: they
@@ -569,11 +572,16 @@ func switchTargets(projects []projectJSON) []projectLook {
 	seen := map[string]bool{}
 	out := []projectLook{}
 	add := func(id, name, icon string) {
-		if id == "" || seen[id] || !switcher(id) {
+		if id == "" || seen[id] {
+			return
+		}
+		project := projectfork.CanReceiveProject(id)
+		talk := sessions.CanTakeConversation(id)
+		if !switcher(id) && !project && !talk {
 			return
 		}
 		seen[id] = true
-		out = append(out, projectLook{Agent: id, Name: name, Icon: icon, Project: projectfork.HasOfficialList(id)})
+		out = append(out, projectLook{Agent: id, Name: name, Icon: icon, Project: project, Talk: talk})
 	}
 	for _, a := range agent.Detected() {
 		add(a.ID, a.SharedName(), a.Icon)

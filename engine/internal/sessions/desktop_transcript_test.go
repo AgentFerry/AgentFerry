@@ -14,6 +14,36 @@ import (
 
 // Claude Desktop sessions are Claude Code jsonl under either store folder
 // Desktop has used. Both are listed as claude-desktop and can be read.
+func TestDesktopProjectRecordIsWhatDesktopLists(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	old := desktopdir.OS
+	t.Cleanup(func() { desktopdir.OS = old })
+	for _, goos := range []string{"linux", "darwin", "windows"} {
+		t.Run(goos, func(t *testing.T) {
+			desktopdir.OS = goos
+			if goos == "windows" {
+				t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
+				t.Setenv("LOCALAPPDATA", filepath.Join(home, "AppData", "Local"))
+			}
+			dir := filepath.Join(t.TempDir(), "Work")
+			if _, err := WriteDesktopProject(dir, "Work", "cli-1"); err != nil {
+				t.Fatal(err)
+			}
+			var found bool
+			for _, p := range DesktopListedProjects() {
+				if filepath.Clean(p) == filepath.Clean(dir) {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatalf("Desktop's records do not list %s: %v", dir, DesktopListedProjects())
+			}
+		})
+	}
+}
+
 func TestDesktopProjectTranscript(t *testing.T) {
 	setup(t)
 	data := t.TempDir()

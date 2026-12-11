@@ -86,7 +86,14 @@ func retryStep(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 
 func confirmList(r Request) error {
 	if !HasOfficialList(r.To) {
-		return errors.New(ProjectFerry(r.To, false).Why)
+		_, note, err := readFolderProject(r)
+		if err != nil {
+			return err
+		}
+		if note != "" {
+			return errors.New(note)
+		}
+		return nil
 	}
 	listed, err := ReadOfficial(r.Home, r.To)
 	if err != nil {

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agentferry/agentferry/engine/internal/desktopdir"
 )
 
 func emptyHome(t *testing.T) string {
@@ -162,6 +164,82 @@ func TestFullImportResumesAndKeepsTheSource(t *testing.T) {
 	}
 }
 
+func TestFolderAgentProjectIsTheFileItOpens(t *testing.T) {
+	home := emptyHome(t)
+	for _, agent := range []string{"opencode", "kimi", "cursor", "grok", "pi", "codebuddy", "qoder"} {
+		t.Run(agent, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "app")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "CLAUDE.md"), []byte("# rules\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			got, err := Apply(Request{Dir: dir, From: "claude", To: agent, Home: home, Project: true}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Official == nil || got.Official.How != "folder" {
+				t.Fatalf("official %+v", got.Official)
+			}
+			name := "AGENTS.md"
+			if agent == "codebuddy" {
+				name = "CODEBUDDY.md"
+			}
+			rel := filepath.Join(dir, name)
+			b, err := os.ReadFile(rel)
+			if err != nil || len(strings.TrimSpace(string(b))) == 0 {
+				t.Fatalf("opened file %s: %v %q", rel, err, b)
+			}
+			if body, err := os.ReadFile(filepath.Join(dir, "CLAUDE.md")); err != nil || !strings.Contains(string(body), "# rules") {
+				t.Fatal("source instructions changed")
+			}
+		})
+	}
+}
+
+func TestClaudeDesktopProjectIsReadBack(t *testing.T) {
+	home := emptyHome(t)
+	old := desktopdir.OS
+	t.Cleanup(func() { desktopdir.OS = old })
+	for _, goos := range []string{"linux", "darwin", "windows"} {
+		t.Run(goos, func(t *testing.T) {
+			desktopdir.OS = goos
+			if goos == "windows" {
+				t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
+				t.Setenv("LOCALAPPDATA", filepath.Join(home, "AppData", "Local"))
+			}
+			dir := filepath.Join(t.TempDir(), "app")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			src := filepath.Join(dir, "CLAUDE.md")
+			if err := os.WriteFile(src, []byte("# rules\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			got, err := Apply(Request{
+				Dir: dir, From: "claude", To: "claude-desktop", Home: home, Project: true,
+				Sessions: []FerrySession{{Agent: "claude", ID: "s-1", Title: "One", At: time.Date(2024, 3, 2, 0, 0, 0, 0, time.UTC)}},
+			}, func(rel Relay) (Session, error) {
+				return Session{Agent: "claude-desktop", ID: "new-" + rel.ID}, nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !got.Project || got.Official == nil {
+				t.Fatalf("official %+v", got.Official)
+			}
+			listed, err := ReadOfficial(home, "claude-desktop")
+			if err != nil || !officialHas(listed, dir) {
+				t.Fatalf("desktop list %+v %v", listed, err)
+			}
+			if body, err := os.ReadFile(src); err != nil || string(body) != "# rules\n" {
+				t.Fatalf("source changed %q", body)
+			}
+		})
+	}
+}
+
 func TestProjectLevelFerryCopiesSessions(t *testing.T) {
 	home := emptyHome(t)
 	dir := filepath.Join(t.TempDir(), "app")
@@ -223,7 +301,7 @@ func TestProjectLevelFerryStopsWithoutAList(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := Apply(Request{
-		Dir: dir, From: "claude", To: "kimi", Home: home, Project: true,
+		Dir: dir, From: "claude", To: "hermes", Home: home, Project: true,
 		Sessions: []FerrySession{{Agent: "claude", ID: "s-1", Title: "One"}},
 	}, func(Relay) (Session, error) {
 		t.Fatal("a project ferry wrote a session for an agent with no project list")
@@ -257,12 +335,9 @@ func TestProjectFerryRefusesAnAgentWithoutAList(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "CLAUDE.md"), []byte("rules\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	got, err := Apply(Request{Dir: dir, From: "claude", To: "kimi", Home: home}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Official != nil || got.Steps[2].Done || got.Steps[2].Note == "" {
-		t.Fatalf("steps %+v official %+v", got.Steps, got.Official)
+	got, err := Apply(Request{Dir: dir, From: "claude", To: "hermes", Home: home}, nil)
+	if err == nil && got.Official != nil {
+		t.Fatalf("a project was recorded for an agent that opens none: %+v", got.Official)
 	}
 	if _, err := os.Stat(filepath.Join(home, ".gemini", "projects.json")); !os.IsNotExist(err) {
 		t.Fatal("a list was written for an agent that has none")

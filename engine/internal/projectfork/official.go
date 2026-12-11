@@ -11,6 +11,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/agentferry/agentferry/engine/internal/library"
+	"github.com/agentferry/agentferry/engine/internal/sessions"
 )
 
 // errAlreadyFerried is a write that found its own loop mark and the same
@@ -24,15 +27,32 @@ type Step struct {
 	Note string `json:"note,omitempty"`
 }
 
-// Official is one folder as the target agent lists it.
+// Official is one folder as the target agent lists or opens it.
+// How is "list" when the agent's own project list names the folder, and
+// "folder" when the agent treats the working directory as the project and
+// the file it opens there was read back.
 type Official struct {
 	Agent string `json:"agent"`
 	Path  string `json:"path"`
 	Name  string `json:"name,omitempty"`
+	How   string `json:"how,omitempty"`
+}
+
+// CanReceiveProject says a project ferry can leave something this agent
+// itself lists or opens: its project list, or a file in the working
+// directory that it reads.
+func CanReceiveProject(agent string) bool {
+	if HasOfficialList(agent) {
+		return true
+	}
+	return library.ProjectInstrFile(agent) != "" || library.ProjectMCPFile(agent) != ""
 }
 
 // HasOfficialList says agentferry knows a project list this agent reads.
 func HasOfficialList(agent string) bool {
+	if agent == "claude-desktop" {
+		return true
+	}
 	_, ok := officialPath(".", agent)
 	return ok
 }
@@ -79,6 +99,13 @@ func officialPath(home, agent string) (string, bool) {
 // ReadOfficial reads the target agent's own project list. It does not
 // look at agentferry's Projects page.
 func ReadOfficial(home, agent string) ([]Official, error) {
+	if agent == "claude-desktop" {
+		var out []Official
+		for _, p := range sessions.DesktopListedProjects() {
+			out = append(out, Official{Agent: agent, Path: p, Name: filepath.Base(p), How: "list"})
+		}
+		return out, nil
+	}
 	path, ok := officialPath(home, agent)
 	if !ok {
 		return nil, fmt.Errorf("%s", ProjectFerry(agent, false).Why)
@@ -118,23 +145,32 @@ func ReadOfficial(home, agent string) ([]Official, error) {
 		for p, name := range m.Projects {
 			out = append(out, Official{Agent: agent, Path: p, Name: name})
 		}
+		for i := range out {
+			out[i].How = "list"
+		}
 		return out, nil
 	case "codex":
-		return codexProjects(b), nil
+		out := codexProjects(b)
+		for i := range out {
+			out[i].How = "list"
+		}
+		return out, nil
 	default:
 		return nil, fmt.Errorf("%s", ProjectFerry(agent, false).Why)
 	}
 }
 
 func registerOfficial(r Request) (*Official, string, error) {
-	cap := ProjectFerry(r.To, HasOfficialList(r.To))
-	if !cap.Project {
-		return nil, cap.Why, nil
+	if !HasOfficialList(r.To) {
+		return readFolderProject(r)
 	}
-	if r.Home == "" && os.Getenv("CLAUDE_CONFIG_DIR") == "" {
+	if r.To != "claude-desktop" && r.Home == "" && os.Getenv("CLAUDE_CONFIG_DIR") == "" {
 		return nil, "no home was given, so the target agent's project list was not written", nil
 	}
 	prevPath, _ := officialPath(r.Home, r.To)
+	if r.To == "claude-desktop" {
+		prevPath = sessions.DesktopProjectFile(r.Dir)
+	}
 	prev, _ := os.ReadFile(prevPath)
 	if err := writeOfficial(r.Home, r.To, r.Dir); err != nil {
 		return nil, "", err
@@ -152,7 +188,40 @@ func registerOfficial(r Request) (*Official, string, error) {
 		return nil, "", errors.New("the target agent's project list does not show this folder")
 	}
 	name := filepath.Base(r.Dir)
-	return &Official{Agent: r.To, Path: r.Dir, Name: name}, "", nil
+	return &Official{Agent: r.To, Path: r.Dir, Name: name, How: "list"}, "", nil
+}
+
+// readFolderProject checks the file in the working directory that this
+// agent opens. Agents that keep no separate project list are not given
+// one. A missing file is written under the name the agent already reads,
+// then read back.
+func readFolderProject(r Request) (*Official, string, error) {
+	rel := library.ProjectInstrFile(r.To)
+	if rel == "" {
+		rel = library.ProjectMCPFile(r.To)
+	}
+	if rel == "" {
+		return nil, ProjectFerry(r.To, false).Why, nil
+	}
+	path := filepath.Join(r.Dir, filepath.FromSlash(rel))
+	b, err := os.ReadFile(path)
+	if err != nil || len(strings.TrimSpace(string(b))) == 0 {
+		body := strings.TrimSpace(r.Seed)
+		if body == "" {
+			body = "# " + filepath.Base(r.Dir)
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return nil, "", err
+		}
+		if err := os.WriteFile(path, []byte(body+"\n"), 0o644); err != nil {
+			return nil, "", err
+		}
+		b, err = os.ReadFile(path)
+		if err != nil || len(strings.TrimSpace(string(b))) == 0 {
+			return nil, "", errors.New("the file this agent opens in the project could not be read back")
+		}
+	}
+	return &Official{Agent: r.To, Path: r.Dir, Name: filepath.Base(r.Dir), How: "folder"}, "", nil
 }
 
 func officialHas(list []Official, dir string) bool {
@@ -182,6 +251,10 @@ func projectPathsEqual(goos, a, b string) bool {
 }
 
 func writeOfficial(home, agent, dir string) error {
+	if agent == "claude-desktop" {
+		_, err := sessions.WriteDesktopProject(dir, filepath.Base(dir), "")
+		return err
+	}
 	path, ok := officialPath(home, agent)
 	if !ok {
 		return fmt.Errorf("%s", ProjectFerry(agent, false).Why)
@@ -326,6 +399,13 @@ func dropOfficial(agent, path, dir string) error {
 	}
 	if agent == "codex" {
 		return os.WriteFile(path, []byte(dropCodexTable(string(b), dir)), 0o600)
+	}
+	if agent == "claude-desktop" {
+		err := os.Remove(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return err
 	}
 	var root map[string]json.RawMessage
 	if json.Unmarshal(b, &root) != nil || root["projects"] == nil {

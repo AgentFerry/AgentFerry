@@ -1,6 +1,8 @@
 package sessions
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -10,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentferry/agentferry/engine/internal/desktopdir"
 	"github.com/agentferry/agentferry/engine/internal/filememo"
 )
 
@@ -94,6 +97,102 @@ func DesktopProjects(ids []string) map[string]DesktopProject {
 	for _, id := range ids {
 		if p, ok := desktopTitles.folders[id]; ok && p.Cwd != "" {
 			out[id] = p
+		}
+	}
+	return out
+}
+
+// desktopFerryRoot is the Desktop data folder a ferry record is written in:
+// the first folder Desktop's readers walk, or the platform default when
+// none has been created yet.
+func desktopFerryRoot() string {
+	if dirs := DesktopDataDirs(); len(dirs) > 0 && dirs[0] != "" {
+		return dirs[0]
+	}
+	return desktopdir.Here().Data
+}
+
+// DesktopProjectFile is the local_*.json a project ferry writes for dir.
+// Desktop lists the folder from userSelectedFolders in that record.
+func DesktopProjectFile(dir string) string {
+	sum := sha256.Sum256([]byte(filepath.Clean(dir)))
+	id := hex.EncodeToString(sum[:8])
+	return filepath.Join(desktopFerryRoot(), "claude-code-sessions", "agentferry", "org", "local_"+id+".json")
+}
+
+// WriteDesktopProject writes the session record Desktop already reads, then
+// reads it back. cliID is the Claude Code session id when there is one.
+func WriteDesktopProject(dir, title, cliID string) (string, error) {
+	path := DesktopProjectFile(dir)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return "", err
+	}
+	id := strings.TrimSuffix(filepath.Base(path), ".json")
+	if cliID == "" {
+		cliID = strings.TrimPrefix(id, "local_")
+	}
+	if title == "" {
+		title = filepath.Base(dir)
+	}
+	rec := desktopTitle{
+		Session: id, CLI: cliID, Title: title,
+		Folders: []string{dir},
+		Mounts:  map[string]string{dir: filepath.Base(dir)},
+	}
+	b, err := json.MarshalIndent(rec, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(path, append(b, '\n'), 0o644); err != nil {
+		return "", err
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	var back desktopTitle
+	if json.Unmarshal(got, &back) != nil || !desktopFolderListed(back.Folders, dir) {
+		return "", errors.New("Claude Desktop's session record does not list this folder")
+	}
+	desktopTitles.Lock()
+	desktopTitles.names = nil
+	desktopTitles.Unlock()
+	return path, nil
+}
+
+func desktopFolderListed(folders []string, dir string) bool {
+	for _, f := range folders {
+		if f == dir || filepath.Clean(f) == filepath.Clean(dir) {
+			return true
+		}
+	}
+	return false
+}
+
+// DesktopListedProjects are the folders named in Desktop's own session
+// records (userSelectedFolders), on every data folder it uses.
+func DesktopListedProjects() []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, root := range DesktopDataDirs() {
+		for _, kind := range desktopSessionKinds {
+			for _, path := range coworkPaths(filepath.Join(root, kind), "local_*.json", 1, 5) {
+				b, err := os.ReadFile(path)
+				if err != nil {
+					continue
+				}
+				var d desktopTitle
+				if json.Unmarshal(b, &d) != nil {
+					continue
+				}
+				for _, folder := range d.Folders {
+					if folder == "" || seen[filepath.Clean(folder)] {
+						continue
+					}
+					seen[filepath.Clean(folder)] = true
+					out = append(out, folder)
+				}
+			}
 		}
 	}
 	return out
