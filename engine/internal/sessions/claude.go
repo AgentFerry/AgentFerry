@@ -3,6 +3,7 @@ package sessions
 import (
 	"bytes"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -12,6 +13,57 @@ import (
 
 	"github.com/agentferry/agentferry/engine/internal/lazyre"
 )
+
+// AppendCustomTitle adds Claude Code's custom-title line at the end of
+// path. The lines already in the file are not rewritten. A file that
+// already ends with this title is left as it is. Other agents are not
+// renamed here: their title is not a line that can be appended.
+func AppendCustomTitle(path, id, title string) error {
+	title = strings.TrimSpace(title)
+	if path == "" || id == "" || title == "" {
+		return nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	for i := len(b); i > 0; {
+		j := bytes.LastIndexByte(b[:i], '\n')
+		line := bytes.TrimSpace(b[j+1 : i])
+		i = j
+		if len(line) == 0 {
+			continue
+		}
+		var rec struct {
+			Type        string `json:"type"`
+			CustomTitle string `json:"customTitle"`
+			SessionID   string `json:"sessionId"`
+		}
+		if json.Unmarshal(line, &rec) != nil || rec.Type != "custom-title" {
+			break
+		}
+		if rec.CustomTitle == title && rec.SessionID == id {
+			return nil
+		}
+		break
+	}
+	line, err := json.Marshal(map[string]string{"type": "custom-title", "customTitle": title, "sessionId": id})
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if len(b) > 0 && !bytes.HasSuffix(b, []byte("\n")) {
+		if _, err := f.Write([]byte("\n")); err != nil {
+			return err
+		}
+	}
+	_, err = f.Write(append(line, '\n'))
+	return err
+}
 
 // Claude Code writes one line per event: the prompts as "user" lines, each
 // block of a reply as an "assistant" line carrying the whole message's

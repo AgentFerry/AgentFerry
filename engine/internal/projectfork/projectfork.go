@@ -1377,6 +1377,11 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 					reason = "metadata last-write-wins; the other title is kept"
 				}
 				_ = saveLink(r.Dir, saved)
+				if kind == "meta" {
+					if err := writeClaudeTitles(r.From, r.To, saved.Meta); err != nil {
+						return Applied{}, err
+					}
+				}
 				return Applied{Tally: Tally{Source: len(r.Sessions), Skipped: len(r.Sessions), Reasons: []string{reason}}}, nil
 			}
 			note := "both sides changed; nothing was written"
@@ -1676,6 +1681,24 @@ func forgetFile(dir string, files []fileRec, rel string) []fileRec {
 // ensureFerryMark writes the source where the target shows it: the
 // instruction file it opens, or, when it has none, a project skill it
 // lists. The shared folder is not renamed.
+func writeClaudeTitles(from, to string, wins []MetaWin) error {
+	for _, w := range wins {
+		for _, agent := range []string{from, to} {
+			if agent != "claude" && agent != "claude-desktop" {
+				continue
+			}
+			s, ok := sessions.Find(agent, w.ID)
+			if !ok || s.Path == "" {
+				continue
+			}
+			if err := sessions.AppendCustomTitle(s.Path, s.ID, w.Title); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func ensureFerryMark(dir, from, to string) error {
 	if err := ensureFerryNote(dir, from, to); err != nil {
 		return err

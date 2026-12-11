@@ -1,6 +1,7 @@
 package sessions
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
@@ -33,5 +34,27 @@ func TestSessionTitles(t *testing.T) {
 	f.Close()
 	if got := List(0)[1].Title; got != "Login, renamed" {
 		t.Fatalf("claude: the name it was renamed to: %q", got)
+	}
+}
+
+func TestAppendCustomTitleLeavesTheConversation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s.jsonl")
+	body := []byte("{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hello\"},\"sessionId\":\"s-1\"}\n")
+	if err := os.WriteFile(path, body, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := AppendCustomTitle(path, "s-1", "Later"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || !bytes.HasPrefix(got, body) || !bytes.Contains(got, []byte(`"customTitle":"Later"`)) {
+		t.Fatalf("%s %v", got, err)
+	}
+	if err := AppendCustomTitle(path, "s-1", "Later"); err != nil {
+		t.Fatal(err)
+	}
+	again, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(got, again) {
+		t.Fatal("the same title was appended again")
 	}
 }
