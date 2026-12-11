@@ -256,6 +256,11 @@ func projectPathsEqual(goos, a, b string) bool {
 
 func writeOfficial(home, agent, dir string) error {
 	if agent == "claude-desktop" {
+		// Conversations already wrote one record each. A folder record
+		// would reuse one filename and drop their cliSessionId.
+		if len(sessions.DesktopLinkedIDs(dir)) > 0 {
+			return nil
+		}
 		_, err := sessions.WriteDesktopProject(dir, filepath.Base(dir), "")
 		return err
 	}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/agentferry/agentferry/engine/internal/desktopdir"
+	"github.com/agentferry/agentferry/engine/internal/sessions"
 )
 
 func emptyHome(t *testing.T) string {
@@ -254,6 +255,138 @@ func TestClaudeDesktopProjectIsReadBack(t *testing.T) {
 			}
 			if strings.Contains(string(b), "cliSessionId") {
 				t.Fatal("cliSessionId without a conversation jsonl")
+			}
+		})
+	}
+}
+
+func TestClaudeDesktopFerryKeepsEachConversation(t *testing.T) {
+	home := emptyHome(t)
+	old := desktopdir.OS
+	t.Cleanup(func() { desktopdir.OS = old })
+	ids := []string{
+		"11111111-1111-4111-8111-111111111111",
+		"22222222-2222-4222-8222-222222222222",
+	}
+	places := []struct {
+		name, goos string
+		msix       bool
+	}{
+		{"linux", "linux", false},
+		{"darwin", "darwin", false},
+		{"windows", "windows", false},
+		{"windows-msix", "windows", true},
+	}
+	for _, place := range places {
+		t.Run(place.name, func(t *testing.T) {
+			desktopdir.OS = place.goos
+			if place.goos == "linux" {
+				t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+			}
+			if place.goos == "windows" {
+				t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
+				t.Setenv("LOCALAPPDATA", filepath.Join(home, "AppData", "Local"))
+			}
+			seedDesktopAccount(t, home, place.goos)
+			account := desktopAccountFor(t, home, place.goos)
+			if place.msix {
+				oldAt := time.Unix(1_700_000_000, 0)
+				if err := os.Chtimes(filepath.Join(account, "local_existing.json"), oldAt, oldAt); err != nil {
+					t.Fatal(err)
+				}
+				account = filepath.Join(home, "AppData", "Local", "Packages", "Claude_pzs8sxrjxfjjc", "LocalCache", "Roaming", "Claude", "claude-code-sessions", "acct", "org")
+				if err := os.MkdirAll(account, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				body := []byte(`{"sessionId":"local_existing","cliSessionId":"existing","cwd":"/tmp/old","originCwd":"/tmp/old","createdAt":1700000000000,"lastActivityAt":1700000000000,"isArchived":false,"title":"Old"}`)
+				kept := filepath.Join(account, "local_existing.json")
+				if err := os.WriteFile(kept, body, 0o644); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chtimes(kept, time.Unix(1_800_000_000, 0), time.Unix(1_800_000_000, 0)); err != nil {
+					t.Fatal(err)
+				}
+				state := filepath.Join(home, "AppData", "Local", "Packages", "Claude_pzs8sxrjxfjjc", "LocalCache", "Roaming", "Claude", "Local State")
+				if err := os.MkdirAll(filepath.Dir(state), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(state, []byte("{}"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			dir := filepath.Join(t.TempDir(), "app")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "CLAUDE.md"), []byte("# rules\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			var sessionsIn []FerrySession
+			for _, id := range ids {
+				sessionsIn = append(sessionsIn, FerrySession{Agent: "claude", ID: id, Title: "Chat " + id[:8], At: time.Date(2024, 3, 2, 0, 0, 0, 0, time.UTC)})
+			}
+			_, err := Apply(Request{
+				Dir: dir, From: "claude", To: "claude-desktop", Home: home, Project: true,
+				Sessions: sessionsIn,
+			}, func(rel Relay) (Session, error) {
+				jsonl := filepath.Join(home, ".claude", "projects", "app", rel.ID+".jsonl")
+				if err := os.MkdirAll(filepath.Dir(jsonl), 0o755); err != nil {
+					return Session{}, err
+				}
+				if err := os.WriteFile(jsonl, []byte("{}\n"), 0o644); err != nil {
+					return Session{}, err
+				}
+				if _, err := sessions.WriteDesktopProject(dir, rel.Title, rel.ID); err != nil {
+					return Session{}, err
+				}
+				return Session{Agent: "claude-desktop", ID: rel.ID, Path: jsonl}, nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, id := range ids {
+				b, err := os.ReadFile(filepath.Join(account, "local_"+id+".json"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				text := string(b)
+				for _, want := range []string{`"cliSessionId": "` + id + `"`, `"cwd"`, `"originCwd"`, `"title": "Chat ` + id[:8] + `"`, `"createdAt"`, `"lastActivityAt"`} {
+					if !strings.Contains(text, want) {
+						t.Fatalf("%s missing %s in %s", id, want, text)
+					}
+				}
+			}
+			ents, err := os.ReadDir(account)
+			if err != nil {
+				t.Fatal(err)
+			}
+			n := 0
+			for _, e := range ents {
+				if !strings.HasPrefix(e.Name(), "local_") || !strings.HasSuffix(e.Name(), ".json") {
+					continue
+				}
+				n++
+				if e.Name() == "local_existing.json" {
+					continue
+				}
+				b, err := os.ReadFile(filepath.Join(account, e.Name()))
+				if err != nil || !strings.Contains(string(b), `"cliSessionId"`) {
+					t.Fatalf("a folder record replaced a conversation: %s %s", e.Name(), b)
+				}
+			}
+			if n != 3 {
+				t.Fatalf("%d desktop records, want the two conversations and the one already there", n)
+			}
+			if _, err := Undo(dir, ""); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(filepath.Join(account, "local_existing.json")); err != nil {
+				t.Fatal("undo removed a record this ferry did not create")
+			}
+			for _, id := range ids {
+				if _, err := os.Stat(filepath.Join(account, "local_"+id+".json")); !os.IsNotExist(err) {
+					t.Fatalf("undo left %s: %v", id, err)
+				}
 			}
 		})
 	}

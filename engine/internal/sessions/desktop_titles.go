@@ -222,10 +222,93 @@ func claudeJSONLExists(id string) bool {
 	return err == nil && len(matches) > 0
 }
 
+// desktopRecordName is the file Desktop lists for one carried conversation
+// when cliID is that conversation's Claude Code jsonl, and otherwise the
+// one folder record used when no conversation was written.
+func desktopRecordName(dir, cliID string) string {
+	if cliID != "" && claudeJSONLExists(cliID) {
+		return "local_" + cliID + ".json"
+	}
+	return desktopLocalName(dir)
+}
+
+// DesktopLinkedIDs are the cliSessionIds in the signed-in account folder
+// whose cwd is dir and whose Claude Code jsonl is still on disk.
+func DesktopLinkedIDs(dir string) []string {
+	account, err := desktopAccountDir()
+	if err != nil {
+		return nil
+	}
+	ents, err := os.ReadDir(account)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range ents {
+		if !localSessionFile(e.Name(), e.IsDir()) {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(account, e.Name()))
+		if err != nil {
+			continue
+		}
+		var rec struct {
+			CLI    string `json:"cliSessionId"`
+			Cwd    string `json:"cwd"`
+			Origin string `json:"originCwd"`
+		}
+		if json.Unmarshal(b, &rec) != nil || rec.CLI == "" || !claudeJSONLExists(rec.CLI) {
+			continue
+		}
+		folder := rec.Cwd
+		if folder == "" {
+			folder = rec.Origin
+		}
+		if desktopPathsEqual(folder, dir) {
+			out = append(out, rec.CLI)
+		}
+	}
+	return out
+}
+
+// DesktopFerryFiles are the Desktop records a ferry of dir should undo:
+// one file per carried conversation id, or the single folder record when
+// no conversation was written. Other records in the account folder are
+// left out.
+func DesktopFerryFiles(dir string, ids []string) []string {
+	account, err := desktopAccountDir()
+	if err != nil {
+		return nil
+	}
+	var out []string
+	seen := map[string]bool{}
+	add := func(p string) {
+		if seen[p] {
+			return
+		}
+		if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() {
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
+	for _, id := range ids {
+		if id == "" || strings.ContainsAny(id, `/\:`) {
+			continue
+		}
+		add(filepath.Join(account, "local_"+id+".json"))
+	}
+	if len(out) == 0 {
+		add(filepath.Join(account, desktopLocalName(dir)))
+	}
+	return out
+}
+
 // WriteDesktopProject writes a Code-tab session record into the signed-in
-// account folder, then reads that same folder back. cliID is stored only
-// when it is the id of a Claude Code jsonl already on disk. No account
-// folder is invented.
+// account folder, then reads that same folder back. A carried conversation
+// is its own file, named from the Claude Code jsonl id, and cliSessionId
+// points at that jsonl. A ferry with no conversation writes one folder
+// record and leaves cliSessionId unset. A record that already points at a
+// jsonl is not overwritten by a folder record. No account folder is invented.
 func WriteDesktopProject(dir, title, cliID string) (string, error) {
 	account, err := desktopAccountDir()
 	if err != nil {
@@ -234,7 +317,17 @@ func WriteDesktopProject(dir, title, cliID string) (string, error) {
 	if !claudeJSONLExists(cliID) {
 		cliID = ""
 	}
-	path := filepath.Join(account, desktopLocalName(dir))
+	path := filepath.Join(account, desktopRecordName(dir, cliID))
+	if cliID == "" {
+		if b, err := os.ReadFile(path); err == nil {
+			var existing struct {
+				CLI string `json:"cliSessionId"`
+			}
+			if json.Unmarshal(b, &existing) == nil && existing.CLI != "" && claudeJSONLExists(existing.CLI) {
+				return path, nil
+			}
+		}
+	}
 	id := strings.TrimSuffix(filepath.Base(path), ".json")
 	if title == "" {
 		title = filepath.Base(dir)

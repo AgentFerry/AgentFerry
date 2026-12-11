@@ -953,6 +953,9 @@ type manifest struct {
 	// folder written into it. Undo takes that entry back out.
 	ListFile string `json:"listFile,omitempty"`
 	ListDir  string `json:"listDir,omitempty"`
+	// DesktopFiles are the Claude Desktop records this ferry created.
+	// Undo removes these and leaves every other record in the account folder.
+	DesktopFiles []string `json:"desktopFiles,omitempty"`
 }
 
 // Apply makes a switch: the plan's additions and changes are written, the
@@ -1209,9 +1212,14 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 	if err != nil {
 		return fail(err)
 	}
+	var carriedIDs []string
 	for _, c := range carried {
 		rec := relayRec{Agent: c.Agent, ID: c.ID, Path: c.Path, Command: c.Command}
 		m.Carried = append(m.Carried, rec)
+		carriedIDs = append(carriedIDs, c.ID)
+	}
+	if r.To == "claude-desktop" {
+		m.DesktopFiles = sessions.DesktopFerryFiles(r.Dir, carriedIDs)
 	}
 	if len(m.Carried) > 0 {
 		m.Relay = &m.Carried[0]
@@ -1232,7 +1240,8 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 	}
 	if official != nil {
 		if r.To == "claude-desktop" {
-			m.ListFile, m.ListDir = sessions.DesktopProjectFile(r.Dir), r.Dir
+			m.DesktopFiles = sessions.DesktopFerryFiles(r.Dir, carriedIDs)
+			m.ListDir = r.Dir
 		} else if p, ok := officialPath(r.Home, r.To); ok {
 			m.ListFile, m.ListDir = p, r.Dir
 		}
@@ -1530,8 +1539,8 @@ func Undo(dir, id string) (UndoResult, error) {
 			}
 		}
 	}
-	if m.ListFile != "" && m.ListDir != "" {
-		_ = dropOfficial(m.To, m.ListFile, m.ListDir)
+	if err := dropFerryList(m); err != nil {
+		return res, err
 	}
 	if err := os.Remove(filepath.Join(dir, filepath.FromSlash(forksDir), m.ID+".json")); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return res, err
@@ -1543,6 +1552,23 @@ func Undo(dir, id string) (UndoResult, error) {
 	_ = os.Remove(linkPath(dir))
 	_ = os.Remove(filepath.Join(dir, metaDir))
 	return res, nil
+}
+
+// dropFerryList removes the project-list entry this ferry wrote, or, for
+// Claude Desktop, only the session records this ferry created.
+func dropFerryList(m *manifest) error {
+	if m.To == "claude-desktop" && len(m.DesktopFiles) > 0 {
+		for _, p := range m.DesktopFiles {
+			if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
+		}
+		return nil
+	}
+	if m.ListFile != "" && m.ListDir != "" {
+		return dropOfficial(m.To, m.ListFile, m.ListDir)
+	}
+	return nil
 }
 
 // rollback puts back what a partly made switch wrote, best effort.
@@ -1574,9 +1600,7 @@ func rollback(dir string, m *manifest) error {
 			_ = os.Remove(c.Path)
 		}
 	}
-	if m.ListFile != "" && m.ListDir != "" {
-		_ = dropOfficial(m.To, m.ListFile, m.ListDir)
-	}
+	_ = dropFerryList(m)
 	_ = os.RemoveAll(filepath.Join(dir, filepath.FromSlash(backupDir), m.ID))
 	return nil
 }
