@@ -75,6 +75,13 @@ type Store interface {
 	// Tombstones is what was removed from the account's computers after since
 	// (all of it when since is zero), so a client can drop the copies it took.
 	Tombstones(ctx context.Context, accountID string, since time.Time) ([]proto.Tombstone, error)
+	// ExpireTombstones deletes removals older than before. It returns how
+	// many rows went.
+	ExpireTombstones(ctx context.Context, accountID string, before time.Time) (int, error)
+	// MetaEvents are title changes after since.
+	MetaEvents(ctx context.Context, accountID string, since time.Time) ([]proto.MetaEvent, error)
+	// Conflicts are conversations two computers hold with different hashes.
+	Conflicts(ctx context.Context, accountID string) ([]proto.Conflict, error)
 	// Projects is every project of the account, or one device's when device
 	// is not "".
 	Projects(ctx context.Context, accountID, deviceID string) ([]proto.Project, error)

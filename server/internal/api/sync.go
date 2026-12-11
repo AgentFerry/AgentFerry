@@ -66,12 +66,42 @@ func (s *Server) tombstones(rw http.ResponseWriter, r *http.Request) {
 		}
 		since = t
 	}
+	_, _ = s.Store.ExpireTombstones(r.Context(), c.Account.ID, time.Now().Add(-proto.TombstoneRetention))
 	out, err := s.Store.Tombstones(r.Context(), c.Account.ID, since)
 	if err != nil {
 		writeErr(rw, http.StatusInternalServerError, "the removals could not be listed")
 		return
 	}
 	writeJSON(rw, http.StatusOK, map[string]any{"tombstones": out})
+}
+
+func (s *Server) meta(rw http.ResponseWriter, r *http.Request) {
+	c := callOf(r)
+	var since time.Time
+	if q := r.URL.Query().Get("since"); q != "" {
+		t, err := time.Parse(time.RFC3339, q)
+		if err != nil {
+			writeErr(rw, http.StatusBadRequest, "since is an RFC 3339 time")
+			return
+		}
+		since = t
+	}
+	out, err := s.Store.MetaEvents(r.Context(), c.Account.ID, since)
+	if err != nil {
+		writeErr(rw, http.StatusInternalServerError, "the title changes could not be listed")
+		return
+	}
+	writeJSON(rw, http.StatusOK, map[string]any{"events": out})
+}
+
+func (s *Server) conflicts(rw http.ResponseWriter, r *http.Request) {
+	c := callOf(r)
+	out, err := s.Store.Conflicts(r.Context(), c.Account.ID)
+	if err != nil {
+		writeErr(rw, http.StatusInternalServerError, "the conflicts could not be listed")
+		return
+	}
+	writeJSON(rw, http.StatusOK, map[string]any{"conflicts": out})
 }
 
 func (s *Server) sessions(rw http.ResponseWriter, r *http.Request) {

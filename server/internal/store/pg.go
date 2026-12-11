@@ -353,6 +353,19 @@ func (p *PG) Push(ctx context.Context, accountID, deviceID string, in proto.Push
 			payload = merged
 		}
 		payload = jsonbSafe(payload)
+		if s.Title != "" {
+			if _, err := tx.Exec(ctx,
+				`insert into meta_events (account_id, device_id, agent, key, field, value)
+				 select $1, $2, $3, $4, 'title', $5
+				 where exists (
+				   select 1 from sessions
+				   where account_id = $1 and device_id = $2 and agent = $3 and key = $4
+				     and title is distinct from $5
+				 )`,
+				accountID, deviceID, s.Agent, s.Key, s.Title); err != nil {
+				return out, err
+			}
+		}
 		if _, err := tx.Exec(ctx,
 			`insert into sessions (account_id, device_id, agent, key, project_key, title, cwd,
 			   started_at, last_at, turns, hash, redacted, source, payload, bytes, pushed_at)
@@ -473,6 +486,71 @@ func (p *PG) Tombstones(ctx context.Context, accountID string, since time.Time) 
 			return nil, err
 		}
 		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// ExpireTombstones deletes removals of this account from before the time.
+func (p *PG) ExpireTombstones(ctx context.Context, accountID string, before time.Time) (int, error) {
+	tag, err := p.pool.Exec(ctx,
+		`delete from tombstones where account_id = $1 and deleted_at < $2`, accountID, before)
+	if err != nil {
+		return 0, err
+	}
+	return int(tag.RowsAffected()), nil
+}
+
+// MetaEvents are title changes after since.
+func (p *PG) MetaEvents(ctx context.Context, accountID string, since time.Time) ([]proto.MetaEvent, error) {
+	q := `select e.agent, e.key, e.field, e.value, coalesce(d.name, ''), e.at
+	      from meta_events e left join devices d on d.id = e.device_id
+	      where e.account_id = $1`
+	args := []any{accountID}
+	if !since.IsZero() {
+		args = append(args, since)
+		q += ` and e.at > $2`
+	}
+	q += ` order by e.at, e.id limit 2000`
+	rows, err := p.pool.Query(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []proto.MetaEvent{}
+	for rows.Next() {
+		var e proto.MetaEvent
+		if err := rows.Scan(&e.Agent, &e.Key, &e.Field, &e.Value, &e.Device, &e.At); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// Conflicts are the same conversation on two computers with different hashes.
+func (p *PG) Conflicts(ctx context.Context, accountID string) ([]proto.Conflict, error) {
+	rows, err := p.pool.Query(ctx,
+		`select a.agent, a.key, coalesce(da.name, ''), coalesce(db.name, ''), a.hash, b.hash
+		 from sessions a
+		 join sessions b
+		   on b.account_id = a.account_id and b.agent = a.agent and b.key = a.key
+		  and a.device_id < b.device_id
+		 left join devices da on da.id = a.device_id
+		 left join devices db on db.id = b.device_id
+		 where a.account_id = $1 and a.hash <> '' and b.hash <> '' and a.hash <> b.hash
+		 order by a.agent, a.key
+		 limit 500`, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []proto.Conflict{}
+	for rows.Next() {
+		var c proto.Conflict
+		if err := rows.Scan(&c.Agent, &c.Key, &c.DeviceA, &c.DeviceB, &c.HashA, &c.HashB); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
 	}
 	return out, rows.Err()
 }

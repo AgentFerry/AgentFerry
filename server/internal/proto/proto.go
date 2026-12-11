@@ -197,6 +197,39 @@ type Tombstone struct {
 	DeletedAt time.Time `json:"deleted_at"`
 }
 
+// TombstoneRetention is how long a removal stays listed. A computer away
+// longer than this no longer hears that one removal.
+const TombstoneRetention = 90 * 24 * time.Hour
+
+// TombstoneFresh says a removal is still inside the retention window.
+func TombstoneFresh(deleted, now time.Time) bool {
+	if deleted.IsZero() {
+		return false
+	}
+	return !deleted.Before(now.Add(-TombstoneRetention))
+}
+
+// MetaEvent is a title change, apart from the conversation body.
+type MetaEvent struct {
+	Agent  string    `json:"agent"`
+	Key    string    `json:"key"`
+	Field  string    `json:"field"`
+	Value  string    `json:"value"`
+	Device string    `json:"device,omitempty"`
+	At     time.Time `json:"at"`
+}
+
+// Conflict is the same conversation on two computers with different content
+// hashes. Nothing is overwritten.
+type Conflict struct {
+	Agent   string `json:"agent"`
+	Key     string `json:"key"`
+	DeviceA string `json:"device_a"`
+	DeviceB string `json:"device_b"`
+	HashA   string `json:"hash_a"`
+	HashB   string `json:"hash_b"`
+}
+
 // ShareItem names what the user shares: a project's key, a session's
 // "agent:key", or a library item's id.
 type ShareItem struct {
