@@ -26,7 +26,7 @@ AgentFerry 是一个 Go 程序，窗口由 Wails 驱动 —— 与 [Magpie](http
 [Releases](https://github.com/agentferry/agentferry/releases)：
 
 - Windows：`agentferry-windows-amd64.exe` / `agentferry-windows-arm64.exe`
-- macOS：`agentferry-macos-arm64.zip` / `agentferry-macos-x64.zip`（`.app` 应用包）
+- macOS：`agentferry-macos-arm64.zip` / `agentferry-macos-amd64.zip`（`.app` 应用包）
 - Linux：`agentferry-linux-amd64.tar.gz`（需要 GTK 3 与 WebKitGTK 4.1）
 - Docker：`ghcr.io/agentferry/agentferry:latest`，支持 `linux/amd64` 与 `linux/arm64`
 - 服务端 Docker：`ghcr.io/agentferry/agentferry-server:latest`，支持 `linux/amd64` 与 `linux/arm64`（[`server/`](server/) 里的共享服务端）
