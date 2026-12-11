@@ -22,7 +22,7 @@ from `main` or a tag, `latest` tags.
 | Runner | Command | Artifact |
 |---|---|---|
 | `windows-latest` | `node scripts/release.mjs --windows` | `agentferry-windows-amd64.exe`, `agentferry-windows-arm64.exe` |
-| `macos-15-intel` | `node scripts/release.mjs --macos` | `agentferry-macos-x64.zip` (an `.app` bundle) |
+| `macos-15-intel` | `node scripts/release.mjs --macos` | `agentferry-macos-amd64.zip` (an `.app` bundle) |
 | `macos-15` | `node scripts/release.mjs --macos` | `agentferry-macos-arm64.zip` |
 | `ubuntu-latest` | `node scripts/release.mjs --linux` | `agentferry-linux-amd64.tar.gz` |
 

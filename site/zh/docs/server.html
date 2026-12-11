@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>服务端部署指南 - AgentFerry</title>
+  <meta name="description" content="在 NAS 或 VPS 上用 Docker 部署 AgentFerry 共享服务端：最小 compose、外部 PostgreSQL、Caddy 或 Nginx 加 TLS、备份、升级与排错。">
+  <link rel="canonical" href="https://useagentferry.com/zh/docs/server.html">
+  <link rel="alternate" hreflang="en" href="https://useagentferry.com/docs/server.html">
+  <link rel="alternate" hreflang="zh-Hans" href="https://useagentferry.com/zh/docs/server.html">
+  <link rel="alternate" hreflang="x-default" href="https://useagentferry.com/docs/server.html">
+  <link rel="icon" type="image/svg+xml" href="../../assets/icon.svg">
+  <link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+  <a class="skip" href="#main">跳到正文</a>
+  <div data-nav-sentinel></div>
+
+  <header class="nav">
+    <div class="wrap nav-in">
+      <a class="brand" href="../" aria-label="AgentFerry 首页">
+        <img src="../../assets/icon.svg" alt="" width="30" height="30">
+        AgentFerry
+      </a>
+      <nav class="nav-links" id="primary-nav" aria-label="主导航">
+        <a href="../#features">功能</a>
+        <a href="../#server">服务端</a>
+        <a href="../#compare">对比</a>
+        <a href="../#downloads">下载</a>
+        <a href="./" aria-current="page">文档</a>
+        <a href="../../docs/server.html">English</a>
+      </nav>
+      <div class="nav-actions">
+        <a class="btn btn-ghost btn-sm" href="https://github.com/AgentFerry/AgentFerry">GitHub</a>
+        <a class="btn btn-primary btn-sm" href="../#downloads">下载</a>
+        <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="primary-nav" aria-label="菜单">
+          <span></span><span></span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="docs-hero">
+      <div class="wrap">
+        <h1>服务端部署指南</h1>
+        <p>多台电脑共享的服务：账号与按设备令牌、项目交接收件箱，以及资源库。部署在你自己的 NAS 或 VPS 上，全部文件放在一个目录里。</p>
+      </div>
+    </section>
+
+    <div class="wrap guide">
+      <aside class="toc" aria-label="本页目录">
+        <strong>本页目录</strong>
+        <a href="#requirements">环境要求</a>
+        <a href="#files">部署文件</a>
+        <a href="#configure">配置</a>
+        <a href="#start">启动</a>
+        <a href="#sign-in">客户端登录</a>
+        <a href="#external-db">外部 PostgreSQL</a>
+        <a href="#proxy">HTTPS 反向代理</a>
+        <a href="#profiles">Profiles</a>
+        <a href="#upgrade">升级</a>
+        <a href="#backup">备份与恢复</a>
+        <a href="#trouble">排错</a>
+      </aside>
+
+      <article class="article">
+        <section id="requirements">
+          <h2>环境要求</h2>
+          <ul class="bullets">
+            <li>64 位 Linux 主机，装有 Docker Engine 和 Docker Compose v2。群晖或威联通 NAS 的 Container Manager、Unraid，或者一台小 VPS 都可以。</li>
+            <li>服务端和 PostgreSQL 大约需要 1 GB 内存。</li>
+            <li>一个保存状态的目录。服务写入的所有内容都在 compose 文件旁边的 <code>data/</code> 下。</li>
+            <li>内网放行 <code>17640</code>；如果要在前面加证书，则放行 80 和 443。</li>
+          </ul>
+          <p>这个服务与桌面应用是两个产品。桌面端始终是客户端，这个服务是多台客户端共享的部分。</p>
+        </section>
+
+        <section id="files">
+          <h2>部署文件</h2>
+          <p>部署文件在仓库的 <code>server/</code> 里。<a href="https://github.com/AgentFerry/AgentFerry/releases">Release 页面</a>的源码包包含这些文件，也可以直接克隆发布标签：</p>
+          <div class="snippet"><pre>git clone --depth 1 --branch v0.1.0 https://github.com/AgentFerry/AgentFerry.git
+cd AgentFerry/server</pre></div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>文件或目录</th><th>作用</th></tr></thead>
+              <tbody>
+                <tr><td><code>docker-compose.yml</code></td><td>服务端、PostgreSQL，以及可选的备份与 Caddy profile</td></tr>
+                <tr><td><code>.env.example</code></td><td>所有设置，每项都有简短说明</td></tr>
+                <tr><td><code>Caddyfile</code></td><td><code>full</code> profile 用它申请 TLS 证书</td></tr>
+                <tr><td><code>scripts/</code></td><td>备份循环与恢复脚本</td></tr>
+                <tr><td><code>data/postgres</code></td><td>数据库，首次启动时创建</td></tr>
+                <tr><td><code>data/files</code></td><td>数据库指向的文件</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="configure">
+          <h2>配置</h2>
+          <div class="snippet"><pre>cp .env.example .env
+mkdir -p data/postgres data/files
+sudo chown -R 10001:10001 data/files   <span class="c"># 服务端容器以 uid 10001 运行</span></pre></div>
+          <p>然后编辑 <code>.env</code>。第一天真正需要关心的是这些：</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>设置</th><th>含义</th></tr></thead>
+              <tbody>
+                <tr><td><code>POSTGRES_PASSWORD</code></td><td>数据库密码。在主机可被他人访问之前改掉。</td></tr>
+                <tr><td><code>AGENTFERRY_ADMIN_USER</code><br><code>AGENTFERRY_ADMIN_PASSWORD</code></td><td>第一个管理员。只在服务端还没有管理员时使用。</td></tr>
+                <tr><td><code>AGENTFERRY_SERVER_PORT</code></td><td>主机端口，默认 <code>17640</code>。</td></tr>
+                <tr><td><code>AGENTFERRY_SERVER_BIND</code></td><td>可信内网用 <code>0.0.0.0</code>；放在代理后面用 <code>127.0.0.1</code>。</td></tr>
+                <tr><td><code>AGENTFERRY_REGISTRATION</code></td><td>默认 <code>off</code>。只有当你希望任何能访问服务端的人都能自己注册时，才改成 <code>on</code>。</td></tr>
+                <tr><td><code>AGENTFERRY_VERSION</code></td><td>要运行的版本，决定镜像标签 <code>ghcr.io/agentferry/agentferry-server:v&lt;version&gt;</code>。</td></tr>
+                <tr><td><code>AGENTFERRY_DOMAIN</code></td><td>仅 <code>full</code> profile：Caddy 为哪个域名申请证书。</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="note"><strong>.env 留在主机上。</strong> 里面有数据库密码和第一个管理员的密码，已被 git 忽略，也不要复制进镜像。</div>
+        </section>
+
+        <section id="start">
+          <h2>启动</h2>
+          <p>拉取已发布的镜像，然后启动两个容器。首次启动时服务端会建表并创建第一个管理员。</p>
+          <div class="snippet"><pre>docker compose pull
+docker compose up -d
+docker compose ps</pre></div>
+          <p><code>docker compose ps</code> 大致应该长这样：</p>
+          <div class="snippet"><pre>NAME                             IMAGE                                              STATUS
+agentferry-server-postgres-1     pgvector/pgvector:1.0.0-pg17                       Up (healthy)
+agentferry-server-server-1       ghcr.io/agentferry/agentferry-server:v0.1.0        Up</pre></div>
+          <p>不带令牌检查 API：</p>
+          <div class="snippet"><pre>curl -s http://127.0.0.1:17640/healthz
+{"ok":true,"service":"agentferry-server"}</pre></div>
+          <p>只发布 API 端口，PostgreSQL 留在 compose 网络里。这个端口是 AgentFerry 自己的，不占用常见软件的端口；原因见 <a href="https://github.com/AgentFerry/AgentFerry/blob/main/docs/PORTS.md">PORTS.md</a>。</p>
+        </section>
+
+        <section id="sign-in">
+          <h2>从客户端登录</h2>
+          <p>打开 AgentFerry，进入侧边栏的<strong>服务器</strong>页面，填入地址、管理员账号和密码。管理员也在这个页面创建其他账户；除非你打开了注册，否则注册一直是关闭的。</p>
+          <p>登录后，页面会列出该账户的<strong>设备</strong>以及它们推送的全部内容：</p>
+          <ul class="bullets">
+            <li><strong>项目</strong>：展开后完整阅读对话，保存为 JSON，或者分享。</li>
+            <li><strong>分享</strong>：选择接收项目和对话的电脑。对方会在收件箱里看到。</li>
+            <li><strong>Library</strong>：供所有连接电脑使用的 skill、MCP server、prompt 和知识文档。</li>
+            <li><strong>推送这台电脑</strong>：发送上次推送之后变化的内容，发送前先抹掉密钥、令牌和密码。</li>
+          </ul>
+          <p>每台设备把自己的令牌保存在 <code>&lt;config&gt;/agentferry/server-link.json</code>，只有文件所有者可读。</p>
+        </section>
+
+        <section id="external-db">
+          <h2>示例：NAS 搭配外部 PostgreSQL</h2>
+          <p>如果 NAS 上已经有 PostgreSQL，可以不用内置数据库，直接把服务端指向它。数据库必须能提供 <code>vector</code> 扩展；迁移会创建它，所以要么给这个角色权限，要么先用超级用户执行一次 <code>CREATE EXTENSION vector;</code>。</p>
+          <div class="snippet"><pre>services:
+  server:
+    image: ghcr.io/agentferry/agentferry-server:v0.1.0
+    environment:
+      AGENTFERRY_SERVER_ADDR: 0.0.0.0:17640
+      AGENTFERRY_DATABASE_URL: postgres://agentferry:secret@db.example.lan:5432/agentferry?sslmode=require
+      AGENTFERRY_DATA_DIR: /data
+      AGENTFERRY_ADMIN_USER: admin
+      AGENTFERRY_ADMIN_PASSWORD: change-this
+      AGENTFERRY_REGISTRATION: "off"
+    ports:
+      - "127.0.0.1:17640:17640"
+    volumes:
+      - ./data/files:/data
+    restart: unless-stopped</pre></div>
+          <p>数据库在另一台机器上时使用 <code>sslmode=require</code>。这里真正有状态的是数据库；<code>data/files</code> 保存文件内容，也需要一起备份。</p>
+        </section>
+
+        <section id="proxy">
+          <h2>示例：HTTPS 反向代理</h2>
+          <p>两种可用方案，选一种即可。无论哪种，都不要把明文端口暴露到公网。</p>
+          <h3>Caddy，直接用 compose 文件</h3>
+          <p>在 <code>.env</code> 里设置域名，并把服务端绑到回环地址，然后用 <code>full</code> profile 启动。Caddy 会自动申请并续期证书。</p>
+          <div class="snippet"><pre>AGENTFERRY_DOMAIN=ferry.example.com
+AGENTFERRY_SERVER_BIND=127.0.0.1</pre></div>
+          <div class="snippet"><pre>docker compose --profile full up -d</pre></div>
+          <p>客户端地址就是 <code>https://ferry.example.com</code>，不带端口。申请证书需要 80 和 443 能到达主机。</p>
+
+          <h3>Nginx 与 Certbot</h3>
+          <p>服务端继续绑定 <code>127.0.0.1</code>，由 Nginx 转发：</p>
+          <div class="snippet"><pre>server {
+    listen 80;
+    server_name ferry.example.com;
+
+    location / {
+        proxy_pass http://127.0.0.1:17640;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        client_max_body_size 100m;
+    }
+}</pre></div>
+          <p>然后用 Certbot 加上 TLS 和跳转：</p>
+          <div class="snippet"><pre>sudo certbot --nginx -d ferry.example.com</pre></div>
+          <p>如果大对话推送被 413 拒绝，就把 <code>client_max_body_size</code> 调大。客户端地址是 <code>https://ferry.example.com</code>。</p>
+        </section>
+
+        <section id="profiles">
+          <h2>Profiles</h2>
+          <p>compose 文件按步骤展开，始终只发布 API 端口。</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>命令</th><th>启动内容</th></tr></thead>
+              <tbody>
+                <tr><td><code>docker compose up -d</code></td><td>PostgreSQL 与服务端</td></tr>
+                <tr><td><code>docker compose --profile standard up -d</code></td><td>核心服务，加上把备份写进 <code>./backups</code> 的备份容器</td></tr>
+                <tr><td><code>docker compose --profile full up -d</code></td><td>standard 的全部内容，加上为 <code>AGENTFERRY_DOMAIN</code> 提供 TLS 的 Caddy</td></tr>
+                <tr><td><code>docker compose run --rm migrate</code></td><td>执行一次数据库迁移后退出</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>镜像固定在明确的标签上，升级永远是一次有意的 <code>docker compose pull</code>，不会出现运行中标签悄悄变动。</p>
+        </section>
+
+        <section id="upgrade">
+          <h2>升级</h2>
+          <div class="snippet"><pre>docker compose pull                    <span class="c"># 固定标签，这一步就是升级</span>
+docker compose run --rm migrate        <span class="c"># 执行迁移；数据库已是最新也安全</span>
+docker compose up -d</pre></div>
+          <p>先跑一次性的迁移，可以在替换旧容器之前就发现升级失败。迁移只能向前。如果数据库比程序新，服务端会拒绝启动，而不是半懂不懂地读新库；换回匹配的镜像标签即可。</p>
+        </section>
+
+        <section id="backup">
+          <h2>备份与恢复</h2>
+          <p>所有状态都在 <code>data/</code> 下：数据库在 <code>data/postgres</code>，数据库指向的文件在 <code>data/files</code>。 <code>standard</code> profile 会每隔 <code>AGENTFERRY_BACKUP_SECONDS</code> 把自定义格式的数据库导出和文件归档写进 <code>./backups</code>，并保留 <code>AGENTFERRY_BACKUP_KEEP_DAYS</code> 天。</p>
+          <div class="snippet"><pre>docker compose --profile standard up -d
+ls backups   <span class="c"># db-&lt;stamp&gt;.dump  files-&lt;stamp&gt;.tgz</span></pre></div>
+          <p>恢复用脚本完成：它会停止服务端、要求确认、替换数据库和文件，然后重新启动。</p>
+          <div class="snippet"><pre>scripts/restore.sh backups/db-&lt;stamp&gt;.dump backups/files-&lt;stamp&gt;.tgz</pre></div>
+        </section>
+
+        <section id="trouble">
+          <h2>排错</h2>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>现象</th><th>检查</th></tr></thead>
+              <tbody>
+                <tr><td>服务端容器反复重启或写不进文件</td><td><code>data/files</code> 必须对 uid 10001 可写：<code>sudo chown -R 10001:10001 data/files</code>。</td></tr>
+                <tr><td>客户端连不上地址</td><td>绑定是否为 <code>0.0.0.0</code>，主机防火墙是否放行 17640，客户端是否使用 <code>http://host:17640</code> 且不带路径。</td></tr>
+                <tr><td>管理员密码被拒绝</td><td><code>AGENTFERRY_ADMIN_*</code> 只在没有管理员时创建账号。用已有管理员登录，或者让管理员在服务器页面重置密码。</td></tr>
+                <tr><td>17640 端口被占用</td><td>在 <code>.env</code> 里修改 <code>AGENTFERRY_SERVER_PORT</code> 并重启。</td></tr>
+                <tr><td>证书没有出现</td><td>80 和 443 必须到达主机，域名必须解析到它。查看 <code>docker compose logs caddy</code>。</td></tr>
+                <tr><td>降级后服务端拒绝启动</td><td>数据库结构比程序新。运行与结构匹配的镜像标签，或者恢复升级前的备份。</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>查看单个服务的日志：<code>docker compose logs -f server</code>。API 与全部路由见<a href="https://github.com/AgentFerry/AgentFerry/blob/main/server/README.md#api-v2">服务端参考</a>。</p>
+        </section>
+      </article>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap">
+      <div class="footer-in">
+        <div>
+          <a class="brand" href="../">
+            <img src="../../assets/icon.svg" alt="" width="30" height="30">
+            AgentFerry
+          </a>
+          <p style="margin-top:10px;max-width:34ch">本地优先的书架，和一条懂得取舍的 agent 摆渡线。</p>
+        </div>
+        <nav aria-label="页脚">
+          <a href="../#features">功能</a>
+          <a href="../#server">服务端</a>
+          <a href="../#downloads">下载</a>
+          <a href="./">文档</a>
+          <a href="https://github.com/AgentFerry/AgentFerry">GitHub</a>
+          <a href="https://github.com/AgentFerry/AgentFerry/releases">Releases</a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/docs/PRIVACY.md">隐私</a>
+          <a href="https://github.com/AgentFerry/AgentFerry/blob/main/LICENSE">许可</a>
+        </nav>
+      </div>
+      <p class="footer-small">© 2026 AgentFerry。MIT 许可。设计思想参考了 Magpie、claude-mem 等开源项目。</p>
+    </div>
+  </footer>
+
+  <script src="../../assets/site.js" defer></script>
+</body>
+</html>

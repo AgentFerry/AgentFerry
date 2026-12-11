@@ -25,7 +25,7 @@ All of them share one program, one settings file and one gateway.
 Every `v*` tag and every push to `main` builds and publishes on [Releases](https://github.com/agentferry/agentferry/releases):
 
 - Windows: `agentferry-windows-amd64.exe` / `agentferry-windows-arm64.exe`
-- macOS: `agentferry-macos-arm64.zip` / `agentferry-macos-x64.zip` (an `.app` bundle)
+- macOS: `agentferry-macos-arm64.zip` / `agentferry-macos-amd64.zip` (an `.app` bundle)
 - Linux: `agentferry-linux-amd64.tar.gz` (GTK 3 and WebKitGTK 4.1)
 - Docker: `ghcr.io/agentferry/agentferry:latest` for `linux/amd64` and `linux/arm64`
 - Server Docker: `ghcr.io/agentferry/agentferry-server:latest` for `linux/amd64` and `linux/arm64` (the shared server in [`server/`](server/))
