@@ -31,7 +31,7 @@ const version = process.env.AGENTFERRY_VERSION || pkg.version || "dev";
 mkdirSync(outDir, { recursive: true });
 
 const go = process.env.GO || "go";
-const cgo = headless || process.platform !== "linux" ? "0" : "1";
+const cgo = headless || process.platform === "win32" ? "0" : "1";
 let tags = headless ? "nogui grpcnotrace" : "production grpcnotrace";
 if (!headless && process.platform === "linux") tags += " gtk3";
 

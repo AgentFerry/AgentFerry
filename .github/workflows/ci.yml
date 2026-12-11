@@ -30,6 +30,10 @@ jobs:
         env:
           GOTOOLCHAIN: auto
         run: npm run build:headless
+      - name: Fontconfig for the fonts package
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libfontconfig1-dev
       - name: Smoke-test the web surface
         run: npm run smoke
       - name: Test the packages AgentFerry changes

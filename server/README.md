@@ -21,6 +21,10 @@ cp .env.example .env        # change POSTGRES_PASSWORD
 docker compose up -d --build
 ```
 
+The release workflow publishes the same image as
+`ghcr.io/agentferry/agentferry-server:v<version>` (and `:latest`). Without
+`--build`, compose pulls that image instead of building it.
+
 Everything it keeps is under `./data` beside `docker-compose.yml`:
 
 | folder              | holds                                             |
