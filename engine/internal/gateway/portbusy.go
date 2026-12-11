@@ -2,8 +2,12 @@ package gateway
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -41,13 +45,17 @@ type PortHeld struct {
 	// excluded for Hyper-V, WSL or Docker (proc.PortReserved), which only
 	// another port or winnat restarted gets past
 	Reserved bool `json:"reserved,omitempty"`
+	// Product is who answered on the port: "agentferry", "magpie", or
+	// "other". Empty when the port said nothing this program recognizes.
+	Product string `json:"product,omitempty"`
 }
 
 // readHolder and readServes are the system readers, vars for the tests.
 var (
-	readHolder = proc.PortHolder
-	readServes = proc.TailscaleServes
-	readOwn    = ownAgentFerry
+	readHolder  = proc.PortHolder
+	readServes  = proc.TailscaleServes
+	readOwn     = ownAgentFerry
+	readProduct = probeProduct
 )
 
 // ownAgentFerry says h is a agentferry running this install's program: the same
@@ -127,6 +135,9 @@ func whoHolds(ctx context.Context, port string,
 	} else {
 		return b, false
 	}
+	if readProduct != nil {
+		b.Product = readProduct(ctx, port)
+	}
 	// an HTTPS port Tailscale serves on, other than the gateway's number
 	b.Alt = "8443"
 	if port == b.Alt {
@@ -147,6 +158,16 @@ func (b PortHeld) Sentence() string {
 		who = "Tailscale (" + b.Name + ")"
 	case b.Tailscale:
 		who = "Tailscale"
+	case b.Product == "magpie":
+		who = "Magpie"
+		if b.Name != "" && !strings.EqualFold(b.Name, "magpie") {
+			who = "Magpie (" + b.Name + ")"
+		}
+	case b.Product == "agentferry" && !b.Own:
+		who = "another agentferry"
+		if b.Name != "" && !strings.EqualFold(b.Name, "agentferry") {
+			who = "another agentferry (" + b.Name + ")"
+		}
 	case b.Name != "":
 		who = b.Name
 	}
@@ -191,6 +212,44 @@ func listenHeld(err error) (PortHeld, bool) {
 // reservedPort is the port listenHeld last found reserved with no program on
 // it, "" once the gateway listened.
 var reservedPort atomic.Value
+
+// probeProduct asks whoever is listening what it is. Agentferry and Magpie
+// both answer GET / with a name. Anything else that answers is "other".
+// Nothing answering is "".
+func probeProduct(ctx context.Context, port string) string {
+	ctx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+net.JoinHostPort("127.0.0.1", port)+"/", nil)
+	if err != nil {
+		return ""
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if err != nil {
+		return ""
+	}
+	return productName(body)
+}
+
+// productName is the program a GET / body names.
+func productName(body []byte) string {
+	var v struct {
+		Name string `json:"name"`
+	}
+	if json.Unmarshal(body, &v) != nil || v.Name == "" {
+		return ""
+	}
+	switch strings.ToLower(v.Name) {
+	case "agentferry", "magpie":
+		return strings.ToLower(v.Name)
+	default:
+		return "other"
+	}
+}
 
 // addrInUse says whether err is a listen that failed because another
 // program has the address.

@@ -3,6 +3,8 @@ package gateway
 import (
 	"context"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -219,5 +221,40 @@ func TestSameProgramFollowsLinks(t *testing.T) {
 	os.WriteFile(other, []byte("y"), 0o755)
 	if !sameProgram(link, bin) || sameProgram(link, other) || sameProgram(filepath.Join(d, "gone"), bin) {
 		t.Fatal("sameProgram wrong")
+	}
+}
+
+// A busy port is asked what it is. Magpie and agentferry both answer GET /
+// with a name, so the message can say which one is there. Coexistence stays
+// side by side: the probe only names the holder.
+func TestProbeNamesMagpieOrAgentferry(t *testing.T) {
+	if productName([]byte(`{"name":"Magpie","version":"1"}`)) != "magpie" {
+		t.Fatal("magpie")
+	}
+	if productName([]byte(`{"name":"agentferry"}`)) != "agentferry" {
+		t.Fatal("agentferry")
+	}
+	if productName([]byte(`{"name":"caddy"}`)) != "other" || productName([]byte(`no`)) != "" {
+		t.Fatal("other")
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"name":"magpie"}`))
+	}))
+	t.Cleanup(srv.Close)
+	_, port, err := net.SplitHostPort(strings.TrimPrefix(srv.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := probeProduct(context.Background(), port); got != "magpie" {
+		t.Fatalf("probe %q", got)
+	}
+	old := readProduct
+	readProduct = func(context.Context, string) string { return "magpie" }
+	t.Cleanup(func() { readProduct = old })
+	b, ok := whoHolds(context.Background(), "17625", func(context.Context, int) (proc.Holder, bool) {
+		return proc.Holder{PID: 9, Name: "node", Path: filepath.Join(t.TempDir(), "node")}, true
+	}, noServe)
+	if !ok || b.Product != "magpie" || !strings.Contains(b.Sentence(), "Magpie (node)") {
+		t.Fatalf("%+v %q", b, b.Sentence())
 	}
 }
