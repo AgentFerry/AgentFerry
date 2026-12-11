@@ -62,9 +62,29 @@ type Part struct {
 	// At is when this part was written, as the file recorded it (RFC3339).
 	// Empty when the file has no time for it.
 	At string `json:"at,omitempty"`
+	// Block is a tool call's kind when the call is a file, a patch, or a
+	// command. Kind stays tool_use; Block is the extra name.
+	Block string `json:"block,omitempty"`
+	// Mime is an image's media type, when the file named one.
+	Mime string `json:"mime,omitempty"`
+	// Parent is the previous message's id, when the file named one.
+	Parent string `json:"parent,omitempty"`
+	// FileStart and FileEnd are a line range the tool named. FileSnap is
+	// the hash of a small file that was there, kept only at snapshot fidelity.
+	FileStart int    `json:"file_start,omitempty"`
+	FileEnd   int    `json:"file_end,omitempty"`
+	FileSnap  string `json:"file_snap,omitempty"`
 }
 
 // atTime is a recorded time as RFC3339, or "" when it was not recorded.
+func jsonStringField(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	return ""
+}
+
 func atTime(t time.Time) string {
 	if t.IsZero() || t.Year() <= 1 {
 		return ""
@@ -237,6 +257,7 @@ func claudeContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part
 		var l struct {
 			Type         string          `json:"type"`
 			Timestamp    string          `json:"timestamp"`
+			ParentUUID   json.RawMessage `json:"parentUuid"`
 			IsMeta       bool            `json:"isMeta"`
 			Entrypoint   string          `json:"entrypoint"`
 			TurnOrigin   string          `json:"turnOrigin"`
@@ -255,9 +276,13 @@ func claudeContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part
 		switch {
 		case l.Type == "user" && !l.IsMeta:
 			by := ccBy(l.Entrypoint, l.TurnOrigin, l.PromptSource, ccOriginKind(l.Origin))
+			parent := jsonStringField(l.ParentUUID)
 			for _, p := range withAt(claudeParts(l.Message.Content, "user"), l.Timestamp) {
 				if p.Role == "user" {
 					p.By = by
+				}
+				if p.Parent == "" {
+					p.Parent = parent
 				}
 				more = add(true, p) && more
 			}
@@ -268,9 +293,13 @@ func claudeContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part
 			if model == "<synthetic>" {
 				model = ""
 			}
+			parent := jsonStringField(l.ParentUUID)
 			for _, p := range withAt(claudeParts(l.Message.Content, "assistant"), l.Timestamp) {
 				if p.Role == "assistant" {
 					p.Model = model
+				}
+				if p.Parent == "" {
+					p.Parent = parent
 				}
 				more = add(false, p) && more
 			}

@@ -278,9 +278,54 @@ func TestTypedWordsAreWhatSearchReads(t *testing.T) {
 }
 
 func TestToolPathIsCitedInTheProject(t *testing.T) {
-	p := preparePart(Part{Kind: "tool_use", Text: `{"path":"/work/app/main.go"}`}, "/work/app")
-	if p.FileRaw != "/work/app/main.go" || p.FileRel != "main.go" {
+	p := preparePart(Part{Kind: "tool_use", Name: "Read", Text: `{"path":"/work/app/main.go","start_line":4,"end_line":9}`}, "/work/app")
+	if p.FileRaw != "/work/app/main.go" || p.FileRel != "main.go" || p.FileStart != 4 || p.FileEnd != 9 || p.Block != "file" {
 		t.Fatalf("%+v", p)
+	}
+	cmd := preparePart(Part{Kind: "tool_use", Name: "Bash", Text: `{"command":"go test"}`}, "")
+	if cmd.Block != "command" {
+		t.Fatalf("%+v", cmd)
+	}
+	patch := preparePart(Part{Kind: "tool_use", Name: "Edit", Text: `{"path":"a.go"}`}, "")
+	if patch.Block != "patch" {
+		t.Fatalf("%+v", patch)
+	}
+}
+
+func TestSourceTruncationIsMarked(t *testing.T) {
+	p := preparePart(Part{Kind: "tool_result", Text: "head", Extra: `{"truncated":true}`}, "")
+	if p.SourceCut == 0 || p.CutBy != "source" {
+		t.Fatalf("%+v", p)
+	}
+}
+
+func TestImageKeepsItsType(t *testing.T) {
+	p := noteImage([]byte(`{"type":"image","source":{"type":"base64","media_type":"image/png","data":"aGk="}}`), Part{Kind: "image", Text: "[image]"})
+	if p.Mime != "image/png" || p.Hash == "" {
+		t.Fatalf("%+v", p)
+	}
+}
+
+func TestExportNamesTheAccount(t *testing.T) {
+	ex := ExportHealth(Health{})
+	if ex.Account.Origin != OriginNative {
+		t.Fatal(ex.Account)
+	}
+}
+
+func TestNativeIDsAreNamed(t *testing.T) {
+	for _, a := range listedAgents(t) {
+		if nativeIDFrom[a] == "" {
+			t.Errorf("%s has no native id source", a)
+		}
+	}
+}
+
+func TestFixtureVersionsCoverListedAgents(t *testing.T) {
+	for _, a := range listedAgents(t) {
+		if fixtureVersion[a] == "" {
+			t.Errorf("%s has no fixture version", a)
+		}
 	}
 }
 

@@ -102,6 +102,23 @@ type ScanExport struct {
 	NonSession   int               `json:"non_session"`
 	Sync         SyncCursor        `json:"sync"`
 	Agents       []ScanExportAgent `json:"agents"`
+	// Account is this computer's scan identity. It is not a login.
+	Account Account `json:"account"`
+}
+
+// Account is the machine a scan was made on. Origin is native when the
+// files were read here.
+type Account struct {
+	ID     string `json:"id"`
+	Origin string `json:"origin"`
+}
+
+// Resource is an attachment kept by hash. The message cites Hash; the
+// bytes live in the archive.
+type Resource struct {
+	Hash  string `json:"hash"`
+	Mime  string `json:"mime,omitempty"`
+	Bytes int    `json:"bytes,omitempty"`
 }
 
 // SyncCursor is the fingerprint a later sync (the sync batch) compares.
@@ -164,7 +181,7 @@ func (t *Transcript) finish() {
 	conv := Conversation{Origin: OriginNative, Level: level}
 	for i, p := range t.Parts {
 		conv.Messages = append(conv.Messages, Message{
-			UUID: strconv.Itoa(i + 1), Seq: i + 1,
+			UUID: strconv.Itoa(i + 1), Seq: i + 1, ParentID: p.Parent,
 			RawInput: searchText(p), Sent: p.Text, Parts: []Part{p},
 		})
 	}
@@ -177,21 +194,69 @@ func preparePart(p Part, project string) Part {
 			p.Raw = strings.TrimSpace(m[1])
 		}
 	}
-	if p.Kind == "tool_use" && p.FileRaw == "" {
-		path := toolPath(p.Args)
-		if path == "" {
-			path = toolPath(p.Text)
+	if p.Kind == "tool_use" {
+		if p.Block == "" {
+			p.Block = blockKind(p.Name)
 		}
-		if path != "" {
-			c := Cite(project, path, 0, 0, false)
-			p.FileRaw = c.Raw
-			p.FileRel = c.Rel
+		if p.FileRaw == "" {
+			body := p.Args
+			if body == "" {
+				body = p.Text
+			}
+			path := toolPath(body)
+			if path != "" {
+				start, end := toolSpan(body)
+				c := Cite(project, path, start, end, false)
+				p.FileRaw, p.FileRel = c.Raw, c.Rel
+				p.FileStart, p.FileEnd = c.Start, c.End
+				if c.Rel != "" && scanFidelity() >= LevelSnap {
+					full := filepath.Join(project, filepath.FromSlash(c.Rel))
+					if b, err := os.ReadFile(full); err == nil && len(b) > 0 && len(b) <= snapMax {
+						p.FileSnap = hashBytes(b)
+					}
+				}
+			}
+		}
+	}
+	if p.SourceCut == 0 && sourceCut(p.Extra) {
+		p.SourceCut = 1
+		if p.CutBy == "" {
+			p.CutBy = "source"
 		}
 	}
 	return p
 }
 
+func blockKind(name string) string {
+	n := strings.ToLower(name)
+	switch {
+	case strings.Contains(n, "bash") || strings.Contains(n, "shell") || n == "exec" || strings.Contains(n, "command"):
+		return "command"
+	case strings.Contains(n, "edit") || strings.Contains(n, "patch") || strings.Contains(n, "write") || strings.Contains(n, "apply"):
+		return "patch"
+	case strings.Contains(n, "read") || strings.Contains(n, "file") || strings.Contains(n, "grep") || strings.Contains(n, "glob"):
+		return "file"
+	}
+	return ""
+}
+
+func sourceCut(extra string) bool {
+	return strings.Contains(extra, `"truncated":true`) || strings.Contains(extra, `"isTruncated":true`)
+}
+
 var toolPathRE = lazyre.New(`"(?:path|file_path|filePath)"\s*:\s*"([^"]+)"`)
+var toolStartRE = lazyre.New(`"(?:start_line|startLine|offset)"\s*:\s*(\d+)`)
+var toolEndRE = lazyre.New(`"(?:end_line|endLine|limit)"\s*:\s*(\d+)`)
+
+func toolSpan(s string) (start, end int) {
+	if m := toolStartRE.FindStringSubmatch(s); len(m) == 2 {
+		start, _ = strconv.Atoi(m[1])
+	}
+	if m := toolEndRE.FindStringSubmatch(s); len(m) == 2 {
+		end, _ = strconv.Atoi(m[1])
+	}
+	return start, end
+}
 
 func toolPath(s string) string {
 	m := toolPathRE.FindStringSubmatch(s)
@@ -495,6 +560,10 @@ func rememberProbes() []StoreLocation {
 	return locs
 }
 
+// dedupeRoots drops a later root that is the same file as one already
+// kept. The match is this machine's file identity. A project is keyed by
+// its git remote (memory.RemoteKey), which another machine can share; an
+// inode cannot, so the inode never becomes the project key.
 func dedupeRoots(roots []string) []string {
 	var out []string
 	for _, r := range roots {
@@ -536,7 +605,8 @@ func ExportHealth(h Health) ScanExport {
 		ScannedAt: h.ScannedAt, Platform: runtime.GOOS, Device: host,
 		Files: h.Files, Parseable: h.Parseable,
 		Incomplete: h.Incomplete, Unrecognized: h.Unrecognized, NonSession: h.NonSession,
-		Sync: SyncCursor{MetaVersion: 1, ContentHash: hashBytes([]byte(strconv.Itoa(h.Files) + ":" + strconv.Itoa(h.Parseable) + ":" + strconv.Itoa(h.Unrecognized)))},
+		Sync:    SyncCursor{MetaVersion: 1, ContentHash: hashBytes([]byte(strconv.Itoa(h.Files) + ":" + strconv.Itoa(h.Parseable) + ":" + strconv.Itoa(h.Unrecognized)))},
+		Account: Account{ID: host, Origin: OriginNative},
 	}
 	for _, a := range h.Agents {
 		row := ScanExportAgent{
@@ -612,8 +682,11 @@ func noteImage(raw []byte, p Part) Part {
 	if data == "" {
 		data = imageData(m["data"])
 	}
+	if p.Mime == "" {
+		p.Mime = mediaType(m)
+	}
 	if data == "" {
-		if _, ok := m["source"]; ok {
+		if _, ok := m["source"]; ok || p.Mime != "" {
 			p.Placeholder = true
 		}
 		return p
@@ -623,6 +696,26 @@ func noteImage(raw []byte, p Part) Part {
 		_, _ = scanArchive().Put([]byte(data))
 	}
 	return p
+}
+
+func mediaType(m map[string]json.RawMessage) string {
+	for _, k := range []string{"media_type", "mediaType", "mime"} {
+		raw, ok := m[k]
+		if !ok {
+			continue
+		}
+		var s string
+		if json.Unmarshal(raw, &s) == nil && s != "" {
+			return s
+		}
+	}
+	if src, ok := m["source"]; ok {
+		var o map[string]json.RawMessage
+		if json.Unmarshal(src, &o) == nil {
+			return mediaType(o)
+		}
+	}
+	return ""
 }
 
 func imageData(raw json.RawMessage) string {
@@ -722,4 +815,28 @@ func linuxAsWSL(p, distro string) string {
 // foldKey is a path key that ignores case, for a volume that does.
 func foldKey(p string) string {
 	return strings.Map(func(r rune) rune { return unicode.ToLower(r) }, CanonicalStorePath(p))
+}
+
+// nativeIDFrom is where each listed agent's session id is read. It is the
+// id in the agent's own file, not a hash of the path.
+var nativeIDFrom = map[string]string{
+	"claude": "sessionId", "codex": "payload.id", "opencode": "session id column",
+	"pi": "session header id", "omp": "session header id", "zcode": "session id column",
+	"dsh": "header id", "cline": "manifest session_id", "qoder": "sessionId",
+	"qoder-cn": "sessionId", "grok": "session id", "workbuddy": "sessionId",
+	"workbuddy-ai": "sessionId", "codebuddy": "sessionId", "droid": "session_start id",
+	"cursor": "composer or agent id", "hermes": "session row id", "alma": "thread id",
+	"openmausbot": "thread id", "catpaw": "conversation id", "liveagent": "session id",
+	"kimi": "session id", "agy": "conversation id", "dim": "session_id", "devin": "session id",
+}
+
+// fixtureVersion is the synthetic fixture generation beside each agent's
+// empty and broken session files. These are not copies of anyone's real chats.
+var fixtureVersion = map[string]string{
+	"claude": "shape-1", "codex": "shape-1", "opencode": "shape-1", "pi": "shape-1",
+	"omp": "shape-1", "zcode": "shape-1", "dsh": "shape-1", "cline": "shape-1",
+	"qoder": "shape-1", "qoder-cn": "shape-1", "grok": "shape-1", "workbuddy": "shape-1",
+	"workbuddy-ai": "shape-1", "codebuddy": "shape-1", "droid": "shape-1", "cursor": "shape-1",
+	"hermes": "shape-1", "alma": "shape-1", "openmausbot": "shape-1", "catpaw": "shape-1",
+	"liveagent": "shape-1", "kimi": "shape-1", "agy": "shape-1", "dim": "shape-1", "devin": "shape-1",
 }

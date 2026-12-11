@@ -42,7 +42,10 @@ func wantAgAppTools(t *testing.T, s Session) {
 		if got.At == "" {
 			t.Errorf("part %d has no time", i)
 		}
-		got.At = ""
+		if got.Name == "read_file" && got.Block != "file" {
+			t.Errorf("part %d block %q", i, got.Block)
+		}
+		got.At, got.Block = "", ""
 		if got != p {
 			t.Errorf("part %d %+v, want %+v", i, got, p)
 		}

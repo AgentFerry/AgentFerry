@@ -423,6 +423,9 @@ func piTranscript(path string, add func(bool, Part) bool) error {
 			if p.At == "" {
 				p.At = at
 			}
+			if p.Parent == "" {
+				p.Parent = branch[i].ParentID
+			}
 			if !add(p.Role != "assistant", p) {
 				return nil
 			}

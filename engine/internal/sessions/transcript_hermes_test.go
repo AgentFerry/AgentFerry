@@ -179,9 +179,12 @@ func TestHermesTranscript(t *testing.T) {
 		if p.At == "" {
 			t.Fatalf("a hermes row with a timestamp was shown without it: %+v", p)
 		}
+		if p.Kind == "tool_use" && p.Name == "read_file" && p.Block != "file" {
+			t.Fatalf("read_file block %q", p.Block)
+		}
 	}
 	for i := range got.Parts {
-		got.Parts[i].At = ""
+		got.Parts[i].At, got.Parts[i].Block = "", ""
 	}
 	if !reflect.DeepEqual(got.Parts, want) {
 		t.Errorf("default profile's transcript:\n got %#v\nwant %#v", got.Parts, want)
@@ -201,7 +204,7 @@ func TestHermesTranscript(t *testing.T) {
 		}
 	}
 	for i := range got.Parts {
-		got.Parts[i].At = ""
+		got.Parts[i].At, got.Parts[i].Block = "", ""
 	}
 	if !reflect.DeepEqual(got.Parts, want) {
 		t.Errorf("work profile's transcript:\n got %#v\nwant %#v", got.Parts, want)
