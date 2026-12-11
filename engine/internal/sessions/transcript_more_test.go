@@ -183,6 +183,21 @@ func TestUntimedSessionsSortAfterTimed(t *testing.T) {
 	}
 }
 
+func TestDshFixtureSeqIsNotThePartCount(t *testing.T) {
+	path := filepath.Join("testdata", "dsh", "sessions", "work-dsh-3f2a", "dsh-a", "session.jsonl")
+	var parts []Part
+	if err := dshTranscript(path, func(_ bool, p Part) bool {
+		parts = append(parts, p)
+		return true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	seq := LastRecordedSeq(parts)
+	if seq == 0 || seq == len(parts) {
+		t.Fatalf("last seq %d from %d parts: %+v", seq, len(parts), parts)
+	}
+}
+
 func sortSessions(ss []Session) {
 	for i := 1; i < len(ss); i++ {
 		j := i

@@ -95,6 +95,33 @@ func atTime(t time.Time) string {
 	return t.UTC().Format(time.RFC3339Nano)
 }
 
+// withSeq copies a sequence the source recorded. 0 is not a sequence:
+// the brief uses 0 for a part the file did not number.
+func withSeq(parts []Part, seq int) []Part {
+	if seq <= 0 {
+		return parts
+	}
+	for i := range parts {
+		parts[i].Seq = seq
+	}
+	return parts
+}
+
+// LastRecordedSeq is the last sequence a source put on a part. 0 means
+// none of these parts were numbered. dsh copies each event's seq.
+// liveagent copies payload.seq when the line has one. Claude Code,
+// Claude Desktop, Qoder, Qoder CN and Codex have no seq field; their
+// files are append-only logs, so a part's Seq is the 1-based index of
+// the source line that produced it. Other readers leave Seq at 0.
+func LastRecordedSeq(parts []Part) int {
+	for i := len(parts) - 1; i >= 0; i-- {
+		if parts[i].Seq > 0 {
+			return parts[i].Seq
+		}
+	}
+	return 0
+}
+
 // withAt sets At on parts that have none.
 func withAt(parts []Part, at string) []Part {
 	if at == "" {
@@ -245,7 +272,17 @@ func claudeContent(c Call, add func(input bool, p Part) bool) error {
 // claudeContentOf is claudeContent reading only the lines keep (when given)
 // says yes to: a search's cheap test of a line's bytes before it is decoded.
 func claudeContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part) bool) error {
+	// The file has no seq. The line index is the order it recorded.
+	line := 0
+	say := add
+	add = func(input bool, p Part) bool {
+		if p.Seq == 0 && line > 0 {
+			p.Seq = line
+		}
+		return say(input, p)
+	}
 	_, err := scanAt(c.File, c.From, nil, func(b []byte, start, end int64) bool {
+		line++
 		if start >= c.To {
 			return false
 		}
@@ -427,6 +464,7 @@ func codexContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part)
 	// and what wrote the user's turns, as its session_meta line says
 	// (cxBy)
 	model, by, stamp, say := "", "", "", add
+	line := 0
 	add = func(input bool, p Part) bool {
 		switch p.Role {
 		case "assistant":
@@ -437,9 +475,13 @@ func codexContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part)
 		if p.At == "" {
 			p.At = stamp
 		}
+		if p.Seq == 0 && line > 0 {
+			p.Seq = line
+		}
 		return say(input, p)
 	}
 	_, err := scanAt(path, c.From, nil, func(b []byte, start, end int64) bool {
+		line++
 		if start >= c.To {
 			return false
 		}

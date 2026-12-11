@@ -39,6 +39,11 @@ func TestPushBriefUsesTheSyncTuple(t *testing.T) {
 	if metaVersion(renamed) == metaVersion(f) || sessions.SyncSame(b, syncBrief(renamed)) {
 		t.Fatal("a title change compared equal")
 	}
+	later := f
+	later.a.Last = when.Add(time.Hour)
+	if metaVersion(later) != metaVersion(f) {
+		t.Fatal("a new message time changed the metadata version")
+	}
 	if !sessions.SyncSame(b, markBrief(partMark(f))) {
 		t.Fatalf("stored mark %+v brief %+v", partMark(f), b)
 	}
@@ -52,6 +57,30 @@ func TestPushBriefWithoutASequence(t *testing.T) {
 	b := syncBrief(f)
 	if b.MessageCount != 2 || b.LastSeq != 0 {
 		t.Fatalf("a source with no sequence got %+v", b)
+	}
+}
+
+func TestCountMetaMarkFrom9f6cd2bIsNotPushedAgain(t *testing.T) {
+	// 9f6cd2b stored LastSeq as the part count and MetaVersion as 1.
+	parts := []sessions.Part{
+		{Role: "user", Kind: "text", Text: "hi"},
+		{Role: "assistant", Kind: "text", Text: "ok", Seq: 11},
+	}
+	f := found{hash: "abc", key: "dsh:1", s: sessions.Session{Title: "Hello"}, a: arch.Session{Title: "Hello", Parts: parts}}
+	old := PartMark{
+		Count: 2, MessageCount: 2, LastSeq: 2, LastUUID: lastPartID(parts),
+		ContentHash: "abc", MetaVersion: 1,
+	}
+	if sessions.SyncSame(markBrief(old), syncBrief(f)) {
+		t.Fatal("the count-and-constant mark matched the new brief")
+	}
+	conf := &Conf{Pushed: map[string]string{f.key: f.hash}, Parts: map[string]PartMark{f.key: old}}
+	if !unchanged(conf, false, f) {
+		t.Fatal("an unchanged session from 9f6cd2b was pushed again")
+	}
+	f.hash = "def"
+	if unchanged(conf, false, f) {
+		t.Fatal("a changed body was skipped")
 	}
 }
 
