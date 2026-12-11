@@ -11,6 +11,8 @@ agentferry.plugin("server", (ctx) => {
   let data = null; // /api/server-link: the link, the account and its devices
   let failed = ""; // the state couldn't be read at all
   let tab = "projects"; // projects | inbox | library
+  let syncView = null;
+  let agentOn = false;
   let projects = null, inbox = null, library = null;
   let tabErr = ""; // the listed tab's last failure
   let device = ""; // the computer whose projects are shown ("" for all)
@@ -56,11 +58,15 @@ agentferry.plugin("server", (ctx) => {
   // and a server that went away is the state's Offline, not a red page.
   async function refresh() {
     tabErr = "";
-    const [p, i, l] = await Promise.allSettled([
+    const [p, i, l, cf, ag] = await Promise.allSettled([
       api("server-link/projects"),
       api("server-link/inbox"),
       api("server-link/library"),
+      api("server-link/conflicts"),
+      api("device-agent"),
     ]);
+    syncView = cf.status === "fulfilled" ? cf.value : null;
+    agentOn = ag.status === "fulfilled" ? !!ag.value.enabled : false;
     projects = p.status === "fulfilled" ? p.value.projects || [] : null;
     inbox = i.status === "fulfilled" ? i.value.deliveries || [] : null;
     library = l.status === "fulfilled" ? l.value.items || [] : null;
@@ -838,11 +844,92 @@ agentferry.plugin("server", (ctx) => {
     return bar;
   }
 
+  function showConflicts() {
+    const ed = el("div", "list sv-sheet sv-conflicts");
+    ed.append(el("b", "sv-sheet-title", t("Compare conflicts")));
+    ed.append(el("p", "sv-sheet-sub", t("The two copies stay as they are. Nothing is overwritten.")));
+    for (const c of syncView?.conflicts || []) {
+      ed.append(el("div", "sv-conflict", [c.agent, c.key, c.device_a, c.title_a, c.hash_a, c.excerpt_a].filter(Boolean).join(" · ")));
+      ed.append(el("div", "sv-conflict", [c.device_b, c.title_b, c.hash_b, c.excerpt_b].filter(Boolean).join(" · ")));
+    }
+    const close = el("button", "text", t("Close"));
+    close.type = "button";
+    close.onclick = () => closeModal();
+    const bar = el("div", "bar");
+    bar.append(el("span", "grow"), close);
+    ed.append(bar);
+    openModal(ed);
+  }
+
+  function askDeviceRun() {
+    const ed = el("div", "editor");
+    ed.append(el("b", "", t("Confirm this run on this computer")));
+    ed.append(el("p", "hint", t("The device agent runs a task only after this confirmation, and only while it is on.")));
+    const kind = el("input", "set-field");
+    kind.placeholder = t("Kind");
+    const idem = el("input", "set-field");
+    idem.placeholder = t("Idempotency");
+    const secret = el("input", "set-field");
+    secret.type = "password";
+    secret.placeholder = t("Secret");
+    const bar = el("div", "bar");
+    const cancel = el("button", "text", t("Cancel"));
+    cancel.type = "button";
+    cancel.onclick = () => closeModal();
+    const go = el("button", "primary", t("Execute"));
+    go.type = "button";
+    go.onclick = async () => {
+      try {
+        await api("device-agent/run", {
+          confirm: true, secret: secret.value, kind: kind.value.trim(), idempotency: idem.value.trim(),
+          id: idem.value.trim(), signature: "", dangerous: false,
+        });
+        status(t("Execute"), "ok");
+        closeModal();
+      } catch (e) { status(e.message, "err"); }
+    };
+    bar.append(el("span", "grow"), cancel, go);
+    ed.append(kind, idem, secret, bar);
+    openModal(ed);
+  }
+
   function deviceBar() {
     const box = el("div", "sv-devices");
     box.setAttribute("role", "group");
     box.setAttribute("aria-label", t("Computers"));
-    box.append(el("p", "hint", t("The device agent is off. This computer does not run tasks until you turn that on here.")));
+    const sw = el("label", "pj-switch-carry");
+    const boxIn = el("input");
+    boxIn.type = "checkbox";
+    boxIn.checked = agentOn;
+    boxIn.onchange = async () => {
+      try {
+        const out = await api("device-agent", { enabled: boxIn.checked });
+        agentOn = !!out.enabled;
+        draw();
+      } catch (e) { status(e.message, "err"); boxIn.checked = agentOn; }
+    };
+    sw.append(boxIn, el("span", "who", t("Run tasks on this computer")));
+    box.append(sw);
+    if (!agentOn) box.append(el("p", "hint", t("The device agent is off. This computer does not run tasks until you turn that on here.")));
+    else {
+      const run = el("button", "text", t("Execute"));
+      run.type = "button";
+      run.title = t("Confirm this run on this computer");
+      run.onclick = () => askDeviceRun();
+      box.append(run);
+    }
+    if (syncView) {
+      const when = syncView.watermark && !String(syncView.watermark).startsWith("0001") ? syncView.watermark : "";
+      const n = (syncView.conflicts || []).length;
+      const line = el("p", "hint", t("Sync watermark") + (when ? " · " + when : "") + " · " + n);
+      if (n) {
+        const cmp = el("button", "text", t("Compare conflicts"));
+        cmp.type = "button";
+        cmp.onclick = () => showConflicts();
+        line.append(" ", cmp);
+      }
+      box.append(line);
+    }
     const all = el("button", "sv-dev" + (device ? "" : " on"));
     all.type = "button";
     all.setAttribute("aria-pressed", String(!device));
@@ -1097,7 +1184,7 @@ agentferry.plugin("server", (ctx) => {
       const who = el("div", "who");
       who.append(
         el("div", "name", item.name),
-        el("div", "sub", [t(item.kind === "skill" ? "Skill" : item.kind === "mcp" ? "MCP server" : item.kind === "prompt" ? "Prompt" : item.kind === "knowledge" ? "Knowledge" : item.kind), item.version, item.source, item.description].filter(Boolean).join(" · ")),
+        el("div", "sub", [t(item.kind === "skill" ? "Skill" : item.kind === "mcp" ? "MCP server" : item.kind === "prompt" ? "Prompt" : item.kind === "knowledge" ? "Knowledge" : item.kind), item.version, item.source, item.fingerprint, item.description].filter(Boolean).join(" · ")),
       );
       const save = el("button", "text", t("Save as JSON"));
       save.type = "button";

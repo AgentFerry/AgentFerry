@@ -17,6 +17,7 @@ agentferry.plugin("sessions", (ctx) => {
   let page = null;
 
   let data = null;        // /api/sessions/manage
+  let marks = new Map();  // agent:id -> { star, tags } from this computer
   let failed = "";
   let agent = "";
   try { agent = localStorage.getItem("agentferry.sessionsAgent") || ""; } catch {}
@@ -224,6 +225,10 @@ agentferry.plugin("sessions", (ctx) => {
       if (n !== loading) return;
       // models may be null for a session that spent nothing
       data = { ...d, agents: d?.agents || [], sessions: (d?.sessions || []).map((s) => ({ ...s, models: s.models || [] })), trash: d?.trash || [], agent: d?.agent || "" };
+      try {
+        const m = await api("sessions/marks");
+        marks = new Map((m?.marks || []).map((x) => [x.agent + ":" + x.id, x]));
+      } catch { marks = new Map(); }
       failed = "";
       talks.clear(); // read again when shown: a session may have gone on
       if (agent !== d.agent) { agent = d.agent; picked.clear(); }
@@ -1389,6 +1394,25 @@ agentferry.plugin("sessions", (ctx) => {
     }
     const who = el("div", "who");
     who.append(el("div", "name", s.title || t("(no prompt)")));
+    const mark = marks.get((s.agent || agent) + ":" + s.id);
+    if (mark && (mark.star || (mark.tags || []).length)) {
+      const chips = el("div", "sub");
+      if (mark.star) chips.append(el("span", "", "★"));
+      for (const tag of mark.tags || []) chips.append(el("span", "", tag));
+      who.append(chips);
+    }
+    const star = el("button", "text", mark?.star ? "★" : "☆");
+    star.type = "button";
+    star.title = t(mark?.star ? "Unstar" : "Star");
+    star.onclick = async (e) => {
+      e.stopPropagation();
+      const next = { agent: s.agent || agent, id: s.id, star: !mark?.star, tags: mark?.tags || [] };
+      try {
+        await api("sessions/marks", next);
+        marks.set(next.agent + ":" + next.id, next);
+        if (view === "sessions") draw();
+      } catch (err) { status(err.message, "err"); }
+    };
     const sub = el("div", "sub", [shownWhen(s), sessModelsText(s), s.messages ? t(s.messages === 1 ? "{n} message" : "{n} messages", { n: s.messages }) : "",
       // a gateway session's size is the conversation agentferry recorded of it,
       // and none is said when it recorded none; its title is its id already
@@ -1408,7 +1432,7 @@ agentferry.plugin("sessions", (ctx) => {
     const hit = hitOf(s);
     if (hit) who.append(hitLine(hit, s.transcript ? s : null));
     // what it spent, as the Usage page's list shows it
-    r.append(who, ...sessSpent(s));
+    r.append(who, star, ...sessSpent(s));
     r.append(speedCell(s));
     r.append(viewButton(s));
     const lane = lanes();

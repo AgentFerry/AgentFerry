@@ -82,6 +82,8 @@ type Store interface {
 	MetaEvents(ctx context.Context, accountID string, since time.Time) ([]proto.MetaEvent, error)
 	// Conflicts are conversations two computers hold with different hashes.
 	Conflicts(ctx context.Context, accountID string) ([]proto.Conflict, error)
+	// Watermark is the latest time a conversation was pushed for this account.
+	Watermark(ctx context.Context, accountID string) (time.Time, error)
 	// Projects is every project of the account, or one device's when device
 	// is not "".
 	Projects(ctx context.Context, accountID, deviceID string) ([]proto.Project, error)

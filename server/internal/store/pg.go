@@ -353,6 +353,27 @@ func (p *PG) Push(ctx context.Context, accountID, deviceID string, in proto.Push
 			payload = merged
 		}
 		payload = jsonbSafe(payload)
+		if s.Tags != nil {
+			raw, err := json.Marshal(s.Tags)
+			if err != nil {
+				return out, err
+			}
+			if _, err := tx.Exec(ctx,
+				`insert into meta_events (account_id, device_id, agent, key, field, value)
+				 select $1, $2, $3, $4, 'tags', $5
+				 where not exists (
+				   select 1 from meta_events e
+				   where e.account_id = $1 and e.agent = $3 and e.key = $4 and e.field = 'tags'
+				     and e.value = $5
+				     and e.id = (
+				       select max(id) from meta_events
+				       where account_id = $1 and agent = $3 and key = $4 and field = 'tags'
+				     )
+				 )`,
+				accountID, deviceID, s.Agent, s.Key, string(raw)); err != nil {
+				return out, err
+			}
+		}
 		if s.Title != "" {
 			if _, err := tx.Exec(ctx,
 				`insert into meta_events (account_id, device_id, agent, key, field, value)
@@ -530,7 +551,8 @@ func (p *PG) MetaEvents(ctx context.Context, accountID string, since time.Time) 
 // Conflicts are the same conversation on two computers with different hashes.
 func (p *PG) Conflicts(ctx context.Context, accountID string) ([]proto.Conflict, error) {
 	rows, err := p.pool.Query(ctx,
-		`select a.agent, a.key, coalesce(da.name, ''), coalesce(db.name, ''), a.hash, b.hash
+		`select a.agent, a.key, coalesce(da.name, ''), coalesce(db.name, ''), a.hash, b.hash,
+		        a.title, b.title, left(a.payload::text, 240), left(b.payload::text, 240)
 		 from sessions a
 		 join sessions b
 		   on b.account_id = a.account_id and b.agent = a.agent and b.key = a.key
@@ -547,12 +569,23 @@ func (p *PG) Conflicts(ctx context.Context, accountID string) ([]proto.Conflict,
 	out := []proto.Conflict{}
 	for rows.Next() {
 		var c proto.Conflict
-		if err := rows.Scan(&c.Agent, &c.Key, &c.DeviceA, &c.DeviceB, &c.HashA, &c.HashB); err != nil {
+		if err := rows.Scan(&c.Agent, &c.Key, &c.DeviceA, &c.DeviceB, &c.HashA, &c.HashB, &c.TitleA, &c.TitleB, &c.ExcerptA, &c.ExcerptB); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
 	}
 	return out, rows.Err()
+}
+
+// Watermark is the latest push time for this account. Zero when nothing
+// has been pushed.
+func (p *PG) Watermark(ctx context.Context, accountID string) (time.Time, error) {
+	var t *time.Time
+	err := p.pool.QueryRow(ctx, `select max(pushed_at) from sessions where account_id = $1`, accountID).Scan(&t)
+	if err != nil || t == nil {
+		return time.Time{}, err
+	}
+	return t.UTC(), nil
 }
 
 func (p *PG) Projects(ctx context.Context, accountID, deviceID string) ([]proto.Project, error) {

@@ -8,6 +8,7 @@ package provider
 // Nothing is added until the user picks.
 
 import (
+	"bytes"
 	"cmp"
 	"database/sql"
 	"encoding/json"
@@ -22,12 +23,12 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/tidwall/jsonc"
 	"github.com/agentferry/agentferry/engine/internal/appdir"
 	"github.com/agentferry/agentferry/engine/internal/edit"
 	"github.com/agentferry/agentferry/engine/internal/plugin"
 	"github.com/agentferry/agentferry/engine/internal/settings"
 	_ "github.com/agentferry/agentferry/engine/internal/sqlitedb"
+	"github.com/tidwall/jsonc"
 )
 
 // AppSource is one app agentferry can import from, with what it holds.
@@ -217,7 +218,36 @@ func ImportFromApps(picks []AppPick) (added []string, err error) {
 		ids = append(ids, p.ID)
 		added = append(added, p.Name)
 	}
+	if err := readBackCCSwitch(picks, ids); err != nil {
+		return added, err
+	}
 	return added, nil
+}
+
+// readBackCCSwitch opens providers.json again after a CC Switch import and
+// checks each provider that was written is the one now on disk.
+func readBackCCSwitch(picks []AppPick, ids []string) error {
+	fromCC := false
+	for _, pk := range picks {
+		if pk.Source == "cc-switch" {
+			fromCC = true
+			break
+		}
+	}
+	if !fromCC || len(ids) == 0 {
+		return nil
+	}
+	b, err := os.ReadFile(Path())
+	if err != nil {
+		return errorf("CC Switch import could not be read back: %v", err)
+	}
+	for _, id := range ids {
+		p, err := Find(id)
+		if err != nil || p == nil || p.ID != id || !bytes.Contains(b, []byte(id)) {
+			return errorf("CC Switch import of %s could not be read back", id)
+		}
+	}
+	return nil
 }
 
 // reservedID is an id no imported provider can have: the gateway's own, a

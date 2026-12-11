@@ -366,7 +366,7 @@ func sessionManageRoutes(mux *http.ServeMux, w Windows) {
 		}
 		writeJSON(rw, map[string]any{"marks": list})
 	})
-	mux.HandleFunc("PUT /api/sessions/marks", func(rw http.ResponseWriter, r *http.Request) {
+	saveMark := func(rw http.ResponseWriter, r *http.Request) {
 		var m marks.Mark
 		if err := json.NewDecoder(r.Body).Decode(&m); err != nil {
 			fail(rw, err)
@@ -377,7 +377,9 @@ func sessionManageRoutes(mux *http.ServeMux, w Windows) {
 			return
 		}
 		writeJSON(rw, map[string]any{"ok": true})
-	})
+	}
+	mux.HandleFunc("PUT /api/sessions/marks", saveMark)
+	mux.HandleFunc("POST /api/sessions/marks", saveMark)
 	mux.HandleFunc("GET /api/sessions/search", func(rw http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		from, to := searchTime(q.Get("from")), searchTime(q.Get("to"))

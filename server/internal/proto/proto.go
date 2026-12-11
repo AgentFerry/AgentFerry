@@ -131,6 +131,7 @@ type Session struct {
 	Last     time.Time       `json:"last,omitempty"`
 	Turns    int             `json:"turns,omitempty"`
 	Hash     string          `json:"hash,omitempty"`
+	Tags     []string        `json:"tags,omitempty"`
 	Redacted bool            `json:"redacted,omitempty"`
 	Source   string          `json:"source,omitempty"`
 	Payload  json.RawMessage `json:"payload,omitempty"`
@@ -226,8 +227,12 @@ type Conflict struct {
 	Key     string `json:"key"`
 	DeviceA string `json:"device_a"`
 	DeviceB string `json:"device_b"`
-	HashA   string `json:"hash_a"`
-	HashB   string `json:"hash_b"`
+	HashA    string `json:"hash_a"`
+	HashB    string `json:"hash_b"`
+	TitleA   string `json:"title_a,omitempty"`
+	TitleB   string `json:"title_b,omitempty"`
+	ExcerptA string `json:"excerpt_a,omitempty"`
+	ExcerptB string `json:"excerpt_b,omitempty"`
 }
 
 // ShareItem names what the user shares: a project's key, a session's

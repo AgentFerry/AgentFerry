@@ -35,6 +35,7 @@ import (
 
 	arch "github.com/agentferry/agentferry/engine/internal/archive"
 	"github.com/agentferry/agentferry/engine/internal/edit"
+	"github.com/agentferry/agentferry/engine/internal/marks"
 	"github.com/agentferry/agentferry/engine/internal/redact"
 	"github.com/agentferry/agentferry/engine/internal/sessions"
 	"github.com/agentferry/agentferry/engine/internal/settings"
@@ -107,6 +108,7 @@ type Session struct {
 	Last     time.Time       `json:"last,omitempty"`
 	Turns    int             `json:"turns,omitempty"`
 	Hash     string          `json:"hash,omitempty"`
+	Tags     []string        `json:"tags,omitempty"`
 	Redacted bool            `json:"redacted,omitempty"`
 	Source   string          `json:"source,omitempty"`
 	Payload  json.RawMessage `json:"payload,omitempty"`
@@ -1324,6 +1326,14 @@ func PushSelected(ctx context.Context, c *Client, conf *Conf, all bool, sel *Sel
 		items = items[:0]
 		return nil
 	}
+	tagOf := map[string][]string{}
+	if list, err := marks.Load(filepath.Join(settings.Dir(), "session-marks.json")); err == nil {
+		for _, m := range list {
+			if len(m.Tags) > 0 {
+				tagOf[m.Agent+":"+m.ID] = m.Tags
+			}
+		}
+	}
 	skipped, err := eachSession(conf, all, sel, func(f found) error {
 		if f.cwd != "" {
 			p := folders[f.cwd]
@@ -1361,6 +1371,7 @@ func PushSelected(ctx context.Context, c *Client, conf *Conf, all bool, sel *Sel
 				Agent: f.s.Agent, Key: f.s.ID, Project: f.cwd, Title: f.a.Title, Cwd: f.cwd,
 				Start: f.s.Start, Last: f.s.Last, Turns: f.turns, Hash: f.hash, Redacted: true,
 				Source: hostName(), Payload: payload, BaseHash: base, PartsFrom: from,
+				Tags:        tagOf[f.s.Agent+":"+f.s.ID],
 				Idempotency: partMark(f).Idempotency,
 			},
 		})
@@ -1377,7 +1388,60 @@ func PushSelected(ctx context.Context, c *Client, conf *Conf, all bool, sel *Sel
 	if err := flush(); err != nil {
 		return out, err
 	}
+	_ = c.pullTags(ctx)
 	return out, nil
+}
+
+// pullTags reads tag changes the account's other computers pushed and
+// writes them into this computer's session marks. A star set here is kept.
+func (c *Client) pullTags(ctx context.Context) error {
+	var out struct {
+		Events []struct {
+			Agent string `json:"agent"`
+			Key   string `json:"key"`
+			Field string `json:"field"`
+			Value string `json:"value"`
+		} `json:"events"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/v2/sync/meta", nil, &out); err != nil {
+		return err
+	}
+	path := filepath.Join(settings.Dir(), "session-marks.json")
+	have, _ := marks.Load(path)
+	star := map[string]bool{}
+	for _, m := range have {
+		if m.Star {
+			star[m.Agent+":"+m.ID] = true
+		}
+	}
+	latest := map[string]string{}
+	for _, e := range out.Events {
+		if e.Field == "tags" {
+			latest[e.Agent+":"+e.Key] = e.Value
+		}
+	}
+	for key, raw := range latest {
+		agent, id, ok := strings.Cut(key, ":")
+		if !ok {
+			continue
+		}
+		var tags []string
+		if json.Unmarshal([]byte(raw), &tags) != nil {
+			continue
+		}
+		if err := marks.Save(path, marks.Mark{Agent: agent, ID: id, Star: star[key], Tags: tags}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Conflicts is the account's conversations that differ between computers,
+// with a short excerpt of each side, and the sync watermark.
+func (c *Client) Conflicts(ctx context.Context) (map[string]any, error) {
+	var out map[string]any
+	err := c.do(ctx, http.MethodGet, "/v2/sync/conflicts", nil, &out)
+	return out, err
 }
 
 func unchanged(conf *Conf, all bool, f found) bool {

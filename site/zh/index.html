@@ -235,6 +235,21 @@
       </div>
     </section>
 
+    <section class="section reveal" id="storage">
+      <div class="wrap">
+        <div class="section-head">
+          <h2>文件本来就在这些地方。</h2>
+          <p>这里只列这套程序会读或会写的目录。代码里没有写明的 agent 存储位置不列在这里。</p>
+        </div>
+        <ul>
+          <li>AgentFerry 自己的设置，包括 <code>session-marks.json</code>：<code>~/.config/agentferry</code>，或 <code>$XDG_CONFIG_HOME/agentferry</code>。便携版用程序旁边的 <code>data</code> 文件夹。</li>
+          <li>日志：macOS 是 <code>~/Library/Logs/agentferry</code>，Windows 是 <code>%LOCALAPPDATA%\agentferry\logs</code>，Linux 是 <code>~/.local/state/agentferry</code> 或 <code>$XDG_STATE_HOME/agentferry</code>。</li>
+          <li>Claude Desktop：macOS 是 <code>~/Library/Application Support/Claude</code>，Linux 是 <code>~/.config/Claude</code> 或 <code>$XDG_CONFIG_HOME/Claude</code>，Windows 是 <code>%APPDATA%\Claude</code>。MSIX 安装在 <code>%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Roaming\Claude</code>（或 <code>AnthropicPBC.Claude_*</code>）。Code 和 Cowork 的会话记录在 <code>claude-code-sessions/&lt;account&gt;/&lt;org&gt;/local_*.json</code>，以及更早的 <code>local-agent-mode-sessions</code>。</li>
+          <li>Claude Code 的会话仍在它自己的目录（<code>~/.claude</code> 或 <code>CLAUDE_CONFIG_DIR</code>）。Codex 在 <code>~/.codex</code> 或 <code>CODEX_HOME</code>。</li>
+        </ul>
+      </div>
+    </section>
+
     <section class="section section-soft reveal" id="downloads">
       <div class="wrap">
         <div class="section-head">

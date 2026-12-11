@@ -3,6 +3,8 @@
 agentferry.strings({
   zh: {
     "Folder": "目录",
+    "Star": "标星",
+    "Unstar": "取消标星",
     "Not recorded: the agent keeps only a hash of it": "未记录：这个 agent 只保存了路径的哈希",
     "Prompts, replies and tool results may contain private code and files. Store them on this server {keep}? Recognized secrets are masked, but this is not a privacy guarantee.": "提示词、回复和工具结果可能包含私有代码与文件。是否在此服务器保存（{keep}）？已识别的密钥会被遮蔽，但不能保证所有敏感信息都被移除。",
     "On: what agents send through the gateway, and the replies, are kept on this computer only, {keep}, to read under each gateway session": "已开启：Agent 经网关发送的内容和回复只保存在这台电脑上，{keep}，可在每个网关会话下查看",
@@ -307,6 +309,8 @@ agentferry.strings({
     "Couldn't scan: {error}": "無法掃描：{error}",
   },
   ja: {
+    "Star": "スター",
+    "Unstar": "スターを外す",
     "Download scan report": "スキャン報告をダウンロード",
     "{messages} messages · {tools} tool calls · {images} images · {unknown} unknown": "{messages} 件のメッセージ · ツール {tools} 回 · 画像 {images} 枚 · 未知 {unknown}",
     "Attachment privacy": "添付のプライバシー",
@@ -450,6 +454,8 @@ agentferry.strings({
     "This agent's folder is not one AgentFerry can point elsewhere.": "AgentFerry はこのエージェントのフォルダーを別の場所に指定できません。",
   },
   de: {
+    "Star": "Markieren",
+    "Unstar": "Markierung entfernen",
     "Download scan report": "Scanbericht herunterladen",
     "{messages} messages · {tools} tool calls · {images} images · {unknown} unknown": "{messages} Nachrichten · {tools} Werkzeugaufrufe · {images} Bilder · {unknown} unbekannt",
     "Attachment privacy": "Datenschutz für Anhänge",

@@ -1,6 +1,8 @@
 package api
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"net/http"
 	"strings"
@@ -8,6 +10,18 @@ import (
 	"github.com/agentferry/agentferry/server/internal/proto"
 	"github.com/agentferry/agentferry/server/internal/store"
 )
+
+// libraryView is one library item as the list shows it: the kind, the name,
+// and a fingerprint of the payload. The payload itself is not in the list.
+type libraryView struct {
+	ID          string `json:"id"`
+	Kind        string `json:"kind"`
+	Name        string `json:"name"`
+	Version     string `json:"version,omitempty"`
+	Source      string `json:"source,omitempty"`
+	Description string `json:"description,omitempty"`
+	Fingerprint string `json:"fingerprint"`
+}
 
 // libraryKind is what the server keeps and hands out. A knowledge item is an
 // extracted document; its chunks and vectors come with the knowledge module.
@@ -55,7 +69,20 @@ func (s *Server) library(rw http.ResponseWriter, r *http.Request) {
 		writeErr(rw, http.StatusInternalServerError, "the library could not be listed")
 		return
 	}
-	writeJSON(rw, http.StatusOK, map[string]any{"items": items})
+	out := make([]libraryView, 0, len(items))
+	for _, it := range items {
+		out = append(out, libraryView{
+			ID: it.ID, Kind: it.Kind, Name: it.Name, Version: it.Version,
+			Source: it.Source, Description: it.Description,
+			Fingerprint: payloadFingerprint(it.Payload),
+		})
+	}
+	writeJSON(rw, http.StatusOK, map[string]any{"items": out})
+}
+
+func payloadFingerprint(b []byte) string {
+	sum := sha256.Sum256(b)
+	return "sha256:" + hex.EncodeToString(sum[:8])
 }
 
 func (s *Server) libraryItem(rw http.ResponseWriter, r *http.Request) {

@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agentferry/agentferry/engine/internal/deviceagent"
 	"github.com/agentferry/agentferry/engine/internal/serverlink"
 	"github.com/agentferry/agentferry/engine/internal/sessions"
 	"github.com/agentferry/agentferry/engine/internal/settings"
@@ -138,6 +139,20 @@ func removedPushedSessions(agentID string, ids []string) {
 }
 
 func serverLinkRoutes(mux *http.ServeMux, w Windows) {
+	mux.HandleFunc("GET /api/server-link/conflicts", func(rw http.ResponseWriter, r *http.Request) {
+		c, _, err := signedInClient()
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		out, err := c.Conflicts(r.Context())
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, out)
+	})
+	deviceAgentRoutes(mux)
 	mux.HandleFunc("GET /api/server-link", func(rw http.ResponseWriter, r *http.Request) {
 		writeJSON(rw, serverLinkState(r.Context()))
 	})
@@ -951,4 +966,57 @@ func atoiOr(n string, def int) int {
 		v = v*10 + int(c-'0')
 	}
 	return v
+}
+
+func deviceAgentRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/device-agent", func(rw http.ResponseWriter, r *http.Request) {
+		writeJSON(rw, map[string]any{"enabled": deviceagent.Enabled})
+	})
+	mux.HandleFunc("POST /api/device-agent", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Enabled bool `json:"enabled"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		deviceagent.Enabled = in.Enabled
+		writeJSON(rw, map[string]any{"enabled": deviceagent.Enabled})
+	})
+	mux.HandleFunc("POST /api/device-agent/run", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Confirm     bool      `json:"confirm"`
+			Secret      string    `json:"secret"`
+			ID          string    `json:"id"`
+			Kind        string    `json:"kind"`
+			Idempotency string    `json:"idempotency"`
+			Signature   string    `json:"signature"`
+			Dangerous   bool      `json:"dangerous"`
+			Expires     time.Time `json:"expires"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		if !in.Confirm {
+			fail(rw, errors.New("confirm this run on this computer"))
+			return
+		}
+		task := deviceagent.Task{
+			ID: in.ID, Kind: in.Kind, Idempotency: in.Idempotency, Signature: in.Signature,
+			Dangerous: in.Dangerous, Expires: in.Expires,
+		}
+		if task.Dangerous {
+			task.Confirm = "this-computer"
+		}
+		if task.Signature == "" {
+			task.Signature = deviceagent.Signature(in.Secret, task.Kind, task.Idempotency)
+		}
+		runner := &deviceagent.Runner{Secret: in.Secret, Machine: "this-computer"}
+		if err := runner.Run(task, time.Now(), func() error { return nil }); err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, map[string]any{"ok": true, "enabled": deviceagent.Enabled})
+	})
 }

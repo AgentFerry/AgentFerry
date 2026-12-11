@@ -101,7 +101,12 @@ func (s *Server) conflicts(rw http.ResponseWriter, r *http.Request) {
 		writeErr(rw, http.StatusInternalServerError, "the conflicts could not be listed")
 		return
 	}
-	writeJSON(rw, http.StatusOK, map[string]any{"conflicts": out})
+	wm, err := s.Store.Watermark(r.Context(), c.Account.ID)
+	if err != nil {
+		writeErr(rw, http.StatusInternalServerError, "the sync watermark could not be read")
+		return
+	}
+	writeJSON(rw, http.StatusOK, map[string]any{"conflicts": out, "watermark": wm})
 }
 
 func (s *Server) sessions(rw http.ResponseWriter, r *http.Request) {
