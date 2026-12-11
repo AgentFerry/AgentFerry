@@ -197,31 +197,35 @@ func registerOfficial(r Request) (*Official, string, error) {
 // then read back.
 func readFolderProject(r Request) (*Official, string, error) {
 	rel := library.ProjectInstrFile(r.To)
-	if rel == "" {
-		rel = library.ProjectMCPFile(r.To)
-	}
-	if rel == "" {
-		return nil, ProjectFerry(r.To, false).Why, nil
-	}
-	path := filepath.Join(r.Dir, filepath.FromSlash(rel))
-	b, err := os.ReadFile(path)
-	if err != nil || len(strings.TrimSpace(string(b))) == 0 {
-		body := strings.TrimSpace(r.Seed)
-		if body == "" {
-			body = "# " + filepath.Base(r.Dir)
-		}
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return nil, "", err
-		}
-		if err := os.WriteFile(path, []byte(body+"\n"), 0o644); err != nil {
-			return nil, "", err
-		}
-		b, err = os.ReadFile(path)
+	if rel != "" {
+		path := filepath.Join(r.Dir, filepath.FromSlash(rel))
+		b, err := os.ReadFile(path)
 		if err != nil || len(strings.TrimSpace(string(b))) == 0 {
-			return nil, "", errors.New("the file this agent opens in the project could not be read back")
+			body := strings.TrimSpace(r.Seed)
+			if body == "" {
+				body = "# " + filepath.Base(r.Dir)
+			}
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				return nil, "", err
+			}
+			if err := os.WriteFile(path, []byte(body+"\n"), 0o644); err != nil {
+				return nil, "", err
+			}
+			b, err = os.ReadFile(path)
+			if err != nil || len(strings.TrimSpace(string(b))) == 0 {
+				return nil, "", errors.New("the file this agent opens in the project could not be read back")
+			}
 		}
+		return &Official{Agent: r.To, Path: r.Dir, Name: filepath.Base(r.Dir), How: "folder"}, "", nil
 	}
-	return &Official{Agent: r.To, Path: r.Dir, Name: filepath.Base(r.Dir), How: "folder"}, "", nil
+	if rel = library.ProjectMCPFile(r.To); rel != "" {
+		b, err := os.ReadFile(filepath.Join(r.Dir, filepath.FromSlash(rel)))
+		if err != nil || len(strings.TrimSpace(string(b))) == 0 {
+			return nil, "this agent reads " + rel + " in the project folder, and that file could not be read back", nil
+		}
+		return &Official{Agent: r.To, Path: r.Dir, Name: filepath.Base(r.Dir), How: "folder"}, "", nil
+	}
+	return nil, ProjectFerry(r.To, false).Why, nil
 }
 
 func officialHas(list []Official, dir string) bool {
