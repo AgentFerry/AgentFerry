@@ -6,7 +6,8 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/agentferry-server ./cmd/agentferry-server
+ARG VERSION=dev
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/agentferry-server ./cmd/agentferry-server
 
 FROM alpine:3.22
 RUN apk add --no-cache ca-certificates tzdata \

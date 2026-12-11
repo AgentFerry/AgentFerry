@@ -28,6 +28,7 @@ Every `v*` tag and every push to `main` builds and publishes on [Releases](https
 - macOS: `agentferry-macos-arm64.zip` / `agentferry-macos-x64.zip` (an `.app` bundle)
 - Linux: `agentferry-linux-amd64.tar.gz` (GTK 3 and WebKitGTK 4.1)
 - Docker: `ghcr.io/agentferry/agentferry:latest` for `linux/amd64` and `linux/arm64`
+- Server Docker: `ghcr.io/agentferry/agentferry-server:latest` for `linux/amd64` and `linux/arm64` (the shared server in [`server/`](server/))
 
 `main-latest` is a rolling prerelease rebuilt from the latest commit; version tags are stable. `SHA256SUMS.txt` is attached to every release. Release builds are unsigned, so Windows SmartScreen or macOS Gatekeeper may ask you to confirm — build from source if you prefer.
 

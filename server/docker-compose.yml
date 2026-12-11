@@ -33,7 +33,9 @@ services:
 
   server:
     build: .
-    image: agentferry-server:${AGENTFERRY_VERSION:-0.1.0}
+    # The image the release workflow publishes; `docker compose up --build`
+    # tags a local build with the same name.
+    image: ghcr.io/agentferry/agentferry-server:v${AGENTFERRY_VERSION:-0.1.0}
     depends_on:
       postgres:
         condition: service_healthy
@@ -62,7 +64,7 @@ services:
   # server starts. Safe to run on an up-to-date database.
   migrate:
     build: .
-    image: agentferry-server:${AGENTFERRY_VERSION:-0.1.0}
+    image: ghcr.io/agentferry/agentferry-server:v${AGENTFERRY_VERSION:-0.1.0}
     profiles: ["migrate"]
     depends_on:
       postgres:
