@@ -352,13 +352,16 @@ func callFilesWith(codex []file) []file { return distinctOf(callFileLists(codex)
 func callFileLists(codex []file) [][]file {
 	lists := [][]file{claudeFiles()}
 	for _, d := range desktopReadDirs() {
-		// Cowork keeps a Claude Code folder of its own for each session,
-		// named local_<id> by some Desktop builds and <id> (the id's first
-		// characters, the metadata beside it local_<id>.json) by the ones
-		// that run here: the folder a .claude is in is the session's
-		homes := coworkPaths(filepath.Join(d, "local-agent-mode-sessions"), ".claude", 1, 5)
-		for _, h := range homes {
-			lists = append(lists, ccFiles("claude-desktop", h))
+		// Desktop keeps a Cowork session's own Claude Code folder under the
+		// store its build uses: local-agent-mode-sessions before 1.1.4498,
+		// claude-code-sessions after it (that update moved the records and
+		// left the old ones behind). The folder a .claude is in is the
+		// session's; a session's own name is beside it as local_<id>.json.
+		for _, kind := range desktopSessionKinds {
+			homes := coworkPaths(filepath.Join(d, kind), ".claude", 1, 5)
+			for _, h := range homes {
+				lists = append(lists, ccFiles("claude-desktop", h))
+			}
 		}
 	}
 	return append(lists, allowed(codex), wslFiles("claude", "codex"))
