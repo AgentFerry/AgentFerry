@@ -117,9 +117,15 @@ func readString(t *testing.T, p string) string {
 // user's file.
 func TestSettleInstallsADownload(t *testing.T) {
 	f := newInstallFixture(t)
+	var stages []string
+	OnStage = func(stage string) { stages = append(stages, stage) }
+	t.Cleanup(func() { OnStage = nil })
 	to, err := settle(f.exe)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(stages) != 1 || stages[0] != "install" {
+		t.Fatalf("stages %v, want [install]", stages)
 	}
 	if to != f.to {
 		t.Fatalf("settle opens %q, want the installed %q", to, f.to)
@@ -320,6 +326,9 @@ func TestSettledClearsOnlyAgentFerrysFiles(t *testing.T) {
 // its word, and passes that word on to a restart to update waiting on
 // this one.
 func TestForwardWaitsForTheInstalledOne(t *testing.T) {
+	var stages []string
+	OnStage = func(stage string) { stages = append(stages, stage) }
+	t.Cleanup(func() { OnStage = nil })
 	waiting := filepath.Join(t.TempDir(), "started")
 	t.Setenv(startedEnv, waiting)
 	was := launch
@@ -361,6 +370,9 @@ func TestForwardWaitsForTheInstalledOne(t *testing.T) {
 	}
 	if !exists(waiting) {
 		t.Fatal("the restart waiting on this one was never told")
+	}
+	if len(stages) != 1 || stages[0] != "start" {
+		t.Fatalf("stages %v, want [start]", stages)
 	}
 
 	// one that quits without a word: this one runs on

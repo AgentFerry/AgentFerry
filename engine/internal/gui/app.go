@@ -375,8 +375,10 @@ func Run(version string, showMain bool, link string) error {
 	// itself there first, and Open at login opens that one from now on.
 	// The first time, it asks where (installdir_windows.go).
 	askInstallFolder()
+	installDone := installProgress()
 	if from, to := update.Settle(); to != "" {
 		err := update.Forward(from, to)
+		installDone()
 		if err == nil {
 			if err := autostart.Repoint(from, to); err != nil {
 				log.Println("open at login:", err)
@@ -384,6 +386,8 @@ func Run(version string, showMain bool, link string) error {
 			return nil
 		}
 		log.Println("install:", err)
+	} else {
+		installDone()
 	}
 	// A restart to update on a Mac or Linux started this one beside the
 	// agentferry before, which hands it the gateway (handover.go).

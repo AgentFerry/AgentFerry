@@ -13,6 +13,12 @@
   builds are unsigned and not notarized, so Gatekeeper quarantines the app and
   reports it as damaged. Both give the one-time fix:
   `xattr -dr com.apple.quarantine /Applications/AgentFerry.app`.
+- **Windows shows progress while a download installs itself.** After the folder
+  dialog, the app copied the whole exe into the user's programs folder and
+  started the installed copy with no window at all, so it looked gone for a
+  while. A task dialog with an indeterminate progress bar now says
+  "Installing agentferry…" and then "Starting agentferry…" until the window
+  opens.
 
 ### Changed
 

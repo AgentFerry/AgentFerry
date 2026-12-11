@@ -1,6 +1,6 @@
 {
   "name": "agentferry",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Local-first session library and ferry for coding agents — one Go/Wails app (the engine), with a window, a tray, a TUI and a web UI.",
   "author": "AgentFerry contributors",
   "type": "module",
