@@ -262,11 +262,11 @@ agentferry.plugin("sessions", (ctx) => {
     show("sessions");
   }
 
-  // view opens the conversation sheet on the page the reader is already
-  // on. It does not call show("sessions"): that hid Projects, then
-  // talkSheet ran while the Sessions list was still empty and a throw in
-  // the sheet left a blank page.
-  function view(s) {
+  // openConversation opens the conversation sheet on the page the reader
+  // is already on. It is exported as view, the name Projects calls. It is
+  // not named view here: that binding would hide the page name, and the
+  // list would never be drawn after it loaded.
+  function openConversation(s) {
     if (!s || !s.id) return;
     talkSheet({ agent: s.agent, id: s.id, title: s.title || s.id, transcript: s.transcript });
   }
@@ -2621,6 +2621,6 @@ agentferry.plugin("sessions", (ctx) => {
     open: () => load(),
     relang: () => load(),
     reveal,
-    view,
+    view: openConversation,
   });
 });
