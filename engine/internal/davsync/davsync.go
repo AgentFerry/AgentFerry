@@ -112,8 +112,12 @@ type Config struct {
 	// counts in the token owner's contribution graph.
 	GitName  string `json:"gitName,omitempty"`
 	GitEmail string `json:"gitEmail,omitempty"`
-	Keys     bool   `json:"keys"`   // providers carry their API keys
-	Agents   bool   `json:"agents"` // the agents' models go too
+	Keys     bool   `json:"keys"` // providers carry their API keys
+	// Public is a sync that leaves this computer on a network that is not
+	// the LAN. The keys stay here and the other side is told to use the
+	// proxy. A LAN sync may carry the keys.
+	Public bool `json:"public,omitempty"`
+	Agents bool `json:"agents"` // the agents' models go too
 	// Providers, Settings and Profiles are whether each of those parts
 	// goes; nil, as in a setup made before they could be left out, is yes.
 	// A part left out stays as it is on each computer (jinpwng on X,
@@ -1199,7 +1203,48 @@ func collect(c Config) (backup.Bundle, error) {
 	if err == nil && c.AgentFiles {
 		backup.WithAgentFiles(&b)
 	}
-	return b, err
+	return deliverKeys(c, b), err
+}
+
+// deliverKeys is the key rule for a sync. On a public network the secrets
+// stay on this computer and the bundle says to use the proxy. A fingerprint
+// already stored beside a gateway key stays. On a LAN the keys may go.
+func deliverKeys(c Config, b backup.Bundle) backup.Bundle {
+	if !c.Public {
+		return b
+	}
+	b.Keys = false
+	b.KeyDelivery = "proxy"
+	b.Providers = slices.Clone(b.Providers)
+	for i := range b.Providers {
+		p := &b.Providers[i]
+		p.Key, p.SecretAccessKey, p.SessionToken = "", "", ""
+		p.KeyAccessKeys = nil
+	}
+	if b.GatewayKeys != nil {
+		keys := slices.Clone(*b.GatewayKeys)
+		for i := range keys {
+			keys[i].Secret = ""
+		}
+		b.GatewayKeys = &keys
+	}
+	if b.Searches != nil {
+		searches := slices.Clone(*b.Searches)
+		for i := range searches {
+			searches[i].Key = ""
+			searches[i].KeyList = nil
+		}
+		b.Searches = &searches
+	}
+	if b.Proxies != nil {
+		proxies := slices.Clone(*b.Proxies)
+		for i := range proxies {
+			proxies[i].Pass, proxies[i].Key = "", ""
+		}
+		b.Proxies = &proxies
+	}
+	b.SignIns = nil
+	return b
 }
 
 // hashes is each part of b, hashed: what is compared to tell a change.

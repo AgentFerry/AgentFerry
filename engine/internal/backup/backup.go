@@ -74,8 +74,9 @@ func isBackupJSON(data []byte) bool {
 type Bundle struct {
 	Version     int                 `json:"version"`
 	Created     time.Time           `json:"created"`
-	App         string              `json:"app,omitempty"` // the agentferry that made it
-	Keys        bool                `json:"keys"`          // whole-backup credential policy
+	App         string              `json:"app,omitempty"`         // the agentferry that made it
+	Keys        bool                `json:"keys"`                  // whole-backup credential policy
+	KeyDelivery string              `json:"keyDelivery,omitempty"` // "proxy" when a public sync left the keys on this computer
 	Providers   []provider.Provider `json:"providers"`
 	Icons       map[string][]byte   `json:"icons,omitempty"`  // pictures picked for providers, by file name
 	Groups      []provider.Group    `json:"groups,omitempty"` // the user's model groups

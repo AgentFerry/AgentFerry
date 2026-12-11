@@ -59,6 +59,9 @@ func TestShellFunction(t *testing.T) {
 	if got := read(t, rc); got != want {
 		t.Fatalf(".zshrc:\n%s\nwant:\n%s", got, want)
 	}
+	if bak := read(t, rc+".agentferry.bak"); bak != mine {
+		t.Fatalf("backup before the block:\n%s", bak)
+	}
 	if got := read(t, crlf); !strings.HasPrefix(got, ps+"\r\n# >>> agentferry agy >>>\r\nagy() { # powershell\r\n") || strings.Contains(strings.ReplaceAll(got, "\r\n", ""), "\n") {
 		t.Fatalf("PowerShell's profile lost its BOM or CRLF: %q", got)
 	}
@@ -92,6 +95,9 @@ func TestShellFunction(t *testing.T) {
 	ShellFunction("agy", fnBody)
 	if got := read(t, rc); got != strings.ReplaceAll(want, filepath.Join(h, "Applications"), filepath.Join(h, "moved"))+"export EDITOR=vim\n" {
 		t.Fatalf("rewritten:\n%s", got)
+	}
+	if bak := read(t, rc+".agentferry.bak"); bak != want+"export EDITOR=vim\n" {
+		t.Fatalf("backup of the previous profile:\n%s", bak)
 	}
 
 	// out: the user's lines as they were

@@ -165,6 +165,9 @@ func setFnBlock(p ShellProfile, name, body string) (bool, error) {
 	if out == text {
 		return body != "", nil
 	}
+	if err := keepProfileBackup(p.Path); err != nil {
+		return false, err
+	}
 	if b == nil {
 		if err := os.MkdirAll(filepath.Dir(p.Path), 0o755); err != nil {
 			return false, err
@@ -179,7 +182,38 @@ func setFnBlock(p ShellProfile, name, body string) (bool, error) {
 	if err := edit.WriteAtomic(p.Path, []byte(out)); err != nil {
 		return false, err
 	}
+	got, err := os.ReadFile(p.Path)
+	if err != nil || string(edit.TrimBOM(got)) != string(edit.TrimBOM([]byte(out))) {
+		restoreProfileBackup(p.Path)
+		if err == nil {
+			err = errors.New("the file read back is not what was written")
+		}
+		return false, err
+	}
 	return body != "", nil
+}
+
+// keepProfileBackup copies the profile beside itself before a write.
+// A profile that is not there yet has nothing to copy.
+func keepProfileBackup(path string) error {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path+".agentferry.bak", b, 0o644)
+}
+
+// restoreProfileBackup puts the copy back when the read-back disagreed.
+func restoreProfileBackup(path string) {
+	b, err := os.ReadFile(path + ".agentferry.bak")
+	if err != nil {
+		os.Remove(path)
+		return
+	}
+	_ = os.WriteFile(path, b, 0o644)
 }
 
 func lines(text string) []string { return strings.Split(text, "\n") }
