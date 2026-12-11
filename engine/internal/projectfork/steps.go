@@ -1,0 +1,117 @@
+package projectfork
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/agentferry/agentferry/engine/internal/library"
+)
+
+func stepsPath(dir string) string {
+	return filepath.Join(dir, ".agentferry", "steps.json")
+}
+
+func loadSteps(dir string) []Step {
+	b, err := os.ReadFile(stepsPath(dir))
+	if err != nil {
+		return nil
+	}
+	var steps []Step
+	if json.Unmarshal(b, &steps) != nil {
+		return nil
+	}
+	return steps
+}
+
+func saveSteps(dir string, steps []Step) error {
+	if len(steps) == 0 {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(stepsPath(dir)), 0o755); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(steps, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(stepsPath(dir), append(b, '\n'), 0o644)
+}
+
+// retryStep runs one named step again and leaves the others as they were.
+func retryStep(r Request, carry func(Relay) (Session, error)) (Applied, error) {
+	steps := loadSteps(r.Dir)
+	if len(steps) != 6 {
+		steps = ferrySteps("", false, "")
+	}
+	var note string
+	var err error
+	switch r.Retry {
+	case "preview":
+		_, err = Plan(Request{Dir: r.Dir, From: r.From, To: r.To, Home: r.Home, Seed: r.Seed})
+	case "write", "stamp":
+		err = restamp(r)
+	case "list":
+		_, note, err = registerOfficial(r)
+		if err == nil {
+			err = confirmList(r)
+		}
+	case "readback":
+		err = confirmList(r)
+	case "sessions":
+		_, _, err = carrySessions(r, carry)
+	default:
+		return Applied{}, fmt.Errorf("unknown step %s", r.Retry)
+	}
+	if note != "" && err == nil {
+		err = errors.New(note)
+	}
+	for i := range steps {
+		if steps[i].Name != r.Retry && !(r.Retry == "list" && steps[i].Name == "readback") {
+			continue
+		}
+		steps[i].Done = err == nil
+		if err != nil {
+			steps[i].Note = err.Error()
+		} else {
+			steps[i].Note = ""
+		}
+	}
+	_ = saveSteps(r.Dir, steps)
+	out := Applied{Result: Result{Dir: r.Dir, From: r.From, To: r.To}, Steps: steps}
+	return out, err
+}
+
+func confirmList(r Request) error {
+	if !HasOfficialList(r.To) {
+		return errors.New(ProjectFerry(r.To, false).Why)
+	}
+	listed, err := ReadOfficial(r.Home, r.To)
+	if err != nil {
+		return err
+	}
+	if !officialHas(listed, r.Dir) {
+		return errors.New("the target agent's project list does not show this folder")
+	}
+	return nil
+}
+
+// restamp puts the loop mark on the target instruction file when a retry
+// finds it missing. A file that already has the mark is left as it is.
+func restamp(r Request) error {
+	names := library.ProjectInstrNames(r.To)
+	if len(names) == 0 {
+		return errors.New(ProjectFerry(r.To, false).Why)
+	}
+	path := filepath.Join(r.Dir, filepath.FromSlash(names[0]))
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if Marked(string(b)) {
+		return nil
+	}
+	return os.WriteFile(path, []byte(Stamp(string(b))), 0o644)
+}

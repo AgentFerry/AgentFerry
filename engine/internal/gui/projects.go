@@ -305,6 +305,7 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 			Carry, Full                bool
 			Incremental, Bidirectional bool
 			Leave                      bool
+			Retry                      string
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			fail(rw, err)
@@ -321,6 +322,7 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 		req.Incremental = in.Incremental
 		req.Bidirectional = in.Bidirectional
 		req.Leave = in.Leave
+		req.Retry = in.Retry
 		var carry func(projectfork.Relay) (projectfork.Session, error)
 		if req.Carry || req.Full {
 			carry = func(got projectfork.Relay) (projectfork.Session, error) {

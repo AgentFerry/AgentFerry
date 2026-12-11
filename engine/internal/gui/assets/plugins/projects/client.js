@@ -438,10 +438,29 @@ agentferry.plugin("projects", (ctx) => {
       go.disabled = true;
       go.classList.add("busy");
       try {
-        const r = await api("projects/switch", { cwd: p.cwd, from: plan.from, to: plan.to, carry: !!carryBox?.checked && !fullBox.checked, full: fullBox.checked, mode: mode.value, incremental: inc.checked, bidirectional: both.checked });
-        closeModal();
+        const send = (retry) => api("projects/switch", { cwd: p.cwd, from: plan.from, to: plan.to, carry: !!carryBox?.checked && !fullBox.checked, full: fullBox.checked, mode: mode.value, incremental: inc.checked, bidirectional: both.checked, retry });
+        const r = await send("");
+        const undone = (r.steps || []).filter((s) => !s.done);
         const tally = r.tally ? t("{source} source, {written} written, {skipped} skipped, {failed} failed", r.tally) : "";
         const steps = (r.steps || []).map((s) => t(s.done ? "{name} done" : "{name} not done", { name: t(stepName(s.name)) })).join(" · ");
+        if (!undone.length) closeModal();
+        else {
+          const again = el("div", "list");
+          for (const s of undone) {
+            const b = el("button", "text", t("Retry {step}", { step: t(stepName(s.name)) }));
+            b.type = "button";
+            b.onclick = async () => {
+              b.disabled = true;
+              try {
+                const next = await send(s.name);
+                if ((next.steps || []).every((x) => x.done || x.name !== s.name)) b.remove();
+                if (!again.childElementCount) closeModal();
+              } catch (err) { b.disabled = false; status(err.message, "err"); }
+            };
+            again.append(b);
+          }
+          body.replaceChildren(again);
+        }
         status([t("Gave this project to {agent}", { agent: plan.toName }), steps, tally].filter(Boolean).join(" · "), "ok");
         await load();
         if (r.session) reveal({ agent: r.session.agent, id: r.session.id }, p.cwd);

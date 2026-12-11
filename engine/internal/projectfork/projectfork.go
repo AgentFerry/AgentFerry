@@ -106,10 +106,12 @@ type Request struct {
 	// either side may be the source. Leave stops that without deleting
 	// what was already written. Other is the target side's own sessions,
 	// used to see a conflict.
-	Incremental   bool           `json:"incremental,omitempty"`
-	Bidirectional bool           `json:"bidirectional,omitempty"`
-	Leave         bool           `json:"leave,omitempty"`
-	Other         []FerrySession `json:"other,omitempty"`
+	Incremental   bool `json:"incremental,omitempty"`
+	Bidirectional bool `json:"bidirectional,omitempty"`
+	Leave         bool `json:"leave,omitempty"`
+	// Retry runs one ferry step again. The other steps stay as they were.
+	Retry string         `json:"retry,omitempty"`
+	Other []FerrySession `json:"other,omitempty"`
 	// Mode is where the target's files go. share (the default) writes into
 	// the same folder. copy duplicates the folder beside it and writes
 	// there. unbound makes an empty folder that holds only what is ferried.
@@ -1013,6 +1015,9 @@ func copyProject(src, dst string) error {
 }
 
 func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
+	if r.Retry != "" {
+		return retryStep(r, carry)
+	}
 	if err := placeDir(&r); err != nil {
 		return Applied{}, err
 	}
@@ -1197,6 +1202,7 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 	if r.Incremental || r.Bidirectional {
 		_ = saveLink(r.Dir, Link{From: r.From, To: r.To, Bidirectional: r.Bidirectional, Source: sum, Target: other})
 	}
+	_ = saveSteps(r.Dir, out.Steps)
 	return out, nil
 }
 
@@ -1478,6 +1484,8 @@ func Undo(dir, id string) (UndoResult, error) {
 	_ = os.RemoveAll(filepath.Join(dir, filepath.FromSlash(backupDir), m.ID))
 	_ = os.Remove(filepath.Join(dir, filepath.FromSlash(forksDir)))
 	_ = os.Remove(filepath.Join(dir, filepath.FromSlash(backupDir)))
+	_ = os.Remove(stepsPath(dir))
+	_ = os.Remove(linkPath(dir))
 	_ = os.Remove(filepath.Join(dir, metaDir))
 	return res, nil
 }
