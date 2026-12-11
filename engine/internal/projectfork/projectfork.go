@@ -101,6 +101,11 @@ type Request struct {
 	// Sessions are this project's conversations, newest first. A ferry
 	// counts every one. Full writes them; the default leaves them in the source.
 	Sessions []FerrySession `json:"sessions,omitempty"`
+	// Mode is where the target's files go. share (the default) writes into
+	// the same folder. copy duplicates the folder beside it and writes
+	// there. unbound makes an empty folder that holds only what is ferried.
+	// The source folder is never removed.
+	Mode string `json:"mode,omitempty"`
 	// Seed is the project memory a switch makes in the source agent's
 	// instructions file when the project has none: its name, its folder and
 	// the recent work there. It is then carried to the target like any
@@ -934,7 +939,74 @@ type manifest struct {
 // conversation is carried when Carry is set and the plan found one, and a
 // manifest records what was done for Undo. A failure partway puts back
 // everything this switch wrote before it is returned.
+// placeDir puts a copy or an unbound folder beside the source. share
+// leaves the request's folder as it is. The source is never deleted.
+func placeDir(r *Request) error {
+	switch r.Mode {
+	case "", "share":
+		return nil
+	case "copy", "unbound":
+	default:
+		return fmt.Errorf("unknown directory mode %s", r.Mode)
+	}
+	parent, base := filepath.Dir(r.Dir), filepath.Base(r.Dir)
+	suffix := r.To
+	if r.Mode == "unbound" {
+		suffix += "-unbound"
+	}
+	dest := ""
+	for i := 1; i < 50; i++ {
+		name := base + "-" + suffix
+		if i > 1 {
+			name = fmt.Sprintf("%s-%s-%d", base, suffix, i)
+		}
+		cand := filepath.Join(parent, name)
+		if _, err := os.Stat(cand); errors.Is(err, fs.ErrNotExist) {
+			dest = cand
+			break
+		}
+	}
+	if dest == "" {
+		return errors.New("no free folder name beside the project")
+	}
+	if r.Mode == "copy" {
+		if err := copyProject(r.Dir, dest); err != nil {
+			return err
+		}
+	} else if err := os.MkdirAll(dest, 0o755); err != nil {
+		return err
+	}
+	r.Dir = dest
+	return nil
+}
+
+func copyProject(src, dst string) error {
+	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, p)
+		if err != nil {
+			return err
+		}
+		if d.Name() == ".agentferry" && rel != "." {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		target := filepath.Join(dst, rel)
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		return copyFile(p, target)
+	})
+}
+
 func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
+	if err := placeDir(&r); err != nil {
+		return Applied{}, err
+	}
 	plan, err := Plan(r)
 	if err != nil {
 		return Applied{}, err

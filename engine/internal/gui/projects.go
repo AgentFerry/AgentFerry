@@ -301,9 +301,9 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 	// newest conversation is carried over only when the page asked for it.
 	mux.HandleFunc("POST /api/projects/switch", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct {
-			Cwd, From, To string
-			Carry         bool
-			Full          bool
+			Cwd, From, To, Mode string
+			Carry               bool
+			Full                bool
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			fail(rw, err)
@@ -316,6 +316,7 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 		}
 		req.Carry = in.Carry && !in.Full
 		req.Full = in.Full
+		req.Mode = in.Mode
 		var carry func(projectfork.Relay) (projectfork.Session, error)
 		if req.Carry || req.Full {
 			carry = func(got projectfork.Relay) (projectfork.Session, error) {

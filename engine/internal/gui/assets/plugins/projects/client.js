@@ -341,6 +341,10 @@ agentferry.plugin("projects", (ctx) => {
 
   // askSwitch is the switch's preview: every thing it would carry, with
   // what it can't, and the newest conversation offered beside it.
+  function stepName(name) {
+    return { preview: "Preview", write: "Write", list: "Project list", sessions: "Sessions", stamp: "Mark", readback: "Read back" }[name] || name;
+  }
+
   function askSwitch(p, plan) {
     const ed = el("div", "editor pj-switch-ask");
     const head = el("div", "ehead");
@@ -371,6 +375,15 @@ agentferry.plugin("projects", (ctx) => {
       body.append(el("p", "hint", t("This agent already has everything the other one has here.")));
     }
     let carryBox = null;
+    const mode = el("select", "pj-switch-mode");
+    for (const [v, name] of [["share", "Same folder"], ["copy", "Copy the folder"], ["unbound", "A folder of its own"]]) {
+      const o = el("option");
+      o.value = v;
+      o.textContent = t(name);
+      mode.append(o);
+    }
+    mode.title = t("Where the other agent's files go. The source folder stays.");
+    body.append(mode);
     const fullLab = el("label", "pj-switch-carry");
     const fullBox = el("input");
     fullBox.type = "checkbox";
@@ -413,10 +426,10 @@ agentferry.plugin("projects", (ctx) => {
       go.disabled = true;
       go.classList.add("busy");
       try {
-        const r = await api("projects/switch", { cwd: p.cwd, from: plan.from, to: plan.to, carry: !!carryBox?.checked && !fullBox.checked, full: fullBox.checked });
+        const r = await api("projects/switch", { cwd: p.cwd, from: plan.from, to: plan.to, carry: !!carryBox?.checked && !fullBox.checked, full: fullBox.checked, mode: mode.value });
         closeModal();
         const tally = r.tally ? t("{source} source, {written} written, {skipped} skipped, {failed} failed", r.tally) : "";
-        const steps = r.steps?.length ? t("{done} of 6 steps", { done: r.steps.filter((s) => s.done).length }) : "";
+        const steps = (r.steps || []).map((s) => t(s.done ? "{name} done" : "{name} not done", { name: t(stepName(s.name)) })).join(" · ");
         status([t("Gave this project to {agent}", { agent: plan.toName }), steps, tally].filter(Boolean).join(" · "), "ok");
         await load();
         if (r.session) reveal({ agent: r.session.agent, id: r.session.id }, p.cwd);
