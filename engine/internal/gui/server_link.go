@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -1013,10 +1014,24 @@ func deviceAgentRoutes(mux *http.ServeMux) {
 			task.Signature = deviceagent.Signature(in.Secret, task.Kind, task.Idempotency)
 		}
 		runner := &deviceagent.Runner{Secret: in.Secret, Machine: "this-computer"}
-		if err := runner.Run(task, time.Now(), func() error { return nil }); err != nil {
+		if err := runner.Run(task, time.Now(), func() error { return runDeviceTask(task) }); err != nil {
 			fail(rw, err)
 			return
 		}
-		writeJSON(rw, map[string]any{"ok": true, "enabled": deviceagent.Enabled})
+		writeJSON(rw, map[string]any{"ok": true, "enabled": deviceagent.Enabled, "ran": in.Kind})
 	})
+}
+
+// runDeviceTask is the work a confirmed task does. The agent stays off
+// until this process is asked to turn it on, and a restart starts off.
+// scan reads this computer's sessions again. Any other kind is refused.
+func runDeviceTask(t deviceagent.Task) error {
+	switch t.Kind {
+	case "scan":
+		sessions.Reset()
+		_ = sessions.List(sessions.All)
+		return nil
+	default:
+		return fmt.Errorf("this computer does not run a %q task", t.Kind)
+	}
 }

@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"bytes"
 	"database/sql"
 	"encoding/json"
 	"os"
@@ -532,6 +533,10 @@ func TestImportCCSwitchConfigSingleLabelLANHost(t *testing.T) {
 	p, err := Find("office-relay")
 	if err != nil || p.Responses != "http://codex-relay:8080/v1" || p.Key != "sk-office" {
 		t.Fatalf("saved provider: %+v, %v", p, err)
+	}
+	raw, err := os.ReadFile(Path())
+	if err != nil || !bytes.Contains(raw, []byte(`"id"`)) || !bytes.Contains(raw, []byte("office-relay")) || !bytes.Contains(raw, []byte("sk-office")) {
+		t.Fatalf("providers.json was not the record just written: %v %s", err, raw)
 	}
 }
 

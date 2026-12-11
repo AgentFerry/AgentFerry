@@ -27,7 +27,7 @@ type libraryView struct {
 // extracted document; its chunks and vectors come with the knowledge module.
 func libraryKind(k string) bool {
 	switch k {
-	case "skill", "mcp", "prompt", "knowledge":
+	case "skill", "mcp", "prompt", "knowledge", "instruction", "subagent", "memory":
 		return true
 	}
 	return false
@@ -42,7 +42,7 @@ func (s *Server) putLibrary(rw http.ResponseWriter, r *http.Request) {
 	in.Name = strings.TrimSpace(in.Name)
 	in.Version = strings.TrimSpace(in.Version)
 	if !libraryKind(in.Kind) {
-		writeErr(rw, http.StatusBadRequest, "an item is a skill, mcp, prompt or knowledge")
+		writeErr(rw, http.StatusBadRequest, "an item is a skill, mcp, prompt, knowledge, instruction, subagent or memory")
 		return
 	}
 	if in.Name == "" || len(in.Name) > 200 {

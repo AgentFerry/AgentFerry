@@ -109,6 +109,7 @@ type Session struct {
 	Turns    int             `json:"turns,omitempty"`
 	Hash     string          `json:"hash,omitempty"`
 	Tags     []string        `json:"tags,omitempty"`
+	Starred  *bool           `json:"starred,omitempty"`
 	Redacted bool            `json:"redacted,omitempty"`
 	Source   string          `json:"source,omitempty"`
 	Payload  json.RawMessage `json:"payload,omitempty"`
@@ -1326,12 +1327,14 @@ func PushSelected(ctx context.Context, c *Client, conf *Conf, all bool, sel *Sel
 		items = items[:0]
 		return nil
 	}
-	tagOf := map[string][]string{}
+	type pushedMark struct {
+		tags []string
+		star bool
+	}
+	markOf := map[string]pushedMark{}
 	if list, err := marks.Load(filepath.Join(settings.Dir(), "session-marks.json")); err == nil {
 		for _, m := range list {
-			if len(m.Tags) > 0 {
-				tagOf[m.Agent+":"+m.ID] = m.Tags
-			}
+			markOf[m.Agent+":"+m.ID] = pushedMark{tags: m.Tags, star: m.Star}
 		}
 	}
 	skipped, err := eachSession(conf, all, sel, func(f found) error {
@@ -1364,17 +1367,18 @@ func PushSelected(ctx context.Context, c *Client, conf *Conf, all bool, sel *Sel
 				}
 			}
 		}
-		items = append(items, sentItem{
-			f:    f,
-			mark: partMark(f),
-			s: Session{
-				Agent: f.s.Agent, Key: f.s.ID, Project: f.cwd, Title: f.a.Title, Cwd: f.cwd,
-				Start: f.s.Start, Last: f.s.Last, Turns: f.turns, Hash: f.hash, Redacted: true,
-				Source: hostName(), Payload: payload, BaseHash: base, PartsFrom: from,
-				Tags:        tagOf[f.s.Agent+":"+f.s.ID],
-				Idempotency: partMark(f).Idempotency,
-			},
-		})
+		sess := Session{
+			Agent: f.s.Agent, Key: f.s.ID, Project: f.cwd, Title: f.a.Title, Cwd: f.cwd,
+			Start: f.s.Start, Last: f.s.Last, Turns: f.turns, Hash: f.hash, Redacted: true,
+			Source: hostName(), Payload: payload, BaseHash: base, PartsFrom: from,
+			Idempotency: partMark(f).Idempotency,
+		}
+		if m, ok := markOf[f.s.Agent+":"+f.s.ID]; ok {
+			star := m.star
+			sess.Starred = &star
+			sess.Tags = m.tags
+		}
+		items = append(items, sentItem{f: f, mark: partMark(f), s: sess})
 		out.Sessions++
 		if len(items) >= 500 {
 			return flush()
@@ -1388,13 +1392,14 @@ func PushSelected(ctx context.Context, c *Client, conf *Conf, all bool, sel *Sel
 	if err := flush(); err != nil {
 		return out, err
 	}
-	_ = c.pullTags(ctx)
+	_ = c.pullMarks(ctx)
 	return out, nil
 }
 
-// pullTags reads tag changes the account's other computers pushed and
-// writes them into this computer's session marks. A star set here is kept.
-func (c *Client) pullTags(ctx context.Context) error {
+// pullMarks reads star and tag changes the account's other computers pushed
+// and writes them into this computer's session marks. A field the stream
+// does not mention stays as it is here.
+func (c *Client) pullMarks(ctx context.Context) error {
 	var out struct {
 		Events []struct {
 			Agent string `json:"agent"`
@@ -1408,28 +1413,41 @@ func (c *Client) pullTags(ctx context.Context) error {
 	}
 	path := filepath.Join(settings.Dir(), "session-marks.json")
 	have, _ := marks.Load(path)
-	star := map[string]bool{}
+	type state struct {
+		star bool
+		tags []string
+	}
+	cur := map[string]state{}
 	for _, m := range have {
-		if m.Star {
-			star[m.Agent+":"+m.ID] = true
-		}
+		cur[m.Agent+":"+m.ID] = state{star: m.Star, tags: m.Tags}
 	}
-	latest := map[string]string{}
+	seen := map[string]bool{}
 	for _, e := range out.Events {
-		if e.Field == "tags" {
-			latest[e.Agent+":"+e.Key] = e.Value
+		if e.Field != "tags" && e.Field != "star" {
+			continue
 		}
+		key := e.Agent + ":" + e.Key
+		st := cur[key]
+		switch e.Field {
+		case "tags":
+			var tags []string
+			if json.Unmarshal([]byte(e.Value), &tags) != nil {
+				continue
+			}
+			st.tags = tags
+		case "star":
+			st.star = e.Value == "1" || e.Value == "true"
+		}
+		cur[key] = st
+		seen[key] = true
 	}
-	for key, raw := range latest {
+	for key := range seen {
 		agent, id, ok := strings.Cut(key, ":")
 		if !ok {
 			continue
 		}
-		var tags []string
-		if json.Unmarshal([]byte(raw), &tags) != nil {
-			continue
-		}
-		if err := marks.Save(path, marks.Mark{Agent: agent, ID: id, Star: star[key], Tags: tags}); err != nil {
+		st := cur[key]
+		if err := marks.Save(path, marks.Mark{Agent: agent, ID: id, Star: st.star, Tags: st.tags}); err != nil {
 			return err
 		}
 	}

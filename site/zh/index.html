@@ -246,6 +246,7 @@
           <li>日志：macOS 是 <code>~/Library/Logs/agentferry</code>，Windows 是 <code>%LOCALAPPDATA%\agentferry\logs</code>，Linux 是 <code>~/.local/state/agentferry</code> 或 <code>$XDG_STATE_HOME/agentferry</code>。</li>
           <li>Claude Desktop：macOS 是 <code>~/Library/Application Support/Claude</code>，Linux 是 <code>~/.config/Claude</code> 或 <code>$XDG_CONFIG_HOME/Claude</code>，Windows 是 <code>%APPDATA%\Claude</code>。MSIX 安装在 <code>%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Roaming\Claude</code>（或 <code>AnthropicPBC.Claude_*</code>）。Code 和 Cowork 的会话记录在 <code>claude-code-sessions/&lt;account&gt;/&lt;org&gt;/local_*.json</code>，以及更早的 <code>local-agent-mode-sessions</code>。</li>
           <li>Claude Code 的会话仍在它自己的目录（<code>~/.claude</code> 或 <code>CLAUDE_CONFIG_DIR</code>）。Codex 在 <code>~/.codex</code> 或 <code>CODEX_HOME</code>。</li>
+          <li>这个程序自己写的资源库在设置目录下的 <code>library/</code>，里面有 <code>skills</code>、<code>subagents</code>、<code>instruction-sets</code> 和 <code>plugins</code>。</li>
         </ul>
       </div>
     </section>

@@ -246,6 +246,7 @@
           <li>Logs: <code>~/Library/Logs/agentferry</code> on macOS, <code>%LOCALAPPDATA%\agentferry\logs</code> on Windows, <code>~/.local/state/agentferry</code> or <code>$XDG_STATE_HOME/agentferry</code> on Linux.</li>
           <li>Claude Desktop: <code>~/Library/Application Support/Claude</code> on macOS, <code>~/.config/Claude</code> or <code>$XDG_CONFIG_HOME/Claude</code> on Linux, <code>%APPDATA%\Claude</code> on Windows, and for an MSIX install <code>%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Roaming\Claude</code> (or <code>AnthropicPBC.Claude_*</code>). Code and Cowork session records are <code>claude-code-sessions/&lt;account&gt;/&lt;org&gt;/local_*.json</code> and the older <code>local-agent-mode-sessions</code> tree.</li>
           <li>Claude Code sessions stay in Claude Code's own folder (<code>~/.claude</code>, or <code>CLAUDE_CONFIG_DIR</code>). Codex stays in <code>~/.codex</code>, or <code>CODEX_HOME</code>.</li>
+          <li>The library this program writes sits under that settings folder as <code>library/</code>, with <code>skills</code>, <code>subagents</code>, <code>instruction-sets</code> and <code>plugins</code> inside it.</li>
         </ul>
       </div>
     </section>

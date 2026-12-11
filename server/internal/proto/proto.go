@@ -121,17 +121,20 @@ type Login struct {
 // payload as the client read it (its parts, in order). The server does not
 // parse the payload; it lists by the metadata and hands the payload back.
 type Session struct {
-	ID       string          `json:"id,omitempty"` // the server's row
-	Agent    string          `json:"agent"`
-	Key      string          `json:"key"` // the session's id in its agent
-	Project  string          `json:"project,omitempty"`
-	Title    string          `json:"title,omitempty"`
-	Cwd      string          `json:"cwd,omitempty"`
-	Start    time.Time       `json:"start,omitempty"`
-	Last     time.Time       `json:"last,omitempty"`
-	Turns    int             `json:"turns,omitempty"`
-	Hash     string          `json:"hash,omitempty"`
-	Tags     []string        `json:"tags,omitempty"`
+	ID      string    `json:"id,omitempty"` // the server's row
+	Agent   string    `json:"agent"`
+	Key     string    `json:"key"` // the session's id in its agent
+	Project string    `json:"project,omitempty"`
+	Title   string    `json:"title,omitempty"`
+	Cwd     string    `json:"cwd,omitempty"`
+	Start   time.Time `json:"start,omitempty"`
+	Last    time.Time `json:"last,omitempty"`
+	Turns   int       `json:"turns,omitempty"`
+	Hash    string    `json:"hash,omitempty"`
+	Tags    []string  `json:"tags,omitempty"`
+	// Starred is set when this computer has a mark for the conversation,
+	// including a star that is off, so the other computers can match it.
+	Starred  *bool           `json:"starred,omitempty"`
 	Redacted bool            `json:"redacted,omitempty"`
 	Source   string          `json:"source,omitempty"`
 	Payload  json.RawMessage `json:"payload,omitempty"`
@@ -223,16 +226,20 @@ type MetaEvent struct {
 // Conflict is the same conversation on two computers with different content
 // hashes. Nothing is overwritten.
 type Conflict struct {
-	Agent   string `json:"agent"`
-	Key     string `json:"key"`
-	DeviceA string `json:"device_a"`
-	DeviceB string `json:"device_b"`
+	Agent    string `json:"agent"`
+	Key      string `json:"key"`
+	DeviceA  string `json:"device_a"`
+	DeviceB  string `json:"device_b"`
 	HashA    string `json:"hash_a"`
 	HashB    string `json:"hash_b"`
 	TitleA   string `json:"title_a,omitempty"`
 	TitleB   string `json:"title_b,omitempty"`
 	ExcerptA string `json:"excerpt_a,omitempty"`
 	ExcerptB string `json:"excerpt_b,omitempty"`
+	// BodyA and BodyB are the stored payloads, so the two copies can be read
+	// in full. Nothing is merged or overwritten.
+	BodyA string `json:"body_a,omitempty"`
+	BodyB string `json:"body_b,omitempty"`
 }
 
 // ShareItem names what the user shares: a project's key, a session's
@@ -276,7 +283,7 @@ type Delivery struct {
 // server, a prompt, or an extracted knowledge document.
 type LibraryItem struct {
 	ID          string          `json:"id"`
-	Kind        string          `json:"kind"` // skill | mcp | prompt | knowledge
+	Kind        string          `json:"kind"` // skill | mcp | prompt | knowledge | instruction | subagent | memory
 	Name        string          `json:"name"`
 	Version     string          `json:"version,omitempty"`
 	Source      string          `json:"source,omitempty"` // user, or the repository it came from

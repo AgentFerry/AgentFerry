@@ -374,6 +374,27 @@ func (p *PG) Push(ctx context.Context, accountID, deviceID string, in proto.Push
 				return out, err
 			}
 		}
+		if s.Starred != nil {
+			val := "0"
+			if *s.Starred {
+				val = "1"
+			}
+			if _, err := tx.Exec(ctx,
+				`insert into meta_events (account_id, device_id, agent, key, field, value)
+				 select $1, $2, $3, $4, 'star', $5
+				 where not exists (
+				   select 1 from meta_events e
+				   where e.account_id = $1 and e.agent = $3 and e.key = $4 and e.field = 'star'
+				     and e.value = $5
+				     and e.id = (
+				       select max(id) from meta_events
+				       where account_id = $1 and agent = $3 and key = $4 and field = 'star'
+				     )
+				 )`,
+				accountID, deviceID, s.Agent, s.Key, val); err != nil {
+				return out, err
+			}
+		}
 		if s.Title != "" {
 			if _, err := tx.Exec(ctx,
 				`insert into meta_events (account_id, device_id, agent, key, field, value)
@@ -552,7 +573,8 @@ func (p *PG) MetaEvents(ctx context.Context, accountID string, since time.Time) 
 func (p *PG) Conflicts(ctx context.Context, accountID string) ([]proto.Conflict, error) {
 	rows, err := p.pool.Query(ctx,
 		`select a.agent, a.key, coalesce(da.name, ''), coalesce(db.name, ''), a.hash, b.hash,
-		        a.title, b.title, left(a.payload::text, 240), left(b.payload::text, 240)
+		        a.title, b.title, left(a.payload::text, 240), left(b.payload::text, 240),
+		        a.payload::text, b.payload::text
 		 from sessions a
 		 join sessions b
 		   on b.account_id = a.account_id and b.agent = a.agent and b.key = a.key
@@ -569,7 +591,7 @@ func (p *PG) Conflicts(ctx context.Context, accountID string) ([]proto.Conflict,
 	out := []proto.Conflict{}
 	for rows.Next() {
 		var c proto.Conflict
-		if err := rows.Scan(&c.Agent, &c.Key, &c.DeviceA, &c.DeviceB, &c.HashA, &c.HashB, &c.TitleA, &c.TitleB, &c.ExcerptA, &c.ExcerptB); err != nil {
+		if err := rows.Scan(&c.Agent, &c.Key, &c.DeviceA, &c.DeviceB, &c.HashA, &c.HashB, &c.TitleA, &c.TitleB, &c.ExcerptA, &c.ExcerptB, &c.BodyA, &c.BodyB); err != nil {
 			return nil, err
 		}
 		out = append(out, c)

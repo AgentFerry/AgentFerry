@@ -849,8 +849,14 @@ agentferry.plugin("server", (ctx) => {
     ed.append(el("b", "sv-sheet-title", t("Compare conflicts")));
     ed.append(el("p", "sv-sheet-sub", t("The two copies stay as they are. Nothing is overwritten.")));
     for (const c of syncView?.conflicts || []) {
-      ed.append(el("div", "sv-conflict", [c.agent, c.key, c.device_a, c.title_a, c.hash_a, c.excerpt_a].filter(Boolean).join(" · ")));
-      ed.append(el("div", "sv-conflict", [c.device_b, c.title_b, c.hash_b, c.excerpt_b].filter(Boolean).join(" · ")));
+      const card = el("div", "sv-conflict");
+      card.append(el("div", "name", [c.agent, c.key].filter(Boolean).join(" · ")));
+      const a = el("div", "");
+      a.append(el("b", "", c.device_a || ""), el("div", "", c.title_a || ""), el("pre", "", c.body_a || c.excerpt_a || ""));
+      const b = el("div", "");
+      b.append(el("b", "", c.device_b || ""), el("div", "", c.title_b || ""), el("pre", "", c.body_b || c.excerpt_b || ""));
+      card.append(a, b);
+      ed.append(card);
     }
     const close = el("button", "text", t("Close"));
     close.type = "button";
@@ -1184,7 +1190,7 @@ agentferry.plugin("server", (ctx) => {
       const who = el("div", "who");
       who.append(
         el("div", "name", item.name),
-        el("div", "sub", [t(item.kind === "skill" ? "Skill" : item.kind === "mcp" ? "MCP server" : item.kind === "prompt" ? "Prompt" : item.kind === "knowledge" ? "Knowledge" : item.kind), item.version, item.source, item.fingerprint, item.description].filter(Boolean).join(" · ")),
+        el("div", "sub", [t(item.kind === "skill" ? "Skill" : item.kind === "mcp" ? "MCP server" : item.kind === "prompt" ? "Prompt" : item.kind === "knowledge" ? "Knowledge" : item.kind === "instruction" ? "Instruction" : item.kind === "subagent" ? "Subagent" : item.kind === "memory" ? "Memory" : item.kind), item.version, item.source, item.fingerprint, item.description].filter(Boolean).join(" · ")),
       );
       const save = el("button", "text", t("Save as JSON"));
       save.type = "button";

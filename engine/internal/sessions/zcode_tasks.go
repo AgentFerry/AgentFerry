@@ -1,6 +1,7 @@
 package sessions
 
 import (
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -30,6 +31,43 @@ var zcodeTasks struct {
 	byID  map[string]zcodeTask
 }
 
+// fileStamp is a file's size, modification time, and, for a SQLite
+// database, its change counter. An update that fits in the same page does
+// not change the file's size, and a filesystem that records time in whole
+// seconds does not change the time either, so those two alone kept a
+// renamed ZCode task under its previous name.
+func fileStamp(path string) string {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return ""
+	}
+	stamp := fi.ModTime().UTC().Format("2006-01-02T15:04:05.000000000Z") + "/" + strconv.FormatInt(fi.Size(), 10)
+	if c := sqliteStamp(path); c != "" {
+		stamp += "/" + c
+	}
+	return stamp
+}
+
+// sqliteStamp is the database change counter, or the WAL header when the
+// file is a write-ahead log. Both change on a commit that does not resize
+// the file.
+func sqliteStamp(path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	buf := make([]byte, 32)
+	n, err := f.Read(buf)
+	if err != nil || n < 28 {
+		return ""
+	}
+	if string(buf[:15]) == "SQLite format 3" {
+		return hex.EncodeToString(buf[24:28])
+	}
+	return hex.EncodeToString(buf[:n])
+}
+
 func zcodeTasksPath() string {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -46,12 +84,7 @@ func zcodeTaskOf(sid string) (zcodeTask, bool) {
 	if path == "" {
 		return zcodeTask{}, false
 	}
-	stamp := ""
-	for _, p := range []string{path, path + "-wal"} {
-		if fi, err := os.Stat(p); err == nil {
-			stamp += fi.ModTime().String() + "/" + strconv.FormatInt(fi.Size(), 10) + ";"
-		}
-	}
+	stamp := fileStamp(path) + ";" + fileStamp(path+"-wal")
 	zcodeTasks.Lock()
 	defer zcodeTasks.Unlock()
 	if zcodeTasks.path != path || zcodeTasks.stamp != stamp {
