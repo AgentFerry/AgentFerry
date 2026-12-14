@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.1.6 — 2026-12-14
+
+### Changed
+
+- **Synced the engine to upstream Magpie's current `main`.** The pin moves
+  from `3c3b3458` (0.1.6285) to `8e0b4906` (0.1.6460): the rerun/restart
+  and batch-undo work, the Codex app-server project store, the wider agent,
+  gateway, GUI and documentation changes, and the stage-array fix of
+  #10159. Branding, the AgentFerry icons, the default ports and this
+  fork's native-visibility ferry features are kept; the branded-pin
+  three-way merge procedure is now written down in
+  [`docs/UPSTREAM-SYNC.md`](docs/UPSTREAM-SYNC.md).
+- **Every release syncs upstream first.** `AGENTS.md` states the rule and
+  [`release.yml`](.github/workflows/release.yml) enforces it with an
+  `upstream` job that stops a tag built from a stale pin.
+
+### Fixed
+
+- **The release workflow's Linux build can package again.**
+  `scripts/release.mjs`'s `assetsPack()` now runs both `build/assetpack`
+  and `build/datapack`: `-tags packedassets` embeds the gzipped JSON the
+  latter writes beside its sources. Without them `//go:embed` failed the
+  "Build and package" step, so no artifacts or v0.1.5 release were
+  published. The generated files are gitignored; each build makes them.
+
+### Known issues
+
+- `npm run build` on macOS needs Xcode's `actool` for the app icon;
+  the headless build and smoke check pass without it.
+- The incoming engine update ships a set of red guard tests in
+  `internal/gui` (accent tints, core script budget, route parity, icon
+  sharpness and others) and `TestCodexAppEnsureFindsTheFolderWithItsPathFlavor`
+  in `internal/projectfork`. These are red on the untouched upstream
+  commit too; they are not introduced by this release's changes.
+
 ## 0.1.5 — 2026-12-14
 
 ### Added

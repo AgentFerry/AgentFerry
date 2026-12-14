@@ -41,6 +41,13 @@ npm run check:upstream       # upstream Magpie commits since the pin
 - Before a feature, run `npm run check:upstream` and look at claude-mem's
   changes. Port upstream bug fixes, especially in routing and the gateway,
   which this project builds on Magpie's code.
+- **Every release syncs upstream first.** Before cutting a version, bring
+  [`engine/UPSTREAM`](engine/UPSTREAM) to Magpie's current `main`, merge the
+  changes, and leave `npm run check:upstream` reporting "up to date". The
+  release workflow checks the pin with `--exit-changed` and stops a build
+  that is behind. Keep the rebrand, the icons, the default ports and this
+  project's own features intact; see [`docs/UPSTREAM-SYNC.md`](docs/UPSTREAM-SYNC.md)
+  for the mapping and the three-way merge procedure.
 - Keep the default ports: gateway `17625`, web UI `17630`, shared server
   `17640`. `3425` is Magpie's own and must not be used. See
   [`docs/PORTS.md`](docs/PORTS.md).

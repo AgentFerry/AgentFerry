@@ -12,7 +12,8 @@ package sessions
 // session header, and omp's first line is its title, so an omp session is
 // converted for Pi. Claude Code's, Codex's, OpenCode's, Grok Build's, Pi's
 // and omp's sessions are converted for each other (carry_convert.go), and
-// Raft's, Cindy's and Qoder's for them.
+// Raft's, Cindy's and Qoder's for them. Plain claude and claude-agentferry
+// read each other's as they are (carry_claude.go).
 
 import (
 	"os"
@@ -47,7 +48,8 @@ func carries(s Session) []Carry {
 	if s.WSL != "" || s.Path == "" || s.Cwd == "" {
 		return nil
 	}
-	var out []Carry
+	// plain claude's and claude-agentferry's the same file (carry_claude.go)
+	out := claudeCarry(s)
 	// Raft's and Cindy's agents keep Pi's own files; a session read from an
 	// app's live store has no file a command could open again, so it gets
 	// conversions only (below).

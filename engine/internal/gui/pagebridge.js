@@ -17,8 +17,10 @@
 //                                 agentferry's own copy buttons do (the
 //                                 frame can't reach it), and answers
 //                                 { ok: true }. Only while the page is
-//                                 seen. An older agentferry has none, so
-//                                 test for it first
+//                                 seen, on the reader's click or key
+//                                 in it (call it from the handler).
+//                                 An older agentferry has none, so test
+//                                 for it first
 //   await agentferry.image.copy(png)  puts a PNG (a Blob, as a canvas's
 //                                 toBlob makes it) on the clipboard
 //   await agentferry.image.save(png, name)

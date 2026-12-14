@@ -231,6 +231,7 @@ func (u *updater) start() {
 	gateway.SetRestarter(u.restartBesideAsked) // agentferry update in a terminal
 	gateway.SetForceRestarter(u.restartBesideNow)
 	gateway.SetUpdater(u.updateAsked) // a agentferry using this one updated
+	gateway.SetPusher(u)              // ... or pushes an update to it
 	// and this one's remotes (reaching.go)
 	keepReaching(func(ctx context.Context) { provider.KeepRemotesUpdated(ctx, Version) })
 	go u.followReplaced(backendCtx) // the app's or agentferry web's update (visamzh on X)

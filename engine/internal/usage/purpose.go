@@ -32,6 +32,8 @@ var purposeKinds = func() map[string]PurposeKind {
 	add("Read a page", "web_fetch") // a plugin's reader (gateway's page_reader.go)
 	add("Image description", "vision")
 	add("Routing classifier", "routing")
+	add("Translation", KindTranslate)           // the listings' translation, agentferry's own (gui's translateAbout)
+	add("Group drafting", KindGroupDraft)       // a routing group drafted, agentferry's own (gui's draftAsk)
 	add("Connection check", "connection_check") // Claude Desktop's (gateway.KindDesktopCheck)
 	add("Test", "provider_test")                // agentferry's own (probelog.KindTest)
 	add("Detect APIs", "api_detect")            // probelog.KindDetect
@@ -63,7 +65,13 @@ const (
 	KindAdvisor = "advisor"
 	// KindGroupReview is the kind of a routing group's answer or stall
 	// review (the gateway's review)
-	KindGroupReview  = "group_review"
+	KindGroupReview = "group_review"
+	// KindTranslate is the kind of an ask that translates the Plugins
+	// page's and the Library's listings, and KindGroupDraft of one that
+	// drafts a routing group: agentferry's own, told apart on the row
+	// (Mikael on Discord)
+	KindTranslate    = "translate"
+	KindGroupDraft   = "group_draft"
 	KindAgentSummary = "agent_summary"
 	KindAutoMode     = "auto_mode_check"
 	InferredSuffix   = "_inferred"

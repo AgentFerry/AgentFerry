@@ -70,6 +70,24 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "version=$version tag=$tag release=$release_tag rolling=$rolling publish_version=$publish_version"
 
+  upstream:
+    name: synced with upstream Magpie
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      # Every release starts with an upstream sync. A tag pushed from a
+      # commit behind engine/UPSTREAM must not build or publish. See
+      # docs/UPSTREAM-SYNC.md.
+      - name: The pin is upstream's current main
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/upstream.mjs --exit-changed
+
   gate:
     name: release metrics
     runs-on: ubuntu-latest
@@ -87,7 +105,7 @@ jobs:
 
   build:
     name: build ${{ matrix.name }}
-    needs: [meta, gate]
+    needs: [meta, gate, upstream]
     runs-on: ${{ matrix.os }}
     # A retired runner label queues forever instead of failing, so cap the job.
     timeout-minutes: 90
@@ -234,7 +252,7 @@ jobs:
 
   publish:
     name: publish release
-    needs: [meta, build]
+    needs: [meta, upstream, build]
     if: needs.meta.outputs.publish_version == 'true' || needs.meta.outputs.rolling == 'true'
     runs-on: ubuntu-latest
     steps:

@@ -104,6 +104,7 @@ var featured = []MarketServer{
 	memoryServer(),
 	sessionsServer(),
 	settingsServer(),
+	mailboxServer(),
 	artifactsServer(),
 	evermeServer(),
 	nowledgeServer(),
@@ -292,6 +293,23 @@ const settingsServerName = "agentferry-settings"
 func settingsServer() MarketServer {
 	m := localServer(settingsServerName, "AgentFerry Settings", "AgentFerry", "", "https://github.com/agentferry/agentferry",
 		"Read how AgentFerry is set up (agents and their models, providers, routing groups, settings) and change an agent's model or a model setting when you ask. No key or sign-in is read, and nothing is removed.", agentferryCommand, []string{"mcp", "settings"})
+	m.OptIn = true
+	return m
+}
+
+// mailboxServerName is the name AgentFerry Mailbox's server is written under,
+// the name the gateway's own mailbox server goes by (ownMCP).
+const mailboxServerName = "agentferry-mailbox"
+
+// mailboxServer is AgentFerry Mailbox: channels the agents on this computer,
+// in any harness, write to each other in to coordinate their work
+// (list_channels, post, read, wait), through `agentferry mcp mailbox`, which
+// passes each call to the gateway's MailboxMCPPath (zhDoveLie on X). What
+// one agent posts is read by the others as part of their work, so it is
+// given only to the agents picked for it.
+func mailboxServer() MarketServer {
+	m := localServer(mailboxServerName, "AgentFerry Mailbox", "AgentFerry", "https://useagentferry.ai/favicon.png", "https://useagentferry.ai",
+		"Channels where your agents, in Claude Code, Codex, OpenCode or any other, write to each other to share out and coordinate work: post, read on from where they left off, and wait for an answer.", agentferryCommand, []string{"mcp", "mailbox"})
 	m.OptIn = true
 	return m
 }
@@ -626,7 +644,7 @@ func serverKey(s *Server) string {
 	if s.Remote() {
 		return strings.TrimSuffix(strings.ToLower(s.URL), "/")
 	}
-	if len(s.Args) == 2 && s.Args[0] == "mcp" && (s.Args[1] == "image" || s.Args[1] == "browser" || s.Args[1] == "search" || s.Args[1] == "vision" || s.Args[1] == "memory" || s.Args[1] == "sessions" || s.Args[1] == "settings" || s.Args[1] == "artifacts") {
+	if len(s.Args) == 2 && s.Args[0] == "mcp" && (s.Args[1] == "image" || s.Args[1] == "browser" || s.Args[1] == "search" || s.Args[1] == "vision" || s.Args[1] == "memory" || s.Args[1] == "sessions" || s.Args[1] == "settings" || s.Args[1] == "mailbox" || s.Args[1] == "artifacts") {
 		return "agentferry mcp " + s.Args[1] // agentferry's own, wherever its binary is
 	}
 	uv := progName(s.Command) == "uvx"

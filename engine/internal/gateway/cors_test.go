@@ -12,6 +12,7 @@ import (
 	"github.com/agentferry/agentferry/engine/internal/provider"
 	"github.com/agentferry/agentferry/engine/internal/sessions"
 	"github.com/agentferry/agentferry/engine/internal/settings"
+	"github.com/agentferry/agentferry/engine/internal/update"
 )
 
 // A web page the user listed in Settings (#1051, SkyAerope: a preflight
@@ -250,6 +251,8 @@ func TestForeignPagesRefused(t *testing.T) {
 		{"POST", provider.RemoteRefreshPath, ""},
 		{"POST", provider.RemoteCodexResetPath + "?user=me@example.com", ""},
 		{"POST", provider.RemoteUpdatePath + "?version=v0.1.9999", ""},
+		{"GET", update.PushPath, ""},
+		{"POST", update.PushPath + "?check=1", `{"version":"0.1.9999"}`},
 		{"GET", "/v1/agentferry/quotas", ""},
 		{"GET", "/v1/models", ""},
 		{"OPTIONS", "/v1/chat/completions", ""},

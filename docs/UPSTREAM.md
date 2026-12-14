@@ -16,9 +16,9 @@ was last brought level with:
 
 ```text
 repo=yetone/magpie
-commit=d818f697a491a323f8403b2253299b0291b1844c
-date=2026-12-10
-version=0.1.6127
+commit=8e0b4906a75287a859d2dc7ec85e6b48aedb8483
+date=2026-12-14
+version=0.1.6460
 ```
 
 Everything in `engine/` at or before that commit is the fork; everything

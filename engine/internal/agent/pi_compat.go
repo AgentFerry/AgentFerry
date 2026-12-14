@@ -57,7 +57,7 @@ func piCompatField(at place, key, label, modelsPath, jsonKey string, options []O
 			if off() {
 				return fmt.Errorf("%s is not written because the pi-agentferry extension serves Pi's provider", key)
 			}
-			if _, ok := edit.GetJSON(modelsPath, "providers."+agentferryID); !ok {
+			if !edit.HasJSON(modelsPath, "providers."+agentferryID) {
 				return fmt.Errorf("%s is available after Pi uses a model of agentferry's", key)
 			}
 			if v == "" {
@@ -69,7 +69,7 @@ func piCompatField(at place, key, label, modelsPath, jsonKey string, options []O
 			if at.cold || off() {
 				return nil
 			}
-			if _, ok := edit.GetJSON(modelsPath, "providers."+agentferryID); !ok {
+			if !edit.HasJSON(modelsPath, "providers."+agentferryID) {
 				return nil
 			}
 			return options

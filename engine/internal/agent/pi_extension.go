@@ -104,7 +104,7 @@ func piExtensionSynced(dir, modelsPath, baseURL, key string) error {
 		return nil // the user's own
 	}
 	want := ""
-	if _, on := edit.GetJSON(modelsPath, "providers."+agentferryID); on {
+	if edit.HasJSON(modelsPath, "providers."+agentferryID) {
 		want = piExtensionFor(baseURL, key)
 	}
 	if want == "" {

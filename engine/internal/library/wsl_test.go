@@ -327,6 +327,7 @@ func TestWSLAgentFerryBuiltinServers(t *testing.T) {
 		{"agentferry-memory", "memory"},
 		{"agentferry-sessions", "sessions"},
 		{"agentferry-settings", "settings"},
+		{"agentferry-mailbox", "mailbox"},
 		{"agentferry-api", "api"},
 	} {
 		srv := Server{

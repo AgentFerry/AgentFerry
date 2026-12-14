@@ -35,12 +35,16 @@ var keySurfaceNeither = []string{
 	"GET " + KeyPagePath, "GET " + keyPageData, "GET " + ChatPagePath, "GET " + ChatPagePath + "/{path...}",
 	"GET " + JoinPagePath, "GET " + joinData, "POST " + joinData, "GET " + CAPath,
 	"POST " + provider.RemoteProvePath, "POST " + provider.RemoteUpdatePath,
+	// an update another agentferry pushes to this one (update_push.go)
+	"GET " + update.PushPath, "POST " + update.PushPath,
 	// this agentferry's own: debugging, a restart, the admin API, issuing keys
 	"GET " + ClaudeRunsPath, "GET " + HeapPath, "GET " + CPUPath, "GET " + GoroutinesPath, "POST " + RestartPath,
 	AdminPath, "POST " + KeysPath, "GET " + KeysPath, "DELETE " + KeysPath + "/{id}", "POST " + OIDCKeysPath,
 	"GET /v1/agentferry/omarchy", "OPTIONS /v1/agentferry/omarchy",
 	// Try now from a agentferry window beside this one (unrestAsked)
 	"POST " + UnrestPath,
+	// Reconnect from a agentferry window beside this one (mcpReconnectAsked)
+	"POST " + MCPReconnectPath,
 	// a reading's word told by a agentferry beside this one, which lets a
 	// rest go as a lifted one does (toldAsked)
 	"GET " + ToldPath,

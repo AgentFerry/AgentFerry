@@ -54,9 +54,14 @@ function go(args, env) {
 }
 
 // The UI's files are packed into one zip a release carries instead of the
-// tree (engine/internal/gui/assets_packed.go). The zip is not kept in git.
+// tree (engine/internal/gui/assets_packed.go), and the JSON snapshots a
+// packedassets file embeds as <name>.gz are gzipped beside their tree's
+// copy (engine/build/datapack). Neither is kept in git; every release
+// build makes both, as the Makefile's assets-pack does. A build with
+// -tags packedassets fails at //go:embed when either is missing.
 function assetsPack() {
   go(["run", "./build/assetpack", "internal/gui/assets", "internal/gui/assets.zip"]);
+  go(["run", "./build/datapack"]);
 }
 
 const APP_LDFLAGS = `-s -w -X main.version=${version}`;

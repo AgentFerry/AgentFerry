@@ -57,6 +57,12 @@ import (
 // process without the agent package.
 var ClaudeThroughAgentFerry = func() bool { return false }
 
+// ClaudeFolderThroughAgentFerry is ClaudeThroughAgentFerry for the Claude Code of
+// the config folder dir (CLAUDE_CONFIG_DIR): whether its settings.json
+// sends its requests to agentferry's gateway. Set by the agent package; false
+// until then.
+var ClaudeFolderThroughAgentFerry = func(dir string) bool { return false }
+
 // claudeOnGateway says whether agent is Claude Code sending its requests
 // to the gateway, which serves them from agentferry's accounts (not
 // SwitchOnly): its own sign-in is then the user's alone, and nothing

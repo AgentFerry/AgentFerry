@@ -198,11 +198,12 @@ const usage = `AgentFerry — one place to pick every agent's model
   agentferry gateway-key groups [add <name> <account>...|set <group> <account>...|rename <group> <name>|remove <group>]   named account groups a key's accounts can name
   agentferry gateway-key quotas <id> [on|off]   whether a key held to a budget, models or accounts is told the quotas of what it may use
   agentferry gateway-key kinds <id> [all|chat]   whether a key's /v1/models lists its image, video, embedding and rerank models too
-  agentferry gateway-key concurrency <id> [<n>|off]   at most n of a key's requests at once; the rest wait their turn
+  agentferry gateway-key concurrency <id> [<n>|off] [no-queue|queue]   at most n of a key's requests at once; the rest wait their turn, or with no-queue are turned away at once
   agentferry gateway-key sessions <id> [<n>|off]   at most n of a key's conversations at once; a new one past them is turned away until one has been idle 30 minutes
   agentferry gateway-key mcp <id> [all|none|<server>|<server>/<tool> ...]   the MCP servers and tools a key may use
   agentferry gateway-key access <id> [read-only|full]   read-only: the key reads quotas and usage (GET /, /v1/agentferry/quotas, /v1/agentferry/usage) and uses no model, MCP server or write
   agentferry gateway-key admin <id> [off|local|any]   let the key manage providers, accounts and gateway keys through /v1/agentferry/admin/ (local: from this computer only)
+  agentferry gateway-key library <id> [off|local|any]   let the key write the Library's instructions and skills through /v1/agentferry/admin/library/, and nothing else there
   agentferry gateway-key memory <id> [on|off]   let the key's agents on other computers read and save AgentFerry Memory, and be given the Library's skills whatever models, accounts or budget it is held to
   agentferry gateway-key move <id> <place>   put a key at a place in the list (from 1), the order list and the app show them in
   agentferry gateway-key issue --ttl 1h [--name n] [--models a,b] [--accounts a,b] [--tokens N] [--cost USD] [--read-only] [--from <id>] [--json]
@@ -611,6 +612,9 @@ func run(args []string) error {
 			}
 			if len(args) > 1 && args[1] == "settings" {
 				return browsermcp.RunSettings(args[2:])
+			}
+			if len(args) > 1 && args[1] == "mailbox" {
+				return browsermcp.RunMailbox(args[2:])
 			}
 			return imagemcp.Run(args[1:])
 		case "fast-tools": // what Antigravity's fast-tools plugin starts: its MCP server and SessionStart hook
@@ -1028,7 +1032,13 @@ func set(a *agent.Agent, key, value string) error {
 	if wired && now != "" && !a.Wired() {
 		fmt.Println(muted.Render(fmt.Sprintf("  disconnected from agentferry: %s is %s's own, sent to the endpoint it had before agentferry; agentferry %s <model> with one of agentferry's models connects it again", now, a.Name, a.ID)))
 	}
-	if a.Notice != nil && (!f.Live || !wired && a.Wired()) {
+	// a setting in the agent's own file (Codex's account name, Desktop's
+	// display name) is read at its next start, as the Agents page says;
+	// the agent's Notice is about connecting it (Desktop's told a display
+	// name set before a connect to sign in with Anthropic again)
+	if f.Own && f.Setting != nil && f.Setting.File != "" {
+		fmt.Println(muted.Render("  ↻ takes effect when " + a.Name + " next starts"))
+	} else if a.Notice != nil && (!f.Live || !wired && a.Wired()) {
 		if n := a.Notice(); n != "" {
 			fmt.Println(muted.Render("  ↻ " + n))
 		}
@@ -1163,6 +1173,9 @@ func fieldForValue(a *agent.Agent, v string) *agent.Field {
 		}
 	}
 	for i := 1; i < len(a.Fields); i++ {
+		if a.Fields[i].Options == nil {
+			continue
+		}
 		for _, o := range a.Fields[i].Options(vals) {
 			if o.Value == v {
 				return &a.Fields[i]

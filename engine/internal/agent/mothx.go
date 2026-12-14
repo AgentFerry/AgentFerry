@@ -184,7 +184,7 @@ func mothxDir(at place) string {
 func mothxBlockKept(path string, value func() any) func() any {
 	return theirsKept(path, "providers."+agentferryID, func() any {
 		v := protocolKept(path, "providers."+agentferryID, "api", mothxServed, value)()
-		if _, set := edit.GetJSON(path, "providers."+agentferryID+".thinkingFormat"); set {
+		if edit.HasJSON(path, "providers."+agentferryID+".thinkingFormat") {
 			if m, ok := v.(map[string]any); ok {
 				delete(m, "thinkingFormat")
 			}

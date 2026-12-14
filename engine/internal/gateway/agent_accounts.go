@@ -69,6 +69,17 @@ func agentHeld(next http.Handler) http.Handler {
 // takes), and a page's or a tool's own agent (artifacts, billion-context).
 const OwnAgent = "agentferry"
 
+// TranslateAgent and GroupDraftAgent are the User-Agents of two of
+// agentferry's own asks sent as OwnAgent, so a row says what it was for
+// (callKind: usage.KindTranslate, usage.KindGroupDraft). Mikael on
+// Discord saw six requests from "agentferry" in ten seconds and couldn't
+// tell that the Plugins page's descriptions were being translated.
+// agentferrysOwn keeps either from reaching a vendor.
+const (
+	TranslateAgent  = "agentferry-translate/1"
+	GroupDraftAgent = "agentferry-group-draft/1"
+)
+
 // holdAgent is the agent whose accounts hold a request of agent: agentferry's
 // own requests are held as OwnAgent, whichever name they are counted by.
 func holdAgent(agent string) string {

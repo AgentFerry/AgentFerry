@@ -380,7 +380,7 @@ func kiroCrew(home string) *Agent {
 		return v
 	}
 	pinned := func() bool {
-		_, ok := edit.GetJSON(local, kiroCrewBackend)
+		ok := edit.HasJSON(local, kiroCrewBackend)
 		return ok
 	}
 	// connected: agentferry set the harness, and the one it runs is connected

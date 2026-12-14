@@ -997,9 +997,9 @@ func artifactPageRead(r *http.Request) bool {
 
 // artifactPageAsked: r, from another computer, reads an artifact's page
 // or one of its files, by the address an agent there was given (#7890).
-// lanGuard lets it in without a key while agentferry is on the network
-// (remoteKeyed): the page's id, 128 random bits, is what opens it, as a
-// shared copy's link on the share server is. Its store (artifactAPIDir) and
+// lanGuard lets it in without a key while agentferry is on the network, or
+// takes the tunnel it came through in (keyedFrom): the page's id, 128 random bits, is what opens it, as a
+// shared copy's link on useagentferry.com is. Its store (artifactAPIDir) and
 // assets aren't reached this way.
 func artifactPageAsked(r *http.Request) bool {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead || r.URL.RawPath != "" || len(callerKeys(r)) > 0 {
@@ -1019,7 +1019,7 @@ func (s *Server) artifactPage(w http.ResponseWriter, r *http.Request) {
 	reader := !local(r)
 	// from this computer, at its own name only: a page rebound to
 	// 127.0.0.1 by its DNS (another Host) reads nothing here
-	if reader && !remoteKeyed() || !reader && !loopbackHost(r.Host) {
+	if reader && !keyedFrom(r) || !reader && !loopbackHost(r.Host) {
 		http.Error(w, "an artifact opens in a browser on this computer, at "+URL(), http.StatusForbidden)
 		return
 	}

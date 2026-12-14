@@ -43,6 +43,7 @@ import (
 	"github.com/agentferry/agentferry/engine/internal/appdir"
 	"github.com/agentferry/agentferry/engine/internal/catalog"
 	"github.com/agentferry/agentferry/engine/internal/edit"
+	"github.com/agentferry/agentferry/engine/internal/filememo"
 	"github.com/agentferry/agentferry/engine/internal/gateway"
 	"github.com/agentferry/agentferry/engine/internal/provider"
 )
@@ -135,10 +136,18 @@ type workbuddyDoc struct {
 }
 
 func workbuddyRead(path string) (workbuddyDoc, error) {
-	var d workbuddyDoc
 	b, err := edit.Read(path)
-	if err != nil || len(bytes.TrimSpace(b)) == 0 {
-		return d, err
+	if err != nil {
+		return workbuddyDoc{}, err
+	}
+	return workbuddyParse(b)
+}
+
+// workbuddyParse is models.json's bytes, b, as workbuddyRead reads them.
+func workbuddyParse(b []byte) (workbuddyDoc, error) {
+	var d workbuddyDoc
+	if len(bytes.TrimSpace(b)) == 0 {
+		return d, nil
 	}
 	if bytes.TrimSpace(b)[0] == '[' {
 		return d, json.Unmarshal(b, &d.models)
@@ -208,9 +217,17 @@ func workbuddyPart(path string) string {
 }
 
 // workbuddyWired reports whether models.json has agentferry's models.
+//
+// It is asked on each window poll, for WorkBuddy's row and CodeBuddy
+// Code's: the answer is kept while models.json stays the same, which
+// WorkBuddy's 180 KB list was parsed whole again for (34 MB of a live
+// agentferry's allocations in 35 minutes).
 func workbuddyWired(path string) bool {
-	d, _ := workbuddyRead(path)
-	return slices.ContainsFunc(d.models, func(raw json.RawMessage) bool { _, ok := workbuddyMine(raw); return ok })
+	on, _ := filememo.Read("workbuddy wired", path, func(b []byte) (bool, error) {
+		d, _ := workbuddyParse(edit.TrimBOM(b))
+		return slices.ContainsFunc(d.models, func(raw json.RawMessage) bool { _, ok := workbuddyMine(raw); return ok }), nil
+	})
+	return on
 }
 
 // workbuddyWrite puts agentferry's models into models.json (on) or takes them

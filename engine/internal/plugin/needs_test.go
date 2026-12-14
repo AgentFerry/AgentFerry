@@ -35,8 +35,8 @@ func asAgentFerry(t *testing.T, v string) {
 func TestPluginVersion(t *testing.T) {
 	for v, want := range map[string]string{
 		"0.1.0":             MagpieCompatVersion,
-		"0.1.6126":          MagpieCompatVersion,
-		"0.1.6128":          "0.1.6128",
+		"0.1.6459":          MagpieCompatVersion,
+		"0.1.6461":          "0.1.6461",
 		"0.2.0":             "0.2.0",
 		"dev":               "dev",
 		"0bcb2cc-dirty":     "0bcb2cc-dirty",
