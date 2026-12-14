@@ -361,7 +361,12 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 				if err != nil {
 					return projectfork.Session{}, err
 				}
-				return projectfork.Session{Agent: c.Agent, ID: c.ID, Path: c.Path, Command: c.Command, Original: got.Last}, nil
+				var native []sessions.CodexCatalogRow
+				if c.Native != nil {
+					native = append(native, c.Native.Catalog...)
+					native = append(native, c.Native.State...)
+				}
+				return projectfork.Session{Agent: c.Agent, ID: c.ID, Path: c.Path, Command: c.Command, Original: got.Last, Native: native}, nil
 			}
 		}
 		applied, err := projectfork.Apply(req, carry)
@@ -445,12 +450,16 @@ func switchAnswer(plan projectfork.Result, applied *projectfork.Applied) any {
 		Delivery string                `json:"delivery,omitempty"`
 		Project  bool                  `json:"project,omitempty"`
 		Restart  bool                  `json:"restart,omitempty"`
+		Native   string                `json:"native,omitempty"`
 	}{Result: plan, FromName: name(plan.From), ToName: name(plan.To)}
 	if applied != nil {
 		out.Fork, out.Session = &applied.Fork, applied.Session
 		out.Tally, out.Steps, out.Official, out.Delivery = &applied.Tally, applied.Steps, applied.Official, applied.Delivery
 		out.Project = applied.Project
 		out.Restart = applied.Restart
+		if applied.Official != nil {
+			out.Native = applied.Official.Native
+		}
 	}
 	return out
 }

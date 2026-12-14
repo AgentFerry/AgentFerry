@@ -82,3 +82,4 @@ build/engine-*/
 # Local deployment: scripts, host addresses and credentials stay out of git
 deploy.local/
 .env.deploy
+AgentFerry-完成度评估-2026-12-14.md

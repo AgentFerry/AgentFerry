@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.1.5 — 2026-12-14
+
+### Added
+
+- **A ferry says what the target agent's own lists confirmed.** Project
+  ferries between Claude Code, Codex and Claude Desktop now read the
+  lists those agents' UIs draw from independently of the files the ferry
+  wrote itself. The six-step result reports `confirmed`, `partial` or
+  `none`, and the Projects row's "From {agent}" badge carries the same
+  answer with the session count.
+- **Codex's own catalog and state database list a carried conversation.**
+  A carry into Codex writes the thread's row into both, so it shows before
+  anyone opens the rollout, records the rows for verification, and takes
+  exactly those rows out again on Undo.
+- **The switch dialog shows step progress** and a restart note for agents
+  whose app reads its lists only as it starts.
+
+### Changed
+
+- Merged the upstream engine update: rerun/restart handling, batch
+  tracking for Undo, truncated-carry verification, the Codex app-server
+  project store, and the wider agent and gateway changes it carries.
+  Conflicts with the native-visibility work were resolved so both sets
+  of behavior are kept.
+
+### Known issues
+
+- `npm run build` on macOS needs Xcode's `actool` for the app icon;
+  the headless build and smoke check pass without it.
+- The incoming engine update ships a set of red guard tests in
+  `internal/gui` (accent tints, core script budget, route parity, icon
+  sharpness and others) and `TestCodexAppEnsureFindsTheFolderWithItsPathFlavor`
+  in `internal/projectfork`. These are red on the untouched upstream
+  commit too; they are not introduced by this release's changes.
+
 ## 0.1.4 — 2026-12-11
 
 ### Fixed

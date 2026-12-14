@@ -147,6 +147,12 @@ type ForkInfo struct {
 	At   time.Time `json:"at"`
 	From string    `json:"from"`
 	To   string    `json:"to"`
+	// Native is what the last independent read of the target agent's own
+	// lists said: confirmed, partial or none. The project row's badge
+	// shows it so a ferry that only wrote files is not called a success.
+	Native string `json:"native,omitempty"`
+	// Sessions is how many conversations that ferry carried.
+	Sessions int `json:"sessions,omitempty"`
 }
 
 // Result is a switch's plan: everything it would do, and the last switch
@@ -174,6 +180,9 @@ type Session struct {
 	Command  string    `json:"command"`
 	Original time.Time `json:"original,omitzero"`
 	Imported time.Time `json:"imported,omitzero"`
+	// Native are the target's own list rows this conversation was put in.
+	// Only Codex's app has them; Undo takes exactly these rows out.
+	Native []sessions.CodexCatalogRow `json:"native,omitempty"`
 }
 
 // Applied is a switch made: its plan's items as done, and what it recorded.
@@ -1233,6 +1242,8 @@ type relayRec struct {
 	ID      string `json:"id"`
 	Path    string `json:"path,omitempty"`
 	Command string `json:"command,omitempty"`
+	// NativeRows are the Codex catalog and state rows this carry wrote.
+	NativeRows []sessions.CodexCatalogRow `json:"nativeRows,omitempty"`
 }
 
 type manifest struct {
@@ -1257,6 +1268,9 @@ type manifest struct {
 	// store. Undo takes them back out of the ferry batch, so they are carried
 	// again.
 	Batch []string `json:"batch,omitempty"`
+	// Native is what an independent read of the target's own lists said
+	// when this ferry finished.
+	Native string `json:"native,omitempty"`
 }
 
 // Apply makes a switch: the plan's additions and changes are written, the
@@ -1421,8 +1435,12 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 		}
 		// Nothing was copied because it was all there already: the source's
 		// conversations are the ones the target already has (or cannot take).
+		read, err := nativeVisible(r.Home, r.To, r.Dir, nil)
+		if err != nil {
+			return Applied{}, err
+		}
 		return Applied{Result: plan, Official: official, Project: true, Delivery: "project",
-			Tally: Tally{Source: len(r.Sessions), Skipped: len(r.Sessions)}, Steps: ferrySteps(note, true, "project")}, nil
+			Tally: Tally{Source: len(r.Sessions), Skipped: len(r.Sessions)}, Steps: ferryStepsWithNative(note, true, "project", read)}, nil
 	}
 	m := &manifest{ID: nextID(r.Dir), At: time.Now(), Dir: r.Dir, From: r.From, To: r.To}
 	written := map[string]bool{}
@@ -1580,7 +1598,7 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 	}
 	var carriedIDs []string
 	for _, c := range carried {
-		rec := relayRec{Agent: c.Agent, ID: c.ID, Path: c.Path, Command: c.Command}
+		rec := relayRec{Agent: c.Agent, ID: c.ID, Path: c.Path, Command: c.Command, NativeRows: c.Native}
 		m.Carried = append(m.Carried, rec)
 		carriedIDs = append(carriedIDs, c.ID)
 		if c.Source != "" {
@@ -1615,6 +1633,21 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 			m.ListFile, m.ListDir = p, r.Dir
 		}
 	}
+	// Ask the target's own lists, through the sessions readers, about the
+	// conversations this ferry wrote. This is separate from the read back
+	// of the list file above.
+	ids := make([]string, 0, len(carried))
+	for _, c := range carried {
+		if c.ID != "" {
+			ids = append(ids, c.ID)
+		}
+	}
+	read, err := nativeVisible(r.Home, r.To, r.Dir, ids)
+	if err != nil {
+		return fail(err)
+	}
+	nativeVerdictOf(official, read)
+	m.Native = read.verdict
 	if err := ensureFerryMark(r.Dir, r.From, r.To); err != nil {
 		return fail(err)
 	}
@@ -1630,7 +1663,7 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 	out := Applied{
 		Result: plan, Fork: ForkInfo{ID: m.ID, At: m.At, From: m.From, To: m.To},
 		Sessions: carried, Tally: tally, Official: official, Delivery: delivery, Project: r.Project,
-		Steps:   ferrySteps(listNote, official != nil, delivery),
+		Steps:   ferryStepsWithNative(listNote, official != nil, delivery, read),
 		Restart: r.To == "claude-desktop" && (len(carried) > 0 || official != nil),
 	}
 	if m.Relay != nil {
@@ -2021,6 +2054,9 @@ func Undo(dir, id string) (UndoResult, error) {
 	if err := dropFerryList(m); err != nil {
 		return res, err
 	}
+	if err := dropFerryNative(m); err != nil {
+		return res, err
+	}
 	if err := forgetBatch(dir, m.To, m.Batch); err != nil {
 		return res, err
 	}
@@ -2096,6 +2132,7 @@ func rollback(dir string, m *manifest) error {
 		}
 	}
 	_ = dropFerryList(m)
+	_ = dropFerryNative(m)
 	if len(m.Batch) > 0 {
 		// the conversations this ferry wrote are gone, so the next ferry
 		// to this target must carry them again
@@ -2103,6 +2140,24 @@ func rollback(dir string, m *manifest) error {
 	}
 	_ = os.RemoveAll(filepath.Join(dir, filepath.FromSlash(backupDir), m.ID))
 	return nil
+}
+
+// dropFerryNative takes a ferry's rows out of the target agent's own
+// lists, leaving rows the app wrote for itself alone.
+func dropFerryNative(m *manifest) error {
+	var rows []sessions.CodexCatalogRow
+	seen := map[string]bool{}
+	for _, c := range m.Carried {
+		for _, r := range c.NativeRows {
+			k := r.DB + "\x00" + r.Host + "\x00" + r.Thread
+			if seen[k] {
+				continue
+			}
+			seen[k] = true
+			rows = append(rows, r)
+		}
+	}
+	return sessions.CodexDropFerryThread(rows)
 }
 
 // ---- manifests ------------------------------------------------------------
@@ -2143,7 +2198,7 @@ func latest(dir string) (*ForkInfo, error) {
 		}
 		return nil, err
 	}
-	return &ForkInfo{ID: m.ID, At: m.At, From: m.From, To: m.To}, nil
+	return &ForkInfo{ID: m.ID, At: m.At, From: m.From, To: m.To, Native: m.Native, Sessions: len(m.Carried)}, nil
 }
 
 // find reads the manifest of id, or the newest one.

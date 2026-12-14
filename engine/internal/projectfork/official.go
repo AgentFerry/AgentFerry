@@ -32,13 +32,24 @@ type Step struct {
 // Official is one folder as the target agent lists or opens it.
 // How is "list" when the agent's own project list names the folder, and
 // "folder" when the agent treats the working directory as the project and
-// the file it opens there was read back.
+// the file it opens there was read back. Native is the independent read of
+// the lists the agent's UI draws from: a ferry says what it could confirm,
+// not what it wrote.
 type Official struct {
-	Agent string `json:"agent"`
-	Path  string `json:"path"`
-	Name  string `json:"name,omitempty"`
-	How   string `json:"how,omitempty"`
+	Agent  string   `json:"agent"`
+	Path   string   `json:"path"`
+	Name   string   `json:"name,omitempty"`
+	How    string   `json:"how,omitempty"`
+	Native string   `json:"native,omitempty"`
+	Notes  []string `json:"notes,omitempty"`
 }
+
+// nativeVerdicts name the outcome of a read of the target's own lists.
+const (
+	nativeConfirmed = "confirmed"
+	nativePartial   = "partial"
+	nativeNone      = "none"
+)
 
 // CanReceiveProject says a project ferry can leave something this agent
 // itself lists or opens: its project list, or a file in the working
@@ -205,7 +216,15 @@ func registerOfficial(r Request) (*Official, string, error) {
 		}
 	}
 	name := filepath.Base(r.Dir)
-	return &Official{Agent: r.To, Path: r.Dir, Name: name, How: "list"}, "", nil
+	official := &Official{Agent: r.To, Path: r.Dir, Name: name, How: "list"}
+	// The read above is of the file just written. Ask the target's own
+	// lists as well, through the sessions package's independent readers.
+	read, err := nativeVisible(r.Home, r.To, r.Dir, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	nativeVerdictOf(official, read)
+	return official, "", nil
 }
 
 // readFolderProject checks the file in the working directory that this
@@ -799,6 +818,20 @@ func ferrySteps(listNote string, listed bool, delivery string) []Step {
 		{Name: "stamp", Done: true},
 		read,
 	}
+}
+
+// ferryStepsWithNative keeps the six steps but makes "readback" report what
+// an independent read of the target's own lists confirmed. "list" still
+// says whether the folder or the app's list file was written and read back.
+func ferryStepsWithNative(listNote string, listed bool, delivery string, read nativeRead) []Step {
+	out := ferrySteps(listNote, listed, delivery)
+	ok := read.verdict == nativeConfirmed
+	out[5].Done = ok
+	out[5].Note = ""
+	if !ok {
+		out[5].Note = strings.Join(read.notes, "; ")
+	}
+	return out
 }
 
 const batchFile = ".agentferry/ferry-batch.json"

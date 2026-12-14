@@ -88,6 +88,10 @@ type CarryResult struct {
 	// starts (Claude Desktop does), so the copy shows there after the app
 	// is quit and opened again. The files are already written.
 	Restart bool `json:"restart,omitempty"`
+	// Native are the rows of Codex's own lists this carry wrote, for
+	// verification and Undo. Other agents keep none. It is a pointer so
+	// a CarryResult stays comparable, as its callers expect.
+	Native *CodexFerryResult `json:"native,omitempty"`
 }
 
 // convertsTo are the agents a session of an agent can be converted for,
@@ -230,12 +234,41 @@ type carryKey struct {
 	mod      time.Time
 }
 
+// carryOverFresh is CarryOver without its in-process result cache. A carry
+// is a write: reusing a cached result would leave Codex's own lists without
+// the second copy's row.
+func carryOverFresh(s Session, to string) (CarryResult, error) {
+	ok := false
+	for _, c := range carries(s) {
+		if c.Agent == to && c.Convert {
+			ok = true
+		}
+	}
+	if !ok {
+		return CarryResult{}, fmt.Errorf("a %s session can't be carried over to %s", s.Agent, to)
+	}
+	return carryOverItems(s, to)
+}
+
 // CarryOver converts a session for the agent to (one carries offers it
 // with Convert), and says how to open the new one.
 func CarryOver(s Session, to string) (CarryResult, error) {
 	if !Reads(s.Agent) {
 		return CarryResult{}, ErrNotRead
 	}
+	if to == "codex" {
+		// Codex's app-server adds a thread when it opens a rollout, but
+		// two carries of one source can write different rollout ids.
+		// Skip the file-metadata shortcut here so the catalog writer
+		// sees each one and Undo can account for both.
+		return carryOverFresh(s, to)
+	}
+	return carryOverCached(s, to)
+}
+
+// carryOverCached keeps the in-process result cache for agents whose carry
+// has no native index of its own to keep in step.
+func carryOverCached(s Session, to string) (CarryResult, error) {
 	ok := false
 	for _, c := range carries(s) {
 		if c.Agent == to && c.Convert {
@@ -269,6 +302,16 @@ func CarryOver(s Session, to string) (CarryResult, error) {
 			return r, nil
 		}
 	}
+	r, err := carryOverItems(s, to)
+	if err != nil {
+		return CarryResult{}, err
+	}
+	carried[key] = r
+	return r, nil
+}
+
+// carryOverItems reads the source's words and writes a session of to.
+func carryOverItems(s Session, to string) (CarryResult, error) {
 	var items []carryItem
 	var cut bool
 	var err error
@@ -301,7 +344,6 @@ func CarryOver(s Session, to string) (CarryResult, error) {
 	if err := verifyCarry(r); err != nil {
 		return CarryResult{}, err
 	}
-	carried[key] = r
 	return r, nil
 }
 
@@ -1907,8 +1949,9 @@ func splitDataURL(u string) (string, string, bool) {
 // Its session_meta says what a rollout's must (the provider is the one
 // Codex uses now, so its history lists it) and no base_instructions: Codex
 // gives its own. Each user message and answer is written as Codex's own
-// event too, which its TUI shows a resumed session's history from. Codex
-// adds the thread to its state database itself when it opens it.
+// event too, which its TUI shows a resumed session's history from. The
+// Codex app's own lists are filled in by CodexFerryThread, so the thread is
+// listed before anyone opens it.
 func writeCodexCarry(home, cwd, title string, items []carryItem, now time.Time) (CarryResult, error) {
 	u, err := uuid.NewV7()
 	if err != nil {
@@ -1991,7 +2034,11 @@ func writeCodexCarry(home, cwd, title string, items []carryItem, now time.Time) 
 		_ = os.Remove(path)
 		return CarryResult{}, err
 	}
-	return CarryResult{Agent: "codex", ID: id, Path: path}, nil
+	native, err := CodexFerryThread(home, id, path, cwd, title, now)
+	if err != nil {
+		return CarryResult{}, err
+	}
+	return CarryResult{Agent: "codex", ID: id, Path: path, Native: &native}, nil
 }
 
 // appendCodexTitle adds one thread_name row. Codex shows that name instead

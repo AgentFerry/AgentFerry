@@ -109,6 +109,15 @@ func confirmList(r Request) error {
 	if !officialHas(listed, r.Dir) {
 		return errors.New("the target agent's project list does not show this folder")
 	}
+	// A retry of the readback step checks the agent's own lists again,
+	// not only the file written by the ferry.
+	read, err := nativeVisible(r.Home, r.To, r.Dir, nil)
+	if err != nil {
+		return err
+	}
+	if read.verdict != nativeConfirmed {
+		return errors.New(nativeNotes(&Official{Native: read.verdict, Notes: read.notes}))
+	}
 	return nil
 }
 

@@ -550,6 +550,12 @@ agentferry.plugin("projects", (ctx) => {
     if (r.official && r.official.how === "folder") body.append(el("p", "hint", t("This agent opens this folder as the project.")));
     else if (r.official) body.append(el("p", "hint", t("The target agent lists this folder.")));
     else body.append(el("p", "hint", t("Copied as conversations. {agent} does not list this as a project.", { agent: plan.toName })));
+    // What the target's own lists said, read independently of the files
+    // this ferry wrote. A partial or missing answer is not a success.
+    const native = r.native || (r.official && r.official.native) || "";
+    if (native === "confirmed") body.append(el("p", "hint", t("Native visibility confirmed in the target agent.")));
+    else if (native === "partial") body.append(el("p", "hint", t("Native visibility partly confirmed in the target agent.")));
+    else if (native === "none") body.append(el("p", "hint", t("Native visibility not confirmed in the target agent.")));
     if (r.restart) body.append(restartNote(plan));
     const reasons = r.tally && r.tally.reasons || [];
     if (reasons.length) {
@@ -700,6 +706,8 @@ agentferry.plugin("projects", (ctx) => {
         const undone = (r.steps || []).filter((s) => !s.done);
         const tally = r.tally ? t("{source} source, {written} written, {skipped} skipped, {failed} failed", r.tally) : "";
         const steps = (r.steps || []).map((s) => t(s.done ? "{name} done" : "{name} not done", { name: t(stepName(s.name)) })).join(" · ");
+        const doneSteps = (r.steps || []).filter((s) => s.done).length;
+        const progress = r.steps?.length ? t("{done} of 6 steps", { done: doneSteps }) : "";
         const askRestart = () => {
           body.replaceChildren(restartNote(plan));
           const done = el("button", "primary", t("Done"));
@@ -730,7 +738,7 @@ agentferry.plugin("projects", (ctx) => {
           }
           body.replaceChildren(again);
         }
-        status([t("Gave this project to {agent}", { agent: plan.toName }), steps, tally].filter(Boolean).join(" · "), "ok");
+        status([t("Gave this project to {agent}", { agent: plan.toName }), progress, steps, tally].filter(Boolean).join(" · "), "ok");
         await load();
         if (r.session && !r.project) reveal({ agent: r.session.agent, id: r.session.id }, p.cwd);
       } catch (e) {
@@ -795,7 +803,16 @@ agentferry.plugin("projects", (ctx) => {
     const title = p.unattributed ? t("Not attributed") : (p.name || baseName(p.cwd));
     const sub = p.unattributed ? t("No folder was recorded, so these sessions are not filed under a project") : [whereOf(p.cwd), p.remote].filter(Boolean).join(" · ");
     line.append(el("span", "name", title), el("span", "sub sm-path", sub));
-    if (p.fork?.from) line.append(el("span", "note pj-src", t("From {agent}", { agent: agentName(p, p.fork.from) })));
+    if (p.fork?.from) {
+      const badge = el("span", "note pj-src", t("From {agent}", { agent: agentName(p, p.fork.from) }));
+      const parts = [t("From {agent}", { agent: agentName(p, p.fork.from) })];
+      if (p.fork.at) parts.push(String(shownWhen({ last: p.fork.at })));
+      if (p.fork.sessions) parts.push(t("{n} sessions", { n: p.fork.sessions }));
+      if (p.fork.native === "confirmed") parts.push(t("Native visibility confirmed in the target agent."));
+      else if (p.fork.native === "partial" || p.fork.native === "none") parts.push(t("Native visibility not confirmed in the target agent."));
+      badge.title = parts.join(" · ");
+      line.append(badge);
+    }
     words.append(line, agentChips(p));
     fold.append(svg(CHEV_R, 10, 1.6), words);
     fold.onclick = () => {

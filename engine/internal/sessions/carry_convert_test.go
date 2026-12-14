@@ -155,10 +155,16 @@ func TestCarryClaudeToCodex(t *testing.T) {
 	if !ok || c.Cwd != carryCwd || !strings.HasPrefix(c.Title, "From Claude Code: My dog is called Biscuit") || len(c.Models) != 0 {
 		t.Fatalf("listed %+v (found %v)", c, ok)
 	}
-	// asked again for the same file, the same session
+	// asked again for the same file: Codex's catalog is a native write of
+	// its own, so this is a new thread rather than a cached result.
 	again, err := CarryOver(s, "codex")
-	if err != nil || again != r {
-		t.Fatalf("again %+v %v, want %+v", again, err, r)
+	if err != nil || again.ID == r.ID || again.Path == r.Path {
+		t.Fatalf("again %+v %v, want a new thread beside %+v", again, err, r)
+	}
+	for _, id := range []string{r.ID, again.ID} {
+		if _, ok := Find("codex", id); !ok {
+			t.Fatalf("Codex does not list %s", id)
+		}
 	}
 }
 
