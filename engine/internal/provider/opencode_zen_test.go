@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tidwall/gjson"
 	"github.com/agentferry/agentferry/engine/internal/catalog"
+	"github.com/tidwall/gjson"
 )
 
 // OpenCode Zen's free models are listed: agentferry asks them as OpenCode does

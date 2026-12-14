@@ -28,6 +28,17 @@ one moving.
 - **One scheme.** Gateway, web UI and server are `17625`, `17630`, `17640`:
   the order they are met in, easy to remember and to allow through a firewall.
 
+## A plugin's own port
+
+Plugins that serve a loopback console pick their own port (the Grok Build /
+Cursor bridge's control console defaults to `3580`). Windows can reserve a
+whole range for Hyper-V, WSL or Docker, and a bind inside it fails with
+`EADDRINUSE` even when `netstat` shows nothing listening — the console page
+then says the connection was refused. `netsh interface ipv4 show
+excludedportrange protocol=tcp` lists the ranges. Pick a port outside them in
+the plugin's own port field (or its `options.controlPort` in `plugins.json`);
+the bridge moves within about two seconds.
+
 ## Changing them
 
 A local client keeps the gateway's port in Settings › Gateway (the port

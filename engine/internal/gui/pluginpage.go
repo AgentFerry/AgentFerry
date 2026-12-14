@@ -48,6 +48,14 @@ const pluginPagePrefix = "/_agentferry/plugin/"
 // <script src="_agentferry/bridge.js">.
 const pluginBridgePath = "_agentferry/bridge.js"
 
+// magpieBridgePath is where a page published for Magpie loads the same
+// bridge: its marketplace's pages, RSSHub's among them, name it, and the
+// bridge answers as window.magpie as well (pagebridge.js). Without it those
+// pages never said hello and were taken as broken.
+const magpieBridgePath = "_magpie/bridge.js"
+
+func isBridgeRef(ref string) bool { return ref == pluginBridgePath || ref == magpieBridgePath }
+
 //go:embed pagebridge.js
 var pageBridgeJS []byte
 
@@ -438,7 +446,7 @@ func servePluginPage(rw http.ResponseWriter, r *http.Request, web bool) {
 	// origin of its own, its own files are another origin's, and
 	// same-origin (or same-site) would block every one of them
 	h.Set("Cache-Control", "no-cache")
-	if rel == pluginBridgePath {
+	if isBridgeRef(rel) {
 		h.Set("Content-Type", "text/javascript; charset=utf-8")
 		http.ServeContent(rw, r, "bridge.js", time.Time{}, strings.NewReader(string(pageBridgeJS)))
 		return

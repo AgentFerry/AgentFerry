@@ -12,8 +12,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/tidwall/gjson"
 	"github.com/agentferry/agentferry/engine/internal/catalog"
+	"github.com/tidwall/gjson"
 )
 
 // modelsDevZenFree writes models.dev's opencode-go and opencode (Zen)

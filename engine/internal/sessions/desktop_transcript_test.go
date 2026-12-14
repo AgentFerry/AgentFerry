@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -163,6 +164,121 @@ func TestDesktopProjectPrefersTheNewerWindowsFolder(t *testing.T) {
 	}
 }
 
+// The Code tab does not read the Cowork store: when only Cowork's
+// local-agent-mode-sessions is there, a record written into it is invisible.
+// Desktop's config.json names the signed-in account, and the Code tab's own
+// store is claude-code-sessions under that account — a folder Desktop has
+// not made yet until it runs a session there, which the ferry must make.
+func TestDesktopProjectWritesTheCodeStoreTheSignedInAccountReads(t *testing.T) {
+	const account = "58dcf0bf-3bfc-4d0c-b033-6c027046632a"
+	const org = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+	for _, tc := range []struct {
+		name   string
+		config string
+		want   string
+	}{
+		{"the account's default organization", `{"lastKnownAccountUuid":"` + account + `"}`, desktopDefaultOrg},
+		{"its last active organization", `{"lastKnownAccountUuid":"` + account + `","lastActiveOrgUuid":"` + org + `"}`, org},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+			t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
+			old := desktopdir.OS
+			t.Cleanup(func() { desktopdir.OS = old })
+			desktopdir.OS = "linux"
+			t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+			data := filepath.Join(home, ".config", "Claude")
+			cowork := filepath.Join(data, "local-agent-mode-sessions", "acct", "org")
+			writeAt(t, filepath.Join(cowork, "local_old.json"), `{"sessionId":"local_old","cwd":"/old","originCwd":"/old","createdAt":1,"lastActivityAt":1,"isArchived":false,"title":"Old"}`, time.Unix(1_700_000_000, 0))
+			writeAt(t, filepath.Join(data, "config.json"), tc.config, time.Now())
+			id := "11111111-2222-4333-8444-555555555555"
+			writeAt(t, filepath.Join(home, ".claude", "projects", "-work", id+".jsonl"), "{}\n", time.Now())
+			dir := filepath.Join(home, "work")
+			path, err := WriteDesktopProject(dir, "Work", id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantDir := filepath.Join(data, "claude-code-sessions", account, tc.want)
+			if filepath.Dir(path) != wantDir {
+				t.Fatalf("wrote %s, want the Code tab's store %s", path, wantDir)
+			}
+			if _, err := os.Stat(filepath.Join(cowork, "local_"+id+".json")); !os.IsNotExist(err) {
+				t.Fatal("wrote a Code record into the Cowork store")
+			}
+			if rec := readDesktopRecord(t, path); rec["cliSessionId"] != id || rec["title"] != "Work" {
+				t.Fatalf("record %v", rec)
+			}
+			var listed bool
+			for _, p := range DesktopListedProjects() {
+				if filepath.Clean(p) == filepath.Clean(dir) {
+					listed = true
+				}
+			}
+			if !listed {
+				t.Fatalf("Desktop's code store does not list %s: %v", dir, DesktopListedProjects())
+			}
+		})
+	}
+}
+
+// A computer keeps the data folder of an older Desktop install beside the
+// running one's; the record goes where that app last wrote, not to the first
+// folder found.
+func TestDesktopStoreFollowsTheInstallLastUsed(t *testing.T) {
+	const account = "58dcf0bf-3bfc-4d0c-b033-6c027046632a"
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
+	old := callDesktopDirs
+	stale := filepath.Join(home, "old install", "Claude-3p")
+	live := filepath.Join(home, "Packages", "Claude_x", "LocalCache", "Local", "Claude-3p")
+	callDesktopDirs = func() []string { return []string{stale, live} }
+	t.Cleanup(func() { callDesktopDirs = old; Reset() })
+	record := `{"sessionId":"local_old","cwd":"/old","originCwd":"/old","createdAt":1,"lastActivityAt":1,"isArchived":false,"title":"Old"}`
+	oldAt := time.Unix(1_700_000_000, 0)
+	for _, root := range []string{stale, live} {
+		at := oldAt
+		if root == live {
+			at = time.Now()
+		}
+		writeAt(t, filepath.Join(root, "config.json"), `{"lastKnownAccountUuid":"`+account+`"}`, at)
+		writeAt(t, filepath.Join(root, "local-agent-mode-sessions", "acct", "org", "local_old.json"), record, at)
+	}
+	// a Code record the older install did not write (agentferry's own wrong
+	// landing once) is newer than everything and must not pick its folder
+	writeAt(t, filepath.Join(stale, desktopCodeStore, account, desktopDefaultOrg, "local_agentferry.json"), record, time.Now().Add(time.Hour))
+	id := "11111111-2222-4333-8444-555555555555"
+	writeAt(t, filepath.Join(home, ".claude", "projects", "-work", id+".jsonl"), "{}\n", time.Now())
+	dir := filepath.Join(home, "work")
+	path, err := WriteDesktopProject(dir, "Work", id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantDir := filepath.Join(live, desktopCodeStore, account, desktopDefaultOrg)
+	if filepath.Dir(path) != wantDir {
+		t.Fatalf("wrote %s, want the running app's store %s", path, wantDir)
+	}
+	if _, err := os.Stat(filepath.Join(stale, desktopCodeStore, account, desktopDefaultOrg, "local_"+id+".json")); !os.IsNotExist(err) {
+		t.Fatal("wrote the carried conversation into the older install's store")
+	}
+}
+
+func readDesktopRecord(t *testing.T, path string) map[string]any {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rec map[string]any
+	if err := json.Unmarshal(b, &rec); err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+	return rec
+}
+
 func desktopData(t *testing.T, home, goos string) string {
 	t.Helper()
 	switch goos {
@@ -311,7 +427,7 @@ func TestDesktopTranscriptOnEachPlatform(t *testing.T) {
 func writeDesktopTalk(t *testing.T, root, id, cwd string) {
 	t.Helper()
 	line := func(typ, uuid, parent, content string) string {
-		return `{"parentUuid":` + parent + `,"isSidechain":false,"type":"` + typ + `","message":{"role":"` + typ + `","content":"` + content + `"},"uuid":"` + uuid + `","timestamp":"2026-09-20T10:00:00.000Z","cwd":"` + cwd + `","sessionId":"` + id + `"}`
+		return `{"parentUuid":` + parent + `,"isSidechain":false,"type":"` + typ + `","message":{"role":"` + typ + `","content":"` + content + `"},"uuid":"` + uuid + `","timestamp":"2026-09-20T10:00:00.000Z","cwd":` + strconv.Quote(cwd) + `,"sessionId":"` + id + `"}`
 	}
 	body := line("user", "u", "null", "hello desktop") + "\n" + line("assistant", "a", `"u"`, "desktop reply") + "\n"
 	writeDesktopTitle(t, filepath.Join(root, ".claude", "projects", "-work-app", id+".jsonl"), body)

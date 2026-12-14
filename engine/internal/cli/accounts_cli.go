@@ -13,13 +13,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/charmbracelet/lipgloss"
 	"github.com/agentferry/agentferry/engine/internal/agent"
 	"github.com/agentferry/agentferry/engine/internal/plugin"
 	"github.com/agentferry/agentferry/engine/internal/proc"
 	"github.com/agentferry/agentferry/engine/internal/provider"
 	"github.com/agentferry/agentferry/engine/internal/settings"
 	"github.com/agentferry/agentferry/engine/internal/termsafe"
+	"github.com/charmbracelet/lipgloss"
 )
 
 // accountsCmd: `agentferry accounts [agent] [--json]`, `agentferry accounts add <agent>`,
@@ -35,7 +35,7 @@ func accountsCmd(args []string) error {
 	if len(args) > 1 && args[1] == "discovery" {
 		return accountsDiscoveryCmd(args[2:])
 	}
-	const usage = "usage: agentferry accounts [claude|codex|grok|copilot|gemini|antigravity|zed|factory|mimo|<plugin>] [--json] | agentferry accounts add <claude|codex|gemini|antigravity|zed|factory|mimo|<plugin>> | agentferry accounts add copilot [--host <name>.ghe.com] | agentferry accounts import <codex|claude|antigravity|factory|<plugin>> <file>... [--yes] | agentferry accounts import codex <file>... --access-only [--yes] | agentferry accounts access-only codex <email> [on|off] | agentferry accounts refresh [--json] | agentferry accounts checkin [--json] | agentferry accounts switch|forget <claude|codex|gemini|antigravity|zed|factory|mimo|<plugin>> <email> | agentferry accounts switch <claude|codex> next | agentferry accounts switch|forget copilot <login>[@<name>.ghe.com] [--host <name>.ghe.com] | agentferry accounts project <gemini|antigravity> <email> <gcp-project-id> | agentferry accounts alias <agent|<plugin>> <email> [<name>|--clear] | agentferry accounts switch-only <codex|claude|agy-cli> [on|off] | agentferry accounts auto-switch <codex|claude|agy-cli> [on|off] | agentferry accounts signin <workbuddy|workbuddy-ai> [switch|forget <name>]"
+	const usage = "usage: agentferry accounts [claude|codex|grok|copilot|gemini|antigravity|zed|factory|mimo|<plugin>] [--json] | agentferry accounts add <claude|codex|gemini|antigravity|zed|factory|mimo|<plugin>> | agentferry accounts add copilot [--host <name>.ghe.com] | agentferry accounts import <codex|claude|antigravity|factory|<plugin>> <file>... [--yes] | agentferry accounts import codex <file>... --access-only [--yes] | agentferry accounts access-only codex <email> [on|off] | agentferry accounts refresh [--json] | agentferry accounts checkin [--json] | agentferry accounts switch|forget <claude|codex|gemini|antigravity|zed|factory|mimo|<plugin>> <email> | agentferry accounts switch <claude|codex> next | agentferry accounts switch|forget copilot <login>[@<name>.ghe.com] [--host <name>.ghe.com] | agentferry accounts project <gemini|antigravity> <email> <gcp-project-id> | agentferry accounts alias <agent|<plugin>> <email> [<name>|--clear] | agentferry accounts switch-only <codex|claude|agy-cli> [on|off] | agentferry accounts auto-switch <codex|claude|agy-cli> [on|off] | agentferry accounts apart claude [on|off] | agentferry accounts signin <workbuddy|workbuddy-ai> [switch|forget <name>]"
 	agentID := func(s string) (string, error) {
 		switch strings.ToLower(s) {
 		case "claude", "cc":
@@ -133,6 +133,9 @@ func accountsCmd(args []string) error {
 	}
 	if len(args) > 1 && args[1] == "auto-switch" {
 		return autoSwitchCmd(args[2:])
+	}
+	if len(args) > 1 && args[1] == "apart" {
+		return apartCmd(args[2:])
 	}
 	if len(args) > 1 && args[1] == "signin" {
 		return appSignInCmd(args[2:])
@@ -590,7 +593,7 @@ func untilShort(d time.Duration) string {
 // signInRisks are what is said before a sign-in to a subscription whose
 // vendor may suspend an account used from another agent, as the window's
 // risk step says it.
-var signInRisks = map[string]string{"antigravity": provider.AntigravityRisk, "agy-cli": provider.AntigravityRisk,
+var signInRisks = map[string]string{"antigravity": provider.AntigravityRisk, "agy-cli": provider.AntigravityRisk, "agy-tui": provider.AntigravityRisk,
 	"claude": provider.ClaudeRisk, "workbuddy": provider.WorkBuddyRisk, "workbuddy-ai": provider.WorkBuddyRisk}
 
 // askRisk says id's risk, if it has one, and asks before signing in.
@@ -609,15 +612,15 @@ func askRisk(id string) error {
 	return nil
 }
 
-// agyCLI adds agy-cli's plugin and signs in to it; tests stand in for it.
-var agyCLI = struct {
+// agyTUI adds agy-tui's plugin and signs in to it; tests stand in for it.
+var agyTUI = struct {
 	installed func() bool
 	add       func(ctx context.Context) error
 	login     func(ctx context.Context, id, method string) error
 }{
 	installed: func() bool {
 		for _, e := range plugin.Load().Plugins {
-			if plugin.Name(e.Spec) == provider.AgyCLIPackage {
+			if plugin.Name(e.Spec) == provider.AgyTUIPackage {
 				return true
 			}
 		}
@@ -627,7 +630,7 @@ var agyCLI = struct {
 		if !plugin.HasBun() {
 			fmt.Println(muted.Render("Downloading Bun " + plugin.BunInUse() + ", which plugins run on…"))
 		}
-		if _, err := provider.AddPlugin(ctx, provider.AgyCLIPackage); err != nil {
+		if _, err := provider.AddPlugin(ctx, provider.AgyTUIPackage); err != nil {
 			return err
 		}
 		provider.HandOver(ctx, false)
@@ -636,19 +639,20 @@ var agyCLI = struct {
 	login: pluginLogin,
 }
 
-// addAntigravity signs in to Antigravity through agy-cli's plugin, the one
-// that serves it now that the built-in and the plugin before agy-cli are
-// withdrawn, adding the plugin first when it isn't here (#7828: the
+// addAntigravity signs in to Antigravity through agy-tui's plugin, the
+// only one agentferry suggests for it now that the built-in and the plugin
+// before are withdrawn and agy-cli isn't on npm (the owner, 12-11: 只建议
+// 用 agy-tui), adding the plugin first when it isn't here (#7828: the
 // account card sent a personal Google account here, and the sign-in looked
-// for a plugin of the old id).
+// for a plugin of the old id). agy-cli's accounts are left as they are.
 func addAntigravity(ctx context.Context) error {
-	if !agyCLI.installed() {
-		fmt.Println(muted.Render("Adding " + provider.AgyCLIPackage + ", which Antigravity is signed in to through…"))
-		if err := agyCLI.add(ctx); err != nil {
-			return fmt.Errorf("adding %s: %w", provider.AgyCLIPackage, err)
+	if !agyTUI.installed() {
+		fmt.Println(muted.Render("Adding " + provider.AgyTUIPackage + ", which Antigravity is signed in to through…"))
+		if err := agyTUI.add(ctx); err != nil {
+			return fmt.Errorf("adding %s: %w", provider.AgyTUIPackage, err)
 		}
 	}
-	return agyCLI.login(ctx, provider.AgyCLIID, "")
+	return agyTUI.login(ctx, provider.AgyTUIID, "")
 }
 
 // addAccount signs in to one more subscription in the browser, the way the
@@ -1331,6 +1335,43 @@ func accessOnlyCmd(args []string) error {
 		fmt.Println(green.Render("✓"), who, "is kept access token only: agentferry never renews its sign-in, and stops using it once its access token runs out")
 	} else {
 		fmt.Println(green.Render("✓"), "agentferry renews", who+"'s sign-in again; the place it came from is signed out of it at the next renewal")
+	}
+	return nil
+}
+
+// apartCmd is `agentferry accounts apart claude [on|off]`: the Claude accounts
+// kept apart from Claude Code's own sign-in, each in a directory of
+// agentferry's, ~/.claude never read, written or switched (#9811). With no on
+// or off it says which it is.
+func apartCmd(args []string) error {
+	const usage = "usage: agentferry accounts apart claude [on|off]"
+	if len(args) < 1 || len(args) > 2 || strings.ToLower(args[0]) != "claude" {
+		return fmt.Errorf("%s", usage)
+	}
+	if len(args) == 1 {
+		if provider.ClaudeIsolated() {
+			fmt.Println("on · every Claude account is agentferry's own; Claude Code's sign-in on this computer is never read or switched")
+		} else {
+			fmt.Println("off · agentferry reads Claude Code's sign-in and can switch it")
+		}
+		return nil
+	}
+	var on bool
+	switch strings.ToLower(args[1]) {
+	case "on":
+		on = true
+	case "off":
+	default:
+		return fmt.Errorf("%s", usage)
+	}
+	if err := provider.SetClaudeIsolated("claude", on); err != nil {
+		return err
+	}
+	agent.SyncCatalog()
+	if on {
+		fmt.Println(green.Render("✓"), "every Claude account is agentferry's own now; Claude Code's sign-in on this computer is left alone. The account it is signed in to needs signing in again in agentferry: agentferry accounts add claude")
+	} else {
+		fmt.Println(green.Render("✓"), "agentferry reads Claude Code's sign-in again; the accounts signed in meanwhile stay")
 	}
 	return nil
 }

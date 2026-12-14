@@ -14,11 +14,11 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/pelletier/go-toml/v2"
 	"github.com/agentferry/agentferry/engine/internal/agent"
 	"github.com/agentferry/agentferry/engine/internal/appdir"
 	"github.com/agentferry/agentferry/engine/internal/edit"
 	"github.com/agentferry/agentferry/engine/internal/lazyre"
+	"github.com/pelletier/go-toml/v2"
 )
 
 // Subagents (#2283) are agents of their own the main agent hands a task

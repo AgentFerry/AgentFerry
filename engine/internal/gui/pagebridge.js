@@ -13,6 +13,12 @@
 //   await agentferry.options.set(o)   sets them, and answers with them
 //   await agentferry.read(name, p)    a read its package.json's
 //                                 agentferry.permissions declares
+//   await agentferry.copy(text)       puts text on the clipboard, as
+//                                 agentferry's own copy buttons do (the
+//                                 frame can't reach it), and answers
+//                                 { ok: true }. Only while the page is
+//                                 seen. An older agentferry has none, so
+//                                 test for it first
 //   await agentferry.image.copy(png)  puts a PNG (a Blob, as a canvas's
 //                                 toBlob makes it) on the clipboard
 //   await agentferry.image.save(png, name)
@@ -216,6 +222,7 @@
     },
     read: (name, params) => call("read", { name, params }),
     openPlugin: (name) => call("plugin.open", { name }),
+    copy: (text) => call("text.copy", { text }),
     image: {
       copy: (png) => call("image.copy", { png }),
       save: (png, name) => call("image.save", { png, name }),

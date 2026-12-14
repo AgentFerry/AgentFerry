@@ -33,10 +33,10 @@ func TestDshLiveRequestIsNamedByItsTurn(t *testing.T) {
 	}{
 		{[]string{"agentferry-context", "agentferry-msg-fork"}, "fork"},     // in flight in the fork
 		{[]string{"agentferry-context", "agentferry-msg-source"}, "source"}, // in flight in the source
-		{[]string{"agentferry-msg-named"}, "named-fork"},                // a fork that names its parent
-		{[]string{"agentferry-context"}, "source"},                      // every session's message: the opening's
-		{[]string{"agentferry-msg-else"}, "source"},                     // a message no session has
-		{[]string{"agentferry-continue"}, "source"},                     // another conversation's newest turn
+		{[]string{"agentferry-msg-named"}, "named-fork"},                    // a fork that names its parent
+		{[]string{"agentferry-context"}, "source"},                          // every session's message: the opening's
+		{[]string{"agentferry-msg-else"}, "source"},                         // a message no session has
+		{[]string{"agentferry-continue"}, "source"},                         // another conversation's newest turn
 		{nil, "source"},
 	} {
 		r := gateway.Route{Agent: "dsh", Conv: "agentferry-open", LastConvs: c.last}

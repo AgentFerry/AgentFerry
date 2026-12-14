@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 
-	"github.com/tidwall/gjson"
 	"github.com/agentferry/agentferry/engine/internal/lazyre"
 	"github.com/agentferry/agentferry/engine/internal/provider"
+	"github.com/tidwall/gjson"
 )
 
 // Claude Code begins its system prompt with a billing line, a block of its

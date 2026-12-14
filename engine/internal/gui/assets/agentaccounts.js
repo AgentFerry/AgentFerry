@@ -24,9 +24,10 @@
     draft.agentAccounts = Object.keys(d).length ? { id: p.id, set: d } : undefined;
   };
   // agentferry's own requests (memory, search, image descriptions, routing's
-  // classifier) are held as an agent of their own (gateway.OwnAgent)
+  // classifier) are held as an agent of their own (gateway.OwnAgent),
+  // named as every list of agents names them (app.js's ownAgentName)
   const own = "agentferry";
-  const agentName = (id) => id === own ? t("AgentFerry's own requests") : state?.agents?.find((a) => a.id === id)?.name || id;
+  const agentName = (id) => ownAgentName(id) || state?.agents?.find((a) => a.id === id)?.name || id;
   const choiceName = (p, ref) => p.agentChoices?.find((c) => c.id.toLowerCase() === String(ref).toLowerCase())?.name || ref;
 
   window.agentAccountsField = function (p) {

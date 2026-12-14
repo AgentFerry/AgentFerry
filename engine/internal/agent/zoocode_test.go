@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tidwall/gjson"
 	"github.com/agentferry/agentferry/engine/internal/catalog"
 	"github.com/agentferry/agentferry/engine/internal/edit"
 	"github.com/agentferry/agentferry/engine/internal/provider"
 	"github.com/agentferry/agentferry/engine/internal/usage"
+	"github.com/tidwall/gjson"
 )
 
 func TestZooCodeReasoningCapabilities(t *testing.T) {
@@ -140,7 +140,7 @@ func TestZooCode(t *testing.T) {
 	// a current profile that is one of apiConfigs, and a modelInfo with
 	// contextWindow and supportsPromptCache
 	for k, want := range map[string]string{
-		"providerProfiles.currentApiConfigName":                                        "agentferry",
+		"providerProfiles.currentApiConfigName":                                            "agentferry",
 		"providerProfiles.apiConfigs.agentferry.apiProvider":                               "openai",
 		"providerProfiles.apiConfigs.agentferry.openAiBaseUrl":                             gatewayV1(),
 		"providerProfiles.apiConfigs.agentferry.openAiApiKey":                              agentKey("zoo-code"),

@@ -14,13 +14,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/tidwall/jsonc"
 	"github.com/agentferry/agentferry/engine/internal/agent"
 	"github.com/agentferry/agentferry/engine/internal/claudecode"
 	"github.com/agentferry/agentferry/engine/internal/edit"
 	"github.com/agentferry/agentferry/engine/internal/lazyre"
 	"github.com/agentferry/agentferry/engine/internal/proc"
 	"github.com/agentferry/agentferry/engine/internal/settings"
+	"github.com/tidwall/jsonc"
 )
 
 // billion-context (npm billion-context, its CLI bili) compresses an

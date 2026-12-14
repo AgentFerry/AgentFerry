@@ -57,9 +57,9 @@ func TestAgentFerryAliasForms(t *testing.T) {
 		"claude-agentferry-0123456789[1m]":                  true,
 		"agentferry":                                        false,
 		"agentferry-123.anthropic.claude-opus-5-5":          false, // not ten digits
-		"claude-opus-5-5":                               false,
+		"claude-opus-5-5":                                   false,
 		"agentferry-agent/claude-opus-5-5":                  false,
-		"":                                              false,
+		"":                                                  false,
 	} {
 		if got := AgentFerryAlias(id); got != want {
 			t.Errorf("AgentFerryAlias(%q) = %v, want %v", id, got, want)

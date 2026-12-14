@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 )
 
 // cxOther is a thread whose rollout is still there: its catalog row stays.
@@ -190,5 +191,60 @@ func TestTidyCodexCatalogKeepsWhatItCantJudge(t *testing.T) {
 	}
 	if n := cxRevision(t, db); n != 7 {
 		t.Fatalf("catalog_revision %d, want 7", n)
+	}
+}
+
+// A conversation agentferry carried into Codex is put in the app's own
+// catalog: the app takes in from its app-server only threads newer than its
+// watermark, so a carried one would never be listed otherwise.
+func TestCodexCarryIsPutInTheAppCatalog(t *testing.T) {
+	codex := t.TempDir()
+	db := cxMakeCatalog(t, codex, "codex.db")
+	id := "01a265ee-4617-7382-97a9-9506707da44e"
+	when := time.Unix(1797006444, 0)
+	if err := AddCodexCarryToCatalog(codex, id, "From Claude Code: 我愛去水印", "hello", "/work/app", when); err != nil {
+		t.Fatal(err)
+	}
+	title, created, ok := cxRow(t, db, "local", id)
+	if !ok || title != "From Claude Code: 我愛去水印" || created != 1797006444 {
+		t.Fatalf("row %q %v found %v", title, created, ok)
+	}
+	if got := cxRevision(t, db); got != 8 {
+		t.Fatalf("catalog revision %d after adding a thread, want 8", got)
+	}
+	// a second ferry to the same thread leaves the app's row and revision
+	if err := AddCodexCarryToCatalog(codex, id, "changed", "", "/work/app", when); err != nil {
+		t.Fatal(err)
+	}
+	if title, _, _ := cxRow(t, db, "local", id); title != "From Claude Code: 我愛去水印" {
+		t.Fatalf("the app's row was overwritten: %q", title)
+	}
+	if got := cxRevision(t, db); got != 8 {
+		t.Fatalf("catalog revision %d after a second add, want 8", got)
+	}
+
+	// undoing the ferry takes it back out: its rollout is gone
+	path := filepath.Join(codex, "sessions", "2026", "12", "12", "rollout-2026-12-12T00-00-00-"+id+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := ForgetCodexCarryFile(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok := cxRow(t, db, "local", id); ok {
+		t.Fatal("the catalog still lists the undone carry")
+	}
+	if got := cxRevision(t, db); got != 9 {
+		t.Fatalf("catalog revision %d after undo, want 9", got)
+	}
+}
+
+// The CLI alone has no catalog database, and a ferry into it is no error.
+func TestCodexCarryWithoutTheAppCatalog(t *testing.T) {
+	if err := AddCodexCarryToCatalog(t.TempDir(), "01a265ee-4617-7382-97a9-9506707da44e", "t", "", "/w", time.Now()); err != nil {
+		t.Fatal(err)
 	}
 }

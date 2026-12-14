@@ -8,11 +8,12 @@ client.
 
 This folder is a product of its own. It does not include the desktop's agent
 scanning or window; the desktop app stays the client, and talks to this server
-over `/v2`. It is built on a heavier stack than the client on purpose:
-Postgres with pgvector, SQL migrations applied by the binary, accounts and
-per-device tokens, an inbox of deliveries, and a library — so the knowledge
-base can live beside the conversations and the vector backend can change
-without moving the metadata.
+over `/v2`. The server serves a browser console of its own for reading and
+administering what it holds. It is built on a heavier stack than the client on
+purpose: Postgres with pgvector, SQL migrations applied by the binary,
+accounts and per-device tokens, an inbox of deliveries, and a library — so the
+knowledge base can live beside the conversations and the vector backend can
+change without moving the metadata.
 
 ## Run it
 
@@ -48,6 +49,34 @@ their own account.
 Put TLS in front before exposing it to the internet: terminate it in a reverse
 proxy and bind `AGENTFERRY_SERVER_BIND=127.0.0.1`, or give the server a
 certificate with `AGENTFERRY_TLS_CERT` / `AGENTFERRY_TLS_KEY`.
+
+## Web console
+
+Open the server's address in a browser (`http://127.0.0.1:17640/`) for a
+console that talks to the same `/v2` API:
+
+- **Overview** — what the account holds: computers, conversations, projects,
+  stored bytes, recent pushes, and where a local-only action has to happen.
+- **Projects / Conversations** — browse every computer's copies, read one
+  conversation, and open the **merged timeline**: shared messages once, then
+  each computer's own continuation, marked with its name.
+- **Computers** — what each device pushed and when; revoke one, or sign this
+  browser out.
+- **Not stored** — the dead letters a push left behind.
+- **Library / Knowledge** — the account's shared items and the searchable
+  knowledge base.
+- **Accounts** (administrators) — create accounts, reset passwords, promote,
+  disable, read another account's data, and read its audit trail.
+
+The browser signs in as an account and becomes a device named after itself;
+the token lives in `sessionStorage` and is revoked on sign out. The page is
+plain HTML/CSS/JS compiled into the binary — no build step, no external
+assets, a strict CSP, and every value inserted as text, never as HTML.
+
+What it cannot do is local by design: scanning this computer's agent folders,
+pushing conversations, and carrying one into an agent all happen in the
+AgentFerry desktop app, which holds the files. The console says so rather
+than offering buttons that would fail.
 
 ### Profiles
 
@@ -181,7 +210,9 @@ Everything below needs `Authorization: Bearer <device token>`.
 | `GET /v2/sync/projects`              | the account's projects, across devices                |
 | `GET /v2/sync/sessions`              | sessions, by `device`, `agent`, `project`, `limit`    |
 | `GET /v2/sync/sessions/{agent}/{key}` | one session with its payload                         |
+| `GET /v2/sync/sessions/{agent}/{key}/timeline` | that conversation merged across every device: shared parts once, then each device's branch |
 | `GET /v2/sync/tombstones`            | what was removed from the account's devices (`since`, RFC 3339) |
+| `GET /v2/sync/failures`              | items a push carried that the server would not store, newest first (`limit`) |
 | `POST /v2/sync/share`                | the user's action: share projects, sessions or library items from one device to others (`target_devices`, none = all) |
 | `GET /v2/sync/inbox`                 | deliveries this device has not taken (`include_acked=1` for all) |
 | `POST /v2/sync/inbox/{id}/ack`       | mark one taken                                        |
@@ -204,6 +235,8 @@ Administrators only (`admin` on the account):
 | `GET /v2/admin/accounts/{id}/audit`       | that account's audit trail, newest first (`limit`, default 100) |
 
 `GET /healthz` answers without a token.
+`GET /` serves the web console; its files are `GET /ui/app.css`,
+`GET /ui/app.js` and `GET /ui/mark.svg`, and nothing else below `/ui/`.
 
 ### Incremental pushes
 
@@ -222,6 +255,42 @@ one. Deletions go in the same push as `removed` (`kind` `project` or `session`,
 a session key as `agent:key`); the server drops its copy and records a
 tombstone, which `GET /v2/sync/tombstones` hands to the account's other
 computers.
+
+### Repeating a push
+
+`POST /v2/sync/push` is safe to repeat. A client sends
+`X-AgentFerry-Request-Id` (or `Idempotency-Key`); the server keeps the first
+answer under that id for 7 days and hands it back byte for byte when the same
+id and the same body return, so a laptop that slept through the answer does
+not push twice. The same id with a different body is `409` with
+`code: idempotency_mismatch`. Every answer also carries the id in
+`X-AgentFerry-Request-Id`.
+
+One unusable item does not lose a batch: projects, sessions and removals are
+checked one by one, the bad ones are dropped, and the answer lists them in
+`failed` (`kind`, `agent`, `key`, `reason`). They are also written to
+`push_failures` and readable at `GET /v2/sync/failures`; the payload is not
+kept there, because the computer that sent it still has it.
+
+Errors carry more than a sentence: `{"error": …, "code": …, "request_id": …,
+"retryable": …}`. Older clients still read `error`; newer ones branch on
+`code` and only repeat a call when `retryable` is true (429, 5xx) after the
+usual backoff.
+
+### One conversation on several computers
+
+Each push is stored per device, so a conversation continued on a laptop and a
+desktop is two rows, not one. `GET /v2/sync/sessions/{agent}/{key}/timeline`
+reads all of them for display: the parts every copy holds in the same place
+are shown once (`shared`), then each device's remaining parts follow, each
+labelled with its `device`. It also reports each copy (`copies`: parts, last
+time, hash, whether it was `cut`) and whether the copies `diverged` or are
+`complete`. The title is the newest copy's that has one.
+
+The merge is an answer, not a write. No copy is changed or overwritten, so a
+client that later reads or carries a single copy still gets what that
+computer actually pushed. Parts are compared by meaning, not bytes, so JSON
+key order does not make two copies look different.
 
 ## What is not here yet
 

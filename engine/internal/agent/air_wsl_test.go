@@ -38,10 +38,10 @@ func TestAirIDEAddsAgentFerryAgentForWSLProjects(t *testing.T) {
 	cfg := filepath.Join(root, "home", "me", ".jetbrains", "agentferry-opencode.json")
 	for k, v := range map[string]string{
 		"agent_servers.AgentFerry.command": "/opt/bin/opencode",
-		"agent_servers.Goose.command":  "goose",
-		entry + ".command":             d.local("/home/me/.opencode/bin/opencode"),
-		entry + ".args.0":              "acp",
-		entry + ".env.OPENCODE_CONFIG": "/home/me/.jetbrains/agentferry-opencode.json",
+		"agent_servers.Goose.command":      "goose",
+		entry + ".command":                 d.local("/home/me/.opencode/bin/opencode"),
+		entry + ".args.0":                  "acp",
+		entry + ".env.OPENCODE_CONFIG":     "/home/me/.jetbrains/agentferry-opencode.json",
 	} {
 		if got, _ := edit.GetJSON(acp, k); got != v {
 			t.Fatalf("%s = %q, want %q\n%s", k, got, v, readFile(acp))

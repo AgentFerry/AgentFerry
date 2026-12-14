@@ -22,6 +22,7 @@ import (
 
 	"github.com/agentferry/agentferry/engine/internal/agent"
 	"github.com/agentferry/agentferry/engine/internal/catalog"
+	"github.com/agentferry/agentferry/engine/internal/gateway"
 	"github.com/agentferry/agentferry/engine/internal/gatewaymode"
 	"github.com/agentferry/agentferry/engine/internal/library"
 	"github.com/agentferry/agentferry/engine/internal/profile"
@@ -174,6 +175,9 @@ func Run(ready func()) error {
 		ready()
 	}
 	ctx, stop := context.WithCancel(context.Background())
+	// a reading made here while another agentferry serves is told to that
+	// one, where its rests are (gateway.ToldPath)
+	gateway.TellOwner()
 	wait := serveGateway(ctx)
 	halt := func() { stop(); wait() }
 	serving.Store(&halt)

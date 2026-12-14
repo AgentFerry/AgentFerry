@@ -14,9 +14,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/tidwall/gjson"
 	"github.com/agentferry/agentferry/engine/internal/provider"
 	"github.com/agentferry/agentferry/engine/internal/settings"
+	"github.com/tidwall/gjson"
 )
 
 // Copilot's Chat API sends a reply's reasoning sealed, as

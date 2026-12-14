@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tidwall/gjson"
 	"github.com/agentferry/agentferry/engine/internal/access"
 	"github.com/agentferry/agentferry/engine/internal/provider"
 	"github.com/agentferry/agentferry/engine/internal/settings"
+	"github.com/tidwall/gjson"
 )
 
 // ollamaPlan is a provider with a model that sees, thinks and has a

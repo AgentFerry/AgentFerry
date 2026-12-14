@@ -1,6 +1,7 @@
 package projectfork
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -187,6 +189,21 @@ func registerOfficial(r Request) (*Official, string, error) {
 		}
 		return nil, "", errors.New("the target agent's project list does not show this folder")
 	}
+	if r.To == "codex" {
+		// config.toml is what the codex CLI trusts; the ChatGPT app's
+		// Projects page reads the app-server's own store. A ferry that
+		// only wrote config.toml succeeds in the CLI and stays invisible
+		// in the app, so add the folder there too and read it back.
+		// Without a codex executable there is no app store to update.
+		if _, _, err := codexAppEnsure(r.Dir); err != nil && !errors.Is(err, errCodexAppUnavailable) {
+			if len(prev) == 0 {
+				_ = os.Remove(prevPath)
+			} else {
+				_ = os.WriteFile(prevPath, prev, 0o600)
+			}
+			return nil, "", err
+		}
+	}
 	name := filepath.Base(r.Dir)
 	return &Official{Agent: r.To, Path: r.Dir, Name: name, How: "list"}, "", nil
 }
@@ -334,7 +351,14 @@ func sameProjectPath(a, b string) bool {
 }
 
 func projectPathsEqual(goos, a, b string) bool {
-	a, b = filepath.Clean(a), filepath.Clean(b)
+	trim := func(p string) string {
+		if goos == "windows" {
+			p = strings.TrimPrefix(p, `\\?\`)
+			p = strings.TrimPrefix(p, `//?/`)
+		}
+		return filepath.Clean(p)
+	}
+	a, b = trim(a), trim(b)
 	if a == b {
 		return true
 	}
@@ -779,36 +803,113 @@ func ferrySteps(listNote string, listed bool, delivery string) []Step {
 
 const batchFile = ".agentferry/ferry-batch.json"
 
-func loadBatch(dir string) map[string]bool {
+// batchState is what a project's full ferries already wrote, by target
+// agent. A ferry to a second agent is not a resume of the first, and an
+// undone ferry's conversations are carried again.
+type batchState map[string][]string
+
+// loadBatch is the source conversations a full ferry to one target already
+// wrote there.
+func loadBatch(dir, to string) map[string]bool {
 	out := map[string]bool{}
-	b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(batchFile)))
-	if err != nil {
-		return out
-	}
-	var ids []string
-	if json.Unmarshal(b, &ids) != nil {
-		return out
-	}
-	for _, id := range ids {
+	for _, id := range readBatch(dir)[to] {
 		out[id] = true
 	}
 	return out
 }
 
-func saveBatch(dir string, done map[string]bool) error {
-	var ids []string
+func saveBatch(dir, to string, done map[string]bool) error {
+	state := readBatch(dir)
+	ids := make([]string, 0, len(done))
 	for id := range done {
 		ids = append(ids, id)
 	}
-	b, err := json.Marshal(ids)
+	sort.Strings(ids)
+	if len(ids) == 0 {
+		delete(state, to)
+	} else {
+		state[to] = ids
+	}
+	return writeBatch(dir, state)
+}
+
+// readBatch reads the file. A file written before the state was kept by
+// target is a bare id list: its ids belong to the folder's newest ferry.
+// A Claude Desktop ferry from before its Code tab's store was written is
+// not believed, because those records went where that tab does not read, so
+// its conversations are carried again.
+func readBatch(dir string) batchState {
+	b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(batchFile)))
+	if err != nil || len(bytes.TrimSpace(b)) == 0 {
+		return batchState{}
+	}
+	var state batchState
+	if json.Unmarshal(b, &state) == nil && state != nil {
+		return state
+	}
+	var ids []string
+	if json.Unmarshal(b, &ids) != nil {
+		return batchState{}
+	}
+	last, err := Last(dir)
+	if err != nil || last == nil || last.To == "" || last.To == "claude-desktop" {
+		return batchState{}
+	}
+	return batchState{last.To: ids}
+}
+
+func writeBatch(dir string, state batchState) error {
+	for to, ids := range state {
+		if len(ids) == 0 {
+			delete(state, to)
+		}
+	}
+	p := filepath.Join(dir, filepath.FromSlash(batchFile))
+	if len(state) == 0 {
+		if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	b, err := json.Marshal(state)
 	if err != nil {
 		return err
 	}
-	p := filepath.Join(dir, filepath.FromSlash(batchFile))
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err
 	}
 	return os.WriteFile(p, append(b, '\n'), 0o644)
+}
+
+// forgetBatch takes back the source conversations an undone ferry wrote, so
+// a ferry after the undo carries them again. A manifest from before ferries
+// recorded them takes the whole target's list out.
+func forgetBatch(dir, to string, ids []string) error {
+	state := readBatch(dir)
+	have := state[to]
+	if len(have) == 0 {
+		return nil
+	}
+	if len(ids) == 0 {
+		delete(state, to)
+		return writeBatch(dir, state)
+	}
+	drop := map[string]bool{}
+	for _, id := range ids {
+		drop[id] = true
+	}
+	keep := make([]string, 0, len(have))
+	for _, id := range have {
+		if !drop[id] {
+			keep = append(keep, id)
+		}
+	}
+	if len(keep) == 0 {
+		delete(state, to)
+	} else {
+		state[to] = keep
+	}
+	return writeBatch(dir, state)
 }
 
 func carrySessions(r Request, carry func(Relay) (Session, error)) ([]Session, Tally, error) {
@@ -819,7 +920,7 @@ func carrySessions(r Request, carry func(Relay) (Session, error)) ([]Session, Ta
 		if carry == nil && tally.Source > 0 {
 			return nil, tally, errors.New("no writer was given for the conversation")
 		}
-		done := loadBatch(r.Dir)
+		done := loadBatch(r.Dir, r.To)
 		var reasons []string
 		var out []Session
 		for _, s := range list {
@@ -834,6 +935,7 @@ func carrySessions(r Request, carry func(Relay) (Session, error)) ([]Session, Ta
 				reasons = append(reasons, s.ID+": "+err.Error())
 				continue
 			}
+			c.Source = s.ID
 			if c.Original.Year() <= 1 {
 				c.Original = s.At
 			}
@@ -843,7 +945,7 @@ func carrySessions(r Request, carry func(Relay) (Session, error)) ([]Session, Ta
 			out = append(out, c)
 			tally.Written++
 			done[s.ID] = true
-			if err := saveBatch(r.Dir, done); err != nil {
+			if err := saveBatch(r.Dir, r.To, done); err != nil {
 				return out, tally, err
 			}
 		}
@@ -861,6 +963,7 @@ func carrySessions(r Request, carry func(Relay) (Session, error)) ([]Session, Ta
 		if err != nil {
 			return nil, tally, err
 		}
+		c.Source = r.Relay.ID
 		if c.Original.Year() <= 1 {
 			c.Original = r.Relay.Last
 		}

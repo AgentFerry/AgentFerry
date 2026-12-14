@@ -55,7 +55,8 @@ var claudeDesktopApp = desktopApp{id: "com.anthropic.claudefordesktop", names: [
 // restartApps are the agents whose desktop app the Agents row restarts.
 // macOS: Claude.app, WorkBuddy.app and WorkBuddy AI.app (both run an
 // executable named Electron), OpenMausBot.app, PI-Desktop.app,
-// Tinycast.app, GitHub Copilot.app and Wox.app. Windows:
+// Tinycast.app, GitHub Copilot.app, Wox.app, Juggler.app and NextAI
+// Translator.app. Windows:
 // Claude Desktop is claude.exe, from Squirrel's %LOCALAPPDATA%\AnthropicClaude
 // (a claude.exe stub beside app-<version>\claude.exe) or its MSIX
 // (desktopdir's Claude_… and AnthropicPBC.Claude_…), never Claude
@@ -91,6 +92,14 @@ var restartApps = map[string]restartable{
 	// Windows build is a portable exe with no folder of its own, so it
 	// has no Restart there, nor on Linux
 	"wox": {mac: woxMac},
+	// Juggler lists its accounts once, as its server starts (juggler.go);
+	// quitting Juggler.app ends the server it started. Its Windows and
+	// Linux builds weren't tried, so it has no Restart there
+	"juggler": {mac: jugglerMac},
+	// NextAI Translator reads config.json once, as it starts, and writes
+	// what it holds back over it on its next settings save (nextai.go).
+	// Its Windows and Linux builds weren't tried, so it has no Restart there
+	"nextai-translator": {mac: nextaiMac},
 	// GitHub Copilot's open window may hold the models it listed
 	// (copilot_app.go); on Windows it is github.exe in a folder GitHub
 	// Copilot, the per-user installer's under %LOCALAPPDATA%\Programs or
@@ -386,6 +395,10 @@ func (a *Agent) AppBehind() *AppRun {
 // GitHub Copilot: agentferry's row and its models in data.db, which agentferry
 // writes through its WAL (copilotAppPart).
 // Wox: agentferry's provider in wox.db's AIProviders (woxPart).
+// Juggler: whether agentferry's account is in its accounts.json (jugglerPart);
+// its address and key it reads again on each request.
+// NextAI Translator: agentferry's engine settings in its config.json
+// (nextaiPart).
 // ZCode has none: it reads provider_config.json again while it runs
 // (zcode.go).
 func (a *Agent) appReads() (files []string, reads func() string) {
@@ -442,6 +455,10 @@ func (a *Agent) appReads() (files []string, reads func() string) {
 		return []string{a.Path, a.Path + "-wal"}, func() string { return copilotAppPart(a.Path) }
 	case "wox":
 		return []string{a.Path}, func() string { return woxPart(a.Path) }
+	case "juggler":
+		return []string{a.Path}, func() string { return jugglerPart(a.Path) }
+	case "nextai-translator":
+		return []string{a.Path}, func() string { return nextaiPart(a.Path) }
 	}
 	return nil, nil
 }
@@ -466,6 +483,7 @@ var restarting sync.Map
 var (
 	noticeRestartNotHere    = newNotice("agentferry doesn't restart {agent} on this computer.")
 	noticeRestartCurrent    = newNotice("{agent} isn't running on the old settings any more.")
+	noticeRestartNotRunning = newNotice("{agent} isn't running, so there is nothing to restart; open it to see this ferry there.")
 	noticeRestartAsk        = newNotice("agentferry couldn't ask {agent} to quit. Quit it yourself, then open it again.")
 	noticeRestartStillOpen  = newNotice("{agent} is still open; it may be asking something in its window. Answer it there, or quit it, then open it again.")
 	noticeRestartStillThere = newNotice("{agent} is still running. Quit it, then open it again.")
@@ -482,7 +500,15 @@ func restartErr(n notice, a *Agent) error { return errors.New(n.say("agent", a.N
 // then (it may be asking something) is left, never forced, and not opened
 // a second time. Windows: its windows are asked to close; an app still
 // running then (Electron apps stay in the tray) is ended with its tree.
-func (a *Agent) RestartApp(ctx context.Context) error {
+func (a *Agent) RestartApp(ctx context.Context) error { return a.restartApp(ctx, false) }
+
+// RestartAppNow quits the agent's desktop app and opens it again without
+// asking whether it runs on the old settings: a ferry writes conversations
+// into the app's store, which AppBehind doesn't read, and Claude Desktop lists
+// them only as it starts. It never restarts an app that isn't running.
+func (a *Agent) RestartAppNow(ctx context.Context) error { return a.restartApp(ctx, true) }
+
+func (a *Agent) restartApp(ctx context.Context, force bool) error {
 	r, ok := restartApps[a.ID]
 	if !ok || a.WSL != "" {
 		return restartErr(noticeRestartNotHere, a)
@@ -490,11 +516,14 @@ func (a *Agent) RestartApp(ctx context.Context) error {
 	mu, _ := restarting.LoadOrStore(a.ID, &sync.Mutex{})
 	mu.(*sync.Mutex).Lock()
 	defer mu.(*sync.Mutex).Unlock()
-	if a.AppBehind() == nil {
+	if !force && a.AppBehind() == nil {
 		return restartErr(noticeRestartCurrent, a)
 	}
 	c, ok := findRestartable(r)
 	if !ok {
+		if force {
+			return restartErr(noticeRestartNotRunning, a)
+		}
 		return restartErr(noticeRestartCurrent, a)
 	}
 	if c.bundle != "" && a.ID == "claude-desktop" && desktopIsolatedOn() {

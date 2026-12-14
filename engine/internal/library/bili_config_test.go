@@ -246,15 +246,15 @@ func TestBiliSettingsChanged(t *testing.T) {
 	}
 	r := biliJSON(t, biliCfgPath(h))
 	for k, want := range map[string]string{
-		"compress.nudgeGrowthTokens":            "80000",
-		"compress.requireNudge":                 "true",
-		"compress.externalSummary.enabled":      "true",
-		"compress.externalSummary.targets":      `["agentferry/gpt-5.4-mini","claude/claude-haiku"]`,
-		"compress.prompts.compressPhilosophy":   phil,
-		"compress.acknowledgePromptsRisk":       "true",
+		"compress.nudgeGrowthTokens":                "80000",
+		"compress.requireNudge":                     "true",
+		"compress.externalSummary.enabled":          "true",
+		"compress.externalSummary.targets":          `["agentferry/gpt-5.4-mini","claude/claude-haiku"]`,
+		"compress.prompts.compressPhilosophy":       phil,
+		"compress.acknowledgePromptsRisk":           "true",
 		"providers.agentferry.baseUrl":              "http://127.0.0.1:4567/v1",
-		"providers.claude.credentialRef":        "primary",
-		"retained":                              "true",
+		"providers.claude.credentialRef":            "primary",
+		"retained":                                  "true",
 		`providers.agentferry.models.gpt-5\.4-mini`: "{}",
 	} {
 		v := r.Get(k)

@@ -6,9 +6,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/tidwall/gjson"
 	"github.com/agentferry/agentferry/engine/internal/provider"
 	"github.com/agentferry/agentferry/engine/internal/usage"
+	"github.com/tidwall/gjson"
 )
 
 // A Claude Code clone is an agent that sends Claude Code's own headers,

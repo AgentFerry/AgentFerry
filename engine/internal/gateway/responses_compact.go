@@ -8,8 +8,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/tidwall/gjson"
 	"github.com/agentferry/agentferry/engine/internal/provider"
+	"github.com/tidwall/gjson"
 )
 
 // POST /v1/responses/compact (and /responses/compact) is OpenAI's unary

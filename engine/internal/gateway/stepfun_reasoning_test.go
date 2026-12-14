@@ -7,8 +7,8 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/tidwall/gjson"
 	"github.com/agentferry/agentferry/engine/internal/provider"
+	"github.com/tidwall/gjson"
 )
 
 // StepFun's step-5 models read reasoning_content in common Chat

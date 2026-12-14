@@ -17,9 +17,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/klauspost/compress/zstd"
 	"github.com/agentferry/agentferry/engine/internal/access"
 	"github.com/agentferry/agentferry/engine/internal/provider"
+	"github.com/klauspost/compress/zstd"
 )
 
 func freshDicts(t *testing.T) {

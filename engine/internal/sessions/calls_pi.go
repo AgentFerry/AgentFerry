@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tidwall/jsonc"
 	"github.com/agentferry/agentferry/engine/internal/filememo"
+	"github.com/tidwall/jsonc"
 )
 
 // Pi's and omp's calls (#1951, Elenoxe: Pi in WSL on its own provider

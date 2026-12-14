@@ -12,8 +12,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/tidwall/gjson"
 	"github.com/agentferry/agentferry/engine/internal/provider"
+	"github.com/tidwall/gjson"
 )
 
 // toolSearchTurns are three turns of one conversation from a Responses client

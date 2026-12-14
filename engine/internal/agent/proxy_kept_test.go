@@ -263,11 +263,11 @@ func TestAgentFerryProbe(t *testing.T) {
 	for base, want := range map[string]bool{
 		srv.URL + "/agentferry":  true,
 		srv.URL + "/agentferry/": true,
-		srv.URL + "/relay":   false,
-		srv.URL + "/broken":  false,
-		srv.URL + "/other":   false,
-		srv.URL + "/echo":    false,
-		"http://127.0.0.1:1": false,
+		srv.URL + "/relay":       false,
+		srv.URL + "/broken":      false,
+		srv.URL + "/other":       false,
+		srv.URL + "/echo":        false,
+		"http://127.0.0.1:1":     false,
 	} {
 		if got := realAgentFerryProbe(base); got != want {
 			t.Errorf("%s: %v, want %v", base, got, want)

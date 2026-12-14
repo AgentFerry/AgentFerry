@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/tidwall/gjson"
 	"github.com/agentferry/agentferry/engine/internal/provider"
+	"github.com/tidwall/gjson"
 )
 
 // Tool schemas whose $refs loop, in the shape Vertex AI takes them (#9463,

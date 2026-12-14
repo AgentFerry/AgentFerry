@@ -10,8 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/tidwall/gjson"
 	"github.com/agentferry/agentferry/engine/internal/provider"
+	"github.com/tidwall/gjson"
 )
 
 // chatUsages is every usage a Chat reply carried: the whole reply's, or
@@ -222,7 +222,7 @@ func TestChatUsageTellsSearches(t *testing.T) {
 		`{"prompt_tokens":1,"agentferry_searches":0}`:   `{"prompt_tokens":1}`,
 		`{"prompt_tokens":1,"agentferry_searches":-3}`:  `{"prompt_tokens":1}`,
 		`{"prompt_tokens":1,"agentferry_searches":"2"}`: `{"prompt_tokens":1,"agentferry_searches":2}`,
-		`{"prompt_tokens":1}`:                       `{"prompt_tokens":1}`,
+		`{"prompt_tokens":1}`:                           `{"prompt_tokens":1}`,
 	} {
 		out, _ := tidyUsage(json.RawMessage(raw))
 		var got, w map[string]any

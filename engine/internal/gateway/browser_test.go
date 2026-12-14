@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/coder/websocket"
 	"github.com/agentferry/agentferry/engine/internal/access"
 	"github.com/agentferry/agentferry/engine/internal/browserext"
+	"github.com/coder/websocket"
 )
 
 func browserPost(h http.Handler, addr, body string, hdr ...string) *httptest.ResponseRecorder {

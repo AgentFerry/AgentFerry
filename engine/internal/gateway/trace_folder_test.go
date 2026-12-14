@@ -18,12 +18,12 @@ func TestShortFolder(t *testing.T) {
 		"/Users/someone/secret/workspace/agentferry/": "workspace/agentferry",
 		`C:\Users\someone\src\agentferry`:             "src/agentferry",
 		`D:\agentferry`:                               "agentferry",
-		`C:\`:                                     "",
+		`C:\`:                                         "",
 		`\\server\share\team\agentferry`:              "team/agentferry",
 		"/agentferry":                                 "agentferry",
-		"/":                                       "",
-		"":                                        "",
-		"/home/u/my project/中文 目录":                "my project/中文 目录",
+		"/":                                           "",
+		"":                                            "",
+		"/home/u/my project/中文 目录":                    "my project/中文 目录",
 	} {
 		if got := shortFolder(dir); got != want {
 			t.Errorf("shortFolder(%q) = %q, want %q", dir, got, want)

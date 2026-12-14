@@ -47,15 +47,15 @@ var (
 func TestOwnCardIDs(t *testing.T) {
 	for id, want := range map[string]bool{
 		"srvtoolu_agentferryfetch_18a0b1c2d3e4f5a600000001": true,
-		"srvtoolu_" + newID():                           true,
-		"srvtoolu_18a0b1c2d3e4f5a600000003":             true,
-		"srvtoolu_01WYG3ziw53XMcoyKL4XcZmE":             false,
-		"srvtoolu_18a0b1c2d3e4f5a60000000":              false,
-		"srvtoolu_18a0b1c2d3e4f5a6000000033":            false,
-		"srvtoolu_18A0B1C2D3E4F5A600000003":             false,
-		"toolu_18a0b1c2d3e4f5a600000003":                false,
-		"18a0b1c2d3e4f5a600000003":                      false,
-		"":                                              false,
+		"srvtoolu_" + newID():                               true,
+		"srvtoolu_18a0b1c2d3e4f5a600000003":                 true,
+		"srvtoolu_01WYG3ziw53XMcoyKL4XcZmE":                 false,
+		"srvtoolu_18a0b1c2d3e4f5a60000000":                  false,
+		"srvtoolu_18a0b1c2d3e4f5a6000000033":                false,
+		"srvtoolu_18A0B1C2D3E4F5A600000003":                 false,
+		"toolu_18a0b1c2d3e4f5a600000003":                    false,
+		"18a0b1c2d3e4f5a600000003":                          false,
+		"":                                                  false,
 	} {
 		if got := ownCardID(id); got != want {
 			t.Errorf("ownCardID(%q) = %v, want %v", id, got, want)

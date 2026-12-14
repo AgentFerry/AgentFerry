@@ -132,14 +132,14 @@ type chatTidy struct {
 }
 
 var (
-	emptyReasoning    = []byte(`"reasoning_content":""`)
-	emptyFinishReason = []byte(`"finish_reason":""`)
-	emptyToolName     = []byte(`"name":""`)
-	emptyToolCalls    = []byte(`"tool_calls":[]`)
-	contentParts      = []byte(`"content":[`)
-	contentPartsSpace = []byte(`"content": [`)
-	toolCallsField    = []byte(`"tool_calls"`)
-	functionCallField = []byte(`"function_call":{`)
+	emptyReasoning        = []byte(`"reasoning_content":""`)
+	emptyFinishReason     = []byte(`"finish_reason":""`)
+	emptyToolName         = []byte(`"name":""`)
+	emptyToolCalls        = []byte(`"tool_calls":[]`)
+	contentParts          = []byte(`"content":[`)
+	contentPartsSpace     = []byte(`"content": [`)
+	toolCallsField        = []byte(`"tool_calls"`)
+	functionCallField     = []byte(`"function_call":{`)
 	agentferrySearchField = []byte(`"agentferry_search"`)
 )
 
@@ -228,9 +228,9 @@ func missingChatObject(b []byte) bool {
 }
 
 var (
-	usageField          = []byte(`"usage"`)
+	usageField              = []byte(`"usage"`)
 	agentferrySearchesField = []byte(`"agentferry_searches"`)
-	cachedTokensField   = []byte(`"cached_tokens"`)
+	cachedTokensField       = []byte(`"cached_tokens"`)
 	// the names other than OpenAI's that cUsage reads a cache in
 	otherCacheFields = [][]byte{[]byte(`"prompt_cache_hit_tokens"`), []byte(`"num_cached_tokens"`),
 		[]byte(`"cache_read_input_tokens"`), []byte(`"cache_creation_input_tokens"`)}

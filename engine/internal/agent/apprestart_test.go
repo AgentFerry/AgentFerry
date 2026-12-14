@@ -157,6 +157,47 @@ func TestWorkBuddyRestartOnMac(t *testing.T) {
 	}
 }
 
+// A ferry writes conversations into an app's store, not the settings
+// AppBehind reads, so its Restart comes as RestartAppNow: the app is quit and
+// opened again though nothing it read at start changed, and an app that isn't
+// running is said, not restarted.
+func TestRestartAppNowRestartsAnAppNotBehind(t *testing.T) {
+	home := restartSandbox(t)
+	apps := filepath.Join(home, "Applications")
+	bundle := macApp(t, apps, "WorkBuddy.app", "com.tencent.workbuddy.mac", "Electron")
+	restartOnMac = true
+	appFolders = func() []string { return []string{apps} }
+	alive := true
+	main := filepath.Join(bundle, "Contents", "MacOS", "Electron")
+	running = func(pat string) []runningProc {
+		if !alive || !regexp.MustCompile(pat).MatchString(main) {
+			return nil
+		}
+		return []runningProc{{time.Hour, main}}
+	}
+	a := workbuddy(home)
+	if a.AppBehind() != nil {
+		t.Fatal("WorkBuddy is not connected to agentferry, so no settings of its are behind")
+	}
+	var did []string
+	appQuit = func(_ context.Context, b string) error { did = append(did, "quit "+b); alive = false; return nil }
+	appOpen = func(_ context.Context, b string) error { did = append(did, "open "+b); return nil }
+	if err := a.RestartApp(context.Background()); err == nil || len(did) > 0 {
+		t.Fatalf("the Agents row's Restart restarted an app on the current settings: %v, %q", err, did)
+	}
+	if err := a.RestartAppNow(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"quit " + bundle, "open " + bundle}; !slices.Equal(did, want) {
+		t.Fatalf("did %q, want %q", did, want)
+	}
+	// an app that isn't running: said, not opened
+	did = nil
+	if err := a.RestartAppNow(context.Background()); err == nil || err.Error() != noticeRestartNotRunning.say("agent", "WorkBuddy") || len(did) > 0 {
+		t.Fatalf("RestartAppNow of an app that isn't running: %v, %q", err, did)
+	}
+}
+
 // WorkBuddy on Windows: its main process is the one whose parent isn't
 // WorkBuddy's, its windows are asked to close, and when it stays in the
 // tray it is ended with its tree before it is opened again.

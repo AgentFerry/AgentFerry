@@ -122,6 +122,13 @@
 .sv-part-text { font-size: 12.5px; line-height: 1.55; color: var(--fg-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 .sv-part-text.sv-tool { margin-top: 2px; padding: 7px 9px; border-radius: 8px; background: var(--pill); font-family: var(--code); font-size: 11.5px; overflow-x: auto; }
 
+/* a conversation merged across computers: who holds what, and whose tail a
+   part belongs to */
+.sv-timeline-copies { display: flex; flex-wrap: wrap; gap: 6px; }
+.sv-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: 999px; background: var(--pill); font-size: 11px; color: var(--muted); }
+.sv-chip b { font-weight: 600; color: var(--fg-2); }
+.sv-branch { margin-left: 7px; padding: 1px 6px; border-radius: 999px; background: var(--pill); font-size: 9.5px; letter-spacing: 0.03em; color: var(--muted); }
+
 /* a push's plan: the folders it would take, and how large it is */
 .sv-plan { width: min(640px, 92vw); }
 .sv-plan-row { justify-content: flex-start; }

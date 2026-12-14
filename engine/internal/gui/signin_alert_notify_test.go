@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 	"github.com/agentferry/agentferry/engine/internal/provider"
+	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 )
 
 // A click on a sign-in alert opens its provider's editor, where the

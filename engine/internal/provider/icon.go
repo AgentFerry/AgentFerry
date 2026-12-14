@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentferry/agentferry/engine/internal/clientapp"
 	"github.com/agentferry/agentferry/engine/internal/iconproxy"
 	"github.com/agentferry/agentferry/engine/internal/lazyre"
 	"github.com/agentferry/agentferry/engine/internal/netguard"
@@ -223,7 +224,8 @@ func publicIP(ip net.IP) bool {
 }
 
 // fetchIcon is the download itself, split out so tests can point it at a
-// local server; the URL has already passed iconURL.
+// local server; the URL has already passed iconURL. A heavy picture is
+// kept small (shrinkIcon).
 func fetchIcon(ctx context.Context, c *http.Client, u string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -245,7 +247,7 @@ func fetchIcon(ctx context.Context, c *http.Client, u string) (string, error) {
 	if err != nil {
 		return "", errorf("could not read the icon: %v", err)
 	}
-	icon, err := StoreIcon(b)
+	icon, err := StoreIcon(shrinkIcon(b))
 	if err != nil && webPage(res.Header.Get("Content-Type"), b) {
 		u := res.Request.URL
 		return "", &pageError{origin: u.Scheme + "://" + u.Host + "/", err: err}
@@ -311,10 +313,11 @@ func iconExt(b []byte) string {
 
 // pruneIcons removes pictures no provider points at any more, nor a plugin
 // gave its provider (PluginIcon), nor a partner listed now shows, nor a
-// client the user named shows (settings.ClientLooks). One picked in the
+// client the user named shows (settings.ClientLooks), nor an app found
+// holding a caller's connection shows (clientapp.Found). One picked in the
 // editor is stored before its provider is saved, so a fresh one stays.
-// Settings that can't be read are unknown, not without clients' icons:
-// nothing is removed then.
+// Settings or found apps that can't be read are unknown, not without
+// clients' icons: nothing is removed then.
 func pruneIcons(f file) {
 	s, err := settings.LoadChecked()
 	if err != nil {
@@ -322,6 +325,15 @@ func pruneIcons(f file) {
 	}
 	used := map[string]bool{}
 	for _, l := range s.ClientLooks {
+		if name, ok := strings.CutPrefix(l.Icon, iconPrefix); ok {
+			used[name] = true
+		}
+	}
+	apps, err := clientapp.FoundChecked()
+	if err != nil {
+		return
+	}
+	for _, l := range apps {
 		if name, ok := strings.CutPrefix(l.Icon, iconPrefix); ok {
 			used[name] = true
 		}

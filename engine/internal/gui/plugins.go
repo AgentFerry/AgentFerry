@@ -169,8 +169,8 @@ type pluginEntryJSON struct {
 	// listed; IsAgent is whether its package has one, said of one switched
 	// off too; InAgentFerryOnly is whether all it has runs in agentferry itself,
 	// middleware and an agent, no provider to sign in to
-	Agent        *pluginAgentJSON `json:"agent,omitempty"`
-	IsAgent      bool             `json:"isAgent,omitempty"`
+	Agent            *pluginAgentJSON `json:"agent,omitempty"`
+	IsAgent          bool             `json:"isAgent,omitempty"`
 	InAgentFerryOnly bool             `json:"inAgentFerryOnly,omitempty"`
 	// IsPage is whether it is a page plugin as Discover reads one
 	// (plugin.SaysPage): a page whose module of its own, if any, is its
@@ -527,6 +527,9 @@ func pluginListings(ctx context.Context, wait bool) []pluginListingJSON {
 	if wait {
 		ls = plugin.MarketWait(ctx)
 	}
+	// a package agentferry offers nobody new (agy-cli, not on npm) is left
+	// out unless it is installed here (iGuangAI on X)
+	ls = plugin.Offered(ls)
 	names := make([]string, 0, len(ls))
 	for _, l := range ls {
 		names = append(names, l.Package)
@@ -625,7 +628,7 @@ func pluginMarketState(ctx context.Context, w Windows) pluginMarketJSON {
 	var st pluginsJSON
 	done := make(chan struct{})
 	go func() { st = pluginsState(ctx, w); close(done) }()
-	ls = plugin.Market(ctx)
+	ls = plugin.Offered(plugin.Market(ctx))
 	names := []string{}
 	for _, l := range ls {
 		names = append(names, l.Package)

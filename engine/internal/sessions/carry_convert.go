@@ -38,8 +38,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -79,6 +81,13 @@ type CarryResult struct {
 	ID      string `json:"id"`
 	Path    string `json:"path"`
 	Command string `json:"command"`
+	// Truncated says the source was too long to read whole and the target
+	// has only part of it. The source session is unchanged.
+	Truncated bool `json:"truncated,omitempty"`
+	// Restart says the target's app reads its session list only as it
+	// starts (Claude Desktop does), so the copy shows there after the app
+	// is quit and opened again. The files are already written.
+	Restart bool `json:"restart,omitempty"`
 }
 
 // convertsTo are the agents a session of an agent can be converted for,
@@ -239,10 +248,19 @@ func CarryOver(s Session, to string) (CarryResult, error) {
 	// an OpenCode session's path is its database's and #<id>: the session's
 	// own time stands for its file's
 	key := carryKey{path: s.Path, to: to, mod: s.Last}
-	if st, err := os.Stat(s.Path); err == nil {
-		key.size, key.mod = st.Size(), st.ModTime()
-	} else if s.Agent != "opencode" {
-		return CarryResult{}, err
+	// a row of an agent's live database (OpenCode's, Hermes's, Alma's) is
+	// db#row: the database's mtimes move with every write to any session,
+	// so the row's own last time keys the copy instead.
+	file := s.Path
+	if i := strings.IndexByte(file, '#'); i > 0 {
+		file = ""
+	}
+	if file != "" {
+		if st, err := os.Stat(file); err == nil {
+			key.size, key.mod = st.Size(), st.ModTime()
+		} else if s.Agent != "opencode" {
+			return CarryResult{}, err
+		}
 	}
 	carriedMu.Lock()
 	defer carriedMu.Unlock()
@@ -252,6 +270,7 @@ func CarryOver(s Session, to string) (CarryResult, error) {
 		}
 	}
 	var items []carryItem
+	var cut bool
 	var err error
 	switch s.Agent {
 	case "claude", "claude-desktop", "qoder", "qoder-cn":
@@ -266,7 +285,7 @@ func CarryOver(s Session, to string) (CarryResult, error) {
 		items, err = piCarryItems(s.Path)
 	default:
 		if HasTranscript(s.Agent) {
-			items, err = transcriptCarryItems(s)
+			items, cut, err = transcriptCarryItems(s)
 		} else {
 			err = fmt.Errorf("a %s session can't be read for a carry", s.Agent)
 		}
@@ -276,6 +295,10 @@ func CarryOver(s Session, to string) (CarryResult, error) {
 	}
 	r, err := writeCarryItems(items, s.Cwd, s.Title, s.Agent, to)
 	if err != nil {
+		return CarryResult{}, err
+	}
+	r.Truncated = cut
+	if err := verifyCarry(r); err != nil {
 		return CarryResult{}, err
 	}
 	carried[key] = r
@@ -320,7 +343,14 @@ func CarryArchive(from string, parts []Part, cwd, title, to string) (CarryResult
 			}
 		}
 	}
-	return writeCarryItems(items, cwd, title, from, to)
+	r, err := writeCarryItems(items, cwd, title, from, to)
+	if err != nil {
+		return CarryResult{}, err
+	}
+	if err := verifyCarry(r); err != nil {
+		return CarryResult{}, err
+	}
+	return r, nil
 }
 
 // writeCarryItems pairs the calls with their results and writes the items as
@@ -335,10 +365,20 @@ func writeCarryItems(items []carryItem, cwd, title, from, to string) (CarryResul
 	var err error
 	switch to {
 	case "claude", "claude-desktop":
-		r, err = writeClaudeCarry(cwd, title, items, time.Now())
+		app := ""
+		if to == "claude-desktop" {
+			// Desktop's Code tab ran it: the transcript says so, and the
+			// listing counts it under Desktop, as Desktop's own sessions are.
+			app = "claude-desktop"
+		}
+		r, err = writeClaudeCarry(cwd, title, items, time.Now(), app)
 		if err == nil && to == "claude-desktop" {
 			if _, werr := WriteDesktopProject(cwd, title, r.ID); werr != nil {
 				err = werr
+			} else {
+				// Desktop reads claude-code-sessions once, at start: the
+				// record is there, the app lists it on its next start.
+				r.Restart = true
 			}
 		}
 	case "codex":
@@ -367,6 +407,35 @@ func writeCarryItems(items []carryItem, cwd, title, from, to string) (CarryResul
 	}
 	r.Command = resumeCommand("", to, r.ID, cwd, r.Path)
 	return r, nil
+}
+
+// verifyCarry reads the session a carry wrote back through the reader the
+// Sessions page uses for that agent, so a copy its own app cannot open is an
+// error, not a success. What was written is left in place when the read
+// fails: the read may have failed, not the write, and the source is
+// untouched either way.
+func verifyCarry(r CarryResult) error {
+	if r.Path == "" {
+		return fmt.Errorf("the %s session it wrote has no file", r.Agent)
+	}
+	if r.Agent == "opencode" {
+		// OpenCode's own importer made the session, and its reply named the
+		// id this carry returns: the import already read it back. Its store
+		// is not read here, as a test's or a store's own read may have no
+		// database.
+		return nil
+	}
+	// The reader is the check: a path alone can name a store's database and
+	// an id, so the target's own reader decides whether the session is one
+	// its app can show.
+	tr, err := readSessionTranscript(Session{Agent: r.Agent, ID: r.ID, Path: r.Path}, false)
+	if err != nil {
+		return fmt.Errorf("the %s session it wrote could not be read back: %w", r.Agent, err)
+	}
+	if len(tr.Parts) == 0 {
+		return fmt.Errorf("the %s session it wrote has nothing to read", r.Agent)
+	}
+	return nil
 }
 
 // storePath is the file a session's path is in: an OpenCode session's is
@@ -611,17 +680,17 @@ type cxCarryPayload struct {
 	ReplacementHistory []json.RawMessage `json:"replacement_history"`
 }
 
-// codexCarryItems reads a Codex rollout's items in order. A compaction
-// stands for what came before it: the history it kept, or the user's
-// words before it and its summary, as Codex rebuilds it.
+// codexCarryItems reads a Codex rollout's items in order, and those of the
+// rollouts its paginated history names before it. A compaction stands for
+// what came before it: the history it kept, or the user's words before it
+// and its summary, as Codex rebuilds it.
 func codexCarryItems(path string) ([]carryItem, error) {
-	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		if _, err := os.Stat(rolloutTwin(path)); err == nil {
-			path = rolloutTwin(path)
-		}
+	parts, err := codexHistoryParts(path)
+	if err != nil {
+		return nil, err
 	}
 	var items []carryItem
-	err := eachLine(path, func(b []byte) {
+	line := func(b []byte) {
 		var l struct {
 			Type      string          `json:"type"`
 			Timestamp string          `json:"timestamp"`
@@ -660,8 +729,13 @@ func codexCarryItems(path string) ([]carryItem, error) {
 				items = append(kept, carryItem{Kind: "user", Text: codexsummary.Prefix + "\n" + p.Message, Time: at})
 			}
 		}
-	})
-	return items, err
+	}
+	for _, part := range parts {
+		if err := eachLineTo(part.file, part.to, line); err != nil {
+			return nil, err
+		}
+	}
+	return items, nil
 }
 
 func codexItem(p cxCarryPayload, at time.Time) []carryItem {
@@ -918,23 +992,63 @@ func agentVersion(agent string) string {
 
 // transcriptCarryItems reads a session through the same scanner the
 // Sessions page uses, so any agent whose transcript can be shown can be
-// a conversion source. Agents with their own carry reader keep that.
-func transcriptCarryItems(s Session) ([]carryItem, error) {
+// a conversion source. Agents with their own carry reader keep that. cut
+// says the scanner stopped before the session's end: the source was too
+// long to read whole, and the target gets only what was read.
+func transcriptCarryItems(s Session) (items []carryItem, cut bool, err error) {
 	tr, err := TranscriptOf(s)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
+	return carryItemsFromTranscript(tr)
+}
+
+// carryItemsFromTranscript is a transcript as a carry: its parts, and
+// whether the read stopped before the session's end.
+func carryItemsFromTranscript(tr Transcript) ([]carryItem, bool, error) {
+	items := carryItemsFromParts(tr.Parts)
+	if !saysSomething(items) {
+		return nil, false, errors.New("nothing was said in the session")
+	}
+	return items, tr.Cut, nil
+}
+
+// carryItemsFromParts is parts as a carry: each tool call keeps its own id
+// when the agent's file named one, and its result goes on that call. A
+// result whose file names no id goes on the oldest call still waiting for
+// one, in the order the calls were made, so parallel calls do not all take
+// the last result. A call's Args is its whole input, where Text may be a
+// display-sized version.
+func carryItemsFromParts(parts []Part) []carryItem {
 	var items []carryItem
+	var waiting []string
 	n := 0
-	var call string
-	for _, p := range tr.Parts {
+	for _, p := range parts {
 		switch p.Kind {
 		case "tool_use":
 			n++
-			call = fmt.Sprintf("t%d", n)
-			items = append(items, carryItem{Kind: "call", Name: p.Name, Input: p.Text, ID: call, Time: partTime(p.At)})
+			id := p.CallID
+			if id == "" {
+				id = fmt.Sprintf("t%d", n)
+			}
+			waiting = append(waiting, id)
+			input := p.Args
+			if input == "" {
+				input = p.Text
+			}
+			items = append(items, carryItem{Kind: "call", Name: p.Name, Input: input, ID: id, Time: partTime(p.At)})
 		case "tool_result":
-			items = append(items, carryItem{Kind: "result", Text: p.Text, ID: call, Time: partTime(p.At)})
+			id := p.CallID
+			if id == "" && len(waiting) > 0 {
+				id = waiting[0]
+			}
+			if id == "" {
+				continue
+			}
+			items = append(items, carryItem{Kind: "result", Text: p.Text, ID: id, Time: partTime(p.At)})
+			if i := slices.Index(waiting, id); i >= 0 {
+				waiting = slices.Delete(waiting, i, i+1)
+			}
 		case "thinking":
 		case "", "text":
 			if strings.TrimSpace(p.Text) == "" {
@@ -947,10 +1061,7 @@ func transcriptCarryItems(s Session) ([]carryItem, error) {
 			items = append(items, carryItem{Kind: kind, Text: p.Text, Time: partTime(p.At)})
 		}
 	}
-	if !saysSomething(items) {
-		return nil, errors.New("nothing was said in the session")
-	}
-	return items, nil
+	return items
 }
 
 func partTime(s string) time.Time {
@@ -1093,6 +1204,12 @@ func geminiAbs(cwd string) string {
 	}
 	if geminiWinPath(cwd) {
 		return geminiWinClean(cwd)
+	}
+	// A path that starts with / is absolute on macOS and Linux even when
+	// this runs on Windows: a listing carried from another computer keeps
+	// its folder as it was written, and Abs would put it on this drive.
+	if strings.HasPrefix(cwd, "/") {
+		return path.Clean(cwd)
 	}
 	abs, err := filepath.Abs(cwd)
 	if err != nil {
@@ -1639,10 +1756,18 @@ func titleOf(s string) string {
 // cwd: <claude dir>/projects/<cwd as Claude names it>/<uuid>.jsonl, each
 // line naming the one before it as its parent, its fields in Claude Code's
 // order.
-func writeClaudeCarry(cwd, title string, items []carryItem, now time.Time) (CarryResult, error) {
+// writeClaudeCarry writes the conversation as Claude Code's jsonl in cwd.
+// app is the entrypoint the lines record: "" for Claude Code's own "cli",
+// "claude-desktop" for a conversation carried into Claude Desktop's Code
+// tab, whose listing attributes the session to the app that ran it.
+func writeClaudeCarry(cwd, title string, items []carryItem, now time.Time, app string) (CarryResult, error) {
 	name, err := claudeProjectName(cwd)
 	if err != nil {
 		return CarryResult{}, err
+	}
+	entrypoint := "cli"
+	if app != "" {
+		entrypoint = app
 	}
 	id := uuid.NewString()
 	path := filepath.Join(ClaudeDir(), "projects", name, id+".jsonl")
@@ -1658,7 +1783,7 @@ func writeClaudeCarry(cwd, title string, items []carryItem, now time.Time) (Carr
 		l := o("parentUuid", nilIfEmpty(parent), "isSidechain", false, "type", typ, "message", message)
 		l = append(l, o(extra...)...)
 		l = append(l, o("uuid", u, "timestamp", carryStamp(at, now), "userType", "external",
-			"entrypoint", "cli", "cwd", cwd, "sessionId", id, "version", version)...)
+			"entrypoint", entrypoint, "cwd", cwd, "sessionId", id, "version", version)...)
 		lines = append(lines, jsonLine(l))
 		parent = u
 		return u
@@ -1809,9 +1934,13 @@ func writeCodexCarry(home, cwd, title string, items []carryItem, now time.Time) 
 			"content", []any{o("type", "output_text", "text", text)}))
 		add(at, "event_msg", o("type", "agent_message", "message", text))
 	}
+	firstUser := ""
 	for _, it := range items {
 		switch it.Kind {
 		case "user":
+			if firstUser == "" && strings.TrimSpace(it.Text) != "" {
+				firstUser = it.Text
+			}
 			content := []any{}
 			if it.Text != "" {
 				content = append(content, o("type", "input_text", "text", it.Text))
@@ -1851,6 +1980,15 @@ func writeCodexCarry(home, cwd, title string, items []carryItem, now time.Time) 
 		return CarryResult{}, err
 	}
 	if err := appendCodexTitle(home, id, title, now); err != nil {
+		_ = os.Remove(path)
+		return CarryResult{}, err
+	}
+	// The Codex app lists conversations from its own catalog, and takes in
+	// from its app-server only threads newer than its watermark: a carried
+	// one would never appear there. Write its row, and put the rollout back
+	// if that fails, so a ferry that cannot be seen fails instead.
+	if err := AddCodexCarryToCatalog(home, id, title, firstUser, cwd, now); err != nil {
+		_ = os.Remove(path)
 		return CarryResult{}, err
 	}
 	return CarryResult{Agent: "codex", ID: id, Path: path}, nil

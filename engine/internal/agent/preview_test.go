@@ -64,7 +64,7 @@ func TestDiffLines(t *testing.T) {
 func TestMask(t *testing.T) {
 	const compact = `[{"requestHeaders":{"Authorization":"Bearer agentferry"}}]`
 	for in, want := range map[string]string{
-		`  "ANTHROPIC_AUTH_TOKEN": "agentferry",`:          `  "ANTHROPIC_AUTH_TOKEN": "agentferry",`,
+		`  "ANTHROPIC_AUTH_TOKEN": "agentferry",`:      `  "ANTHROPIC_AUTH_TOKEN": "agentferry",`,
 		`  "ANTHROPIC_API_KEY": "sk-ant-x",`:           `  "ANTHROPIC_API_KEY": ••••`,
 		`export OPENAI_API_KEY=sk-1`:                   `export OPENAI_API_KEY= ••••`,
 		`env_key = "$KEY"`:                             `env_key = "$KEY"`,
@@ -105,7 +105,7 @@ func TestElapsed(t *testing.T) {
 func TestDryRunKnowsTheAskersProviders(t *testing.T) {
 	t.Cleanup(func() {
 		dryProviders = nil
-		disconnectDryRun = false
+		disconnectDryRun.Store(false)
 	})
 	if isAgentFerry("elsewhere/gpt-x") {
 		t.Fatal("an unknown provider's model is agentferry's")

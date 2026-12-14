@@ -13,13 +13,20 @@ import (
 	"github.com/agentferry/agentferry/engine/internal/appdir"
 	"github.com/agentferry/agentferry/engine/internal/catalog"
 	"github.com/agentferry/agentferry/engine/internal/edit"
+	"github.com/agentferry/agentferry/engine/internal/settings"
 )
 
 const zedProvider = "language_models.openai_compatible.agentferry"
 const zedModel = "agent.default_model"
 
-// Zed stores API keys in the OS credential store, keyed by the API URL.
-var zedCredential = saveZedCredential
+// Zed stores API keys in the OS credential store, keyed by the API URL:
+// none is written while AGENTFERRY_NO_KEYCHAIN is set (settings.KeychainOff).
+var zedCredential = func(url string) error {
+	if settings.KeychainOff() {
+		return fmt.Errorf("AGENTFERRY_NO_KEYCHAIN is set: agentferry leaves the system keychain alone, and Zed keeps its key there")
+	}
+	return saveZedCredential(url)
+}
 
 // Zed uses ~/.config on macOS, XDG on Linux and Roaming AppData on Windows.
 func zed(home, cfg string) *Agent {

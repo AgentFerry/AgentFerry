@@ -118,8 +118,8 @@ func TestKimiWorkShares(t *testing.T) {
 func TestLoopbackURL(t *testing.T) {
 	for s, want := range map[string]bool{
 		"http://127.0.0.1:47213/v1":      true,
-		"http://localhost:17625/v1":       true,
-		"http://[::1]:17625":              true,
+		"http://localhost:17625/v1":      true,
+		"http://[::1]:17625":             true,
 		"https://api.kimi.com/coding/v1": false,
 		"":                               false,
 	} {

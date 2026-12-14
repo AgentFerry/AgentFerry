@@ -101,7 +101,7 @@ func TestLinkRefused(t *testing.T) {
 		"a folder":          filepath.Join(h, ".agents"),
 		"an agent's own":    filepath.Join(h, ".codex/AGENTS.md"),
 		"the library's":     filepath.Join(Dir(), "instructions.md"),
-		"agentferry's part":     marked,
+		"agentferry's part": marked,
 		"another set's":     "~/.agents/AGENTS.md",
 		"another set's too": filepath.Join(h, ".agents/../.agents/AGENTS.md"),
 	} {

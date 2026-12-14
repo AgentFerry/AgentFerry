@@ -75,15 +75,21 @@ type AuditEvent struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// Device is one computer signed in to the account.
+// Device is one computer signed in to the account. The last five fields say
+// what it has pushed, so the Server page can show which computer is behind.
 type Device struct {
-	ID         string    `json:"id"`
-	Name       string    `json:"name"`
-	Platform   string    `json:"platform,omitempty"`
-	CreatedAt  time.Time `json:"created_at"`
-	LastSeenAt time.Time `json:"last_seen_at,omitempty"`
-	Revoked    bool      `json:"revoked,omitempty"`
-	Current    bool      `json:"current,omitempty"` // the computer asking
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	Platform    string    `json:"platform,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+	LastSeenAt  time.Time `json:"last_seen_at,omitempty"`
+	Revoked     bool      `json:"revoked,omitempty"`
+	Current     bool      `json:"current,omitempty"` // the computer asking
+	Sessions    int       `json:"sessions,omitempty"`
+	Projects    int       `json:"projects,omitempty"`
+	Bytes       int64     `json:"bytes,omitempty"`
+	LastPush    time.Time `json:"last_push,omitempty"`
+	LastSession time.Time `json:"last_session,omitempty"`
 }
 
 // SignedIn is what a register or login answers: the account, the device,
@@ -384,9 +390,15 @@ func (c *Client) learn(ctx context.Context) {
 }
 
 // Answer is a call's failure, with the server's own words when it gave any.
+// Code, Retryable and RequestID are the server's machine-readable account of
+// it; a server older than them leaves them empty and the status is read
+// alone.
 type Answer struct {
-	Status int
-	Body   string
+	Status    int
+	Body      string
+	Code      string
+	Retryable bool
+	RequestID string
 }
 
 func (a *Answer) Error() string {
@@ -492,15 +504,23 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 			return errors.New("the server's answer is larger than a session: it was not read")
 		}
 		if res.StatusCode < 200 || res.StatusCode > 299 {
-			if retry && (res.StatusCode == http.StatusBadGateway || res.StatusCode == http.StatusServiceUnavailable || res.StatusCode == http.StatusGatewayTimeout) && ctx.Err() == nil {
-				lastErr = fmt.Errorf("the server answered %d", res.StatusCode)
-				continue
-			}
 			var e struct {
-				Error string `json:"error"`
+				Error     string `json:"error"`
+				Code      string `json:"code"`
+				RequestID string `json:"request_id"`
+				Retryable bool   `json:"retryable"`
 			}
 			_ = json.Unmarshal(b, &e)
-			return &Answer{Status: res.StatusCode, Body: e.Error}
+			ans := &Answer{Status: res.StatusCode, Body: e.Error, Code: e.Code, Retryable: e.Retryable, RequestID: e.RequestID}
+			// A server that named retryable is believed; one too old to
+			// name it is read by its status, as before.
+			again := res.StatusCode == http.StatusBadGateway || res.StatusCode == http.StatusServiceUnavailable ||
+				res.StatusCode == http.StatusGatewayTimeout || res.StatusCode == http.StatusTooManyRequests || e.Retryable
+			if retry && again && ctx.Err() == nil {
+				lastErr = ans
+				continue
+			}
+			return ans
 		}
 		if out != nil {
 			if err := json.Unmarshal(b, out); err != nil {
@@ -701,6 +721,57 @@ func (c *Client) Session(ctx context.Context, device, agent, key string) (Sessio
 	}
 	err := c.do(ctx, http.MethodGet, "/v2/sync/sessions/"+url.PathEscape(agent)+"/"+url.PathEscape(key)+q, nil, &out)
 	return out.Session, err
+}
+
+// TimelineCopy is one computer's copy of a conversation as the merged
+// timeline reads it.
+type TimelineCopy struct {
+	Device     string    `json:"device"`
+	DeviceName string    `json:"device_name,omitempty"`
+	Title      string    `json:"title,omitempty"`
+	Hash       string    `json:"hash,omitempty"`
+	Parts      int       `json:"parts"`
+	Last       time.Time `json:"last,omitempty"`
+	Pushed     time.Time `json:"pushed,omitempty"`
+	Cut        bool      `json:"cut,omitempty"`
+}
+
+// TimelinePart is one part of a merged timeline. Device is set when the
+// copies had parted ways at that point, naming the computer whose branch the
+// part belongs to.
+type TimelinePart struct {
+	Role   string `json:"role,omitempty"`
+	Kind   string `json:"kind,omitempty"`
+	Name   string `json:"name,omitempty"`
+	Text   string `json:"text"`
+	Cut    int    `json:"cut,omitempty"`
+	Model  string `json:"model,omitempty"`
+	By     string `json:"by,omitempty"`
+	Extra  string `json:"extra,omitempty"`
+	Device string `json:"device,omitempty"`
+}
+
+// Timeline is one conversation merged across every computer of the account:
+// shared parts once, then each computer's branch. It is read-only; no
+// computer's copy changes.
+type Timeline struct {
+	Agent    string         `json:"agent"`
+	Key      string         `json:"key"`
+	Title    string         `json:"title,omitempty"`
+	Parts    []TimelinePart `json:"parts"`
+	Copies   []TimelineCopy `json:"copies"`
+	Shared   int            `json:"shared"`
+	Diverged bool           `json:"diverged"`
+	Complete bool           `json:"complete"`
+}
+
+// Timeline reads one conversation merged across the account's computers.
+func (c *Client) Timeline(ctx context.Context, agent, key string) (Timeline, error) {
+	var out struct {
+		Timeline Timeline `json:"timeline"`
+	}
+	err := c.do(ctx, http.MethodGet, "/v2/sync/sessions/"+url.PathEscape(agent)+"/"+url.PathEscape(key)+"/timeline", nil, &out)
+	return out.Timeline, err
 }
 
 // Share hands the user's chosen items to the account's devices, and says
@@ -1057,13 +1128,50 @@ func (c *Client) Tombstones(ctx context.Context, since time.Time) ([]Tombstone, 
 	return out.Tombstones, nil
 }
 
-// PushResult says what a push sent and what the server took.
+// PushResult says what a push sent and what the server took. Failed is what
+// the server would not store, by name and reason; the rest was stored.
 type PushResult struct {
-	Projects  int   `json:"projects"`
-	Sessions  int   `json:"sessions"`
-	Unchanged int   `json:"unchanged"`
-	Skipped   int   `json:"skipped"`
-	Bytes     int64 `json:"bytes"`
+	Projects  int           `json:"projects"`
+	Sessions  int           `json:"sessions"`
+	Unchanged int           `json:"unchanged"`
+	Skipped   int           `json:"skipped"`
+	Bytes     int64         `json:"bytes"`
+	Failed    []PushFailure `json:"failed,omitempty"`
+}
+
+// PushFailure is one item the server could not store: which kind, which
+// conversation or project, and why.
+type PushFailure struct {
+	Kind   string `json:"kind"`
+	Agent  string `json:"agent,omitempty"`
+	Key    string `json:"key"`
+	Reason string `json:"reason"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// PushFailureRecord is one failure the server kept, with the computer that
+// sent it and when. Unlike the failures on a push's answer, it survives the
+// answer, so the Server page can show what was not stored after the fact.
+type PushFailureRecord struct {
+	PushFailure
+	Device string    `json:"device,omitempty"`
+	At     time.Time `json:"at"`
+}
+
+// PushFailures is what this account's pushes carried and the server would
+// not store, newest first.
+func (c *Client) PushFailures(ctx context.Context, limit int) ([]PushFailureRecord, error) {
+	path := "/v2/sync/failures"
+	if limit > 0 {
+		path += "?limit=" + strconv.Itoa(limit)
+	}
+	var out struct {
+		Failures []PushFailureRecord `json:"failures"`
+	}
+	if err := c.do(ctx, http.MethodGet, path, nil, &out); err != nil {
+		return nil, err
+	}
+	return out.Failures, nil
 }
 
 // Selection narrows what a push (or its preview) takes: some projects, some
@@ -1269,13 +1377,15 @@ func PushSelected(ctx context.Context, c *Client, conf *Conf, all bool, sel *Sel
 				sessions[i] = list[i].s
 			}
 			var res struct {
-				Projects int      `json:"projects"`
-				Sessions int      `json:"sessions"`
-				Stale    []string `json:"stale"`
+				Projects int           `json:"projects"`
+				Sessions int           `json:"sessions"`
+				Stale    []string      `json:"stale"`
+				Failed   []PushFailure `json:"failed"`
 			}
 			if err := c.do(ctx, http.MethodPost, "/v2/sync/push", map[string]any{"projects": projects, "sessions": sessions}, &res); err != nil {
 				return 0, nil, err
 			}
+			out.Failed = append(out.Failed, res.Failed...)
 			return res.Projects, res.Stale, nil
 		}
 		nProjects, stale, err := send(items)

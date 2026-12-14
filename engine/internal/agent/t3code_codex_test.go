@@ -91,13 +91,13 @@ func TestT3CodeCodexInstance(t *testing.T) {
 	cat := filepath.Join(base, "userdata", "agentferry-codex-models.json")
 	str := func(v string) string { return t3TOML(v) }
 	want := map[string]string{
-		"model_provider":                                   str(agentferryID),
+		"model_provider":                                       str(agentferryID),
 		"model_providers.agentferry.name":                      str("agentferry"),
 		"model_providers.agentferry.base_url":                  str(gateway.URL() + "/v1"),
 		"model_providers.agentferry.wire_api":                  str("responses"),
 		"model_providers.agentferry.experimental_bearer_token": str(gateway.Token),
 		"model_providers.agentferry.http_headers":              `{"x-openai-actor-authorization"="agentferry"}`,
-		"model_catalog_json":                               str(cat),
+		"model_catalog_json":                                   str(cat),
 	}
 	if got := t3Overrides(t, e.Config.LaunchArgs); !maps.Equal(got, want) {
 		t.Errorf("overrides:\n got %v\nwant %v", got, want)

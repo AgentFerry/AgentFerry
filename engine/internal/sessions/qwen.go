@@ -67,10 +67,12 @@ func qwenFiles() []file {
 type qwenPart struct {
 	Text         string `json:"text"`
 	FunctionCall *struct {
+		ID   string          `json:"id"`
 		Name string          `json:"name"`
 		Args json.RawMessage `json:"args"`
 	} `json:"functionCall"`
 	FunctionResponse *struct {
+		ID       string          `json:"id"`
 		Name     string          `json:"name"`
 		Response json.RawMessage `json:"response"`
 	} `json:"functionResponse"`
@@ -180,10 +182,10 @@ func qwenTranscript(path string, add func(bool, Part) bool) error {
 			switch {
 			case p.FunctionCall != nil:
 				found = true
-				add(false, Part{Role: "assistant", Kind: "tool_use", Name: p.FunctionCall.Name, Text: geminiArgs(p.FunctionCall.Args), At: at, Parent: parent})
+				add(false, Part{Role: "assistant", Kind: "tool_use", Name: p.FunctionCall.Name, Text: geminiArgs(p.FunctionCall.Args), Args: string(p.FunctionCall.Args), CallID: p.FunctionCall.ID, At: at, Parent: parent})
 			case p.FunctionResponse != nil:
 				found = true
-				add(false, Part{Role: "tool", Kind: "tool_result", Name: p.FunctionResponse.Name, Text: qwenResponse(p.FunctionResponse.Response), At: at, Parent: parent})
+				add(false, Part{Role: "tool", Kind: "tool_result", Name: p.FunctionResponse.Name, Text: qwenResponse(p.FunctionResponse.Response), CallID: p.FunctionResponse.ID, At: at, Parent: parent})
 			case strings.TrimSpace(p.Text) != "":
 				found = true
 				part := textPart(role, p.Text)

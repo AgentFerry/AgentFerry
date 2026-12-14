@@ -97,7 +97,8 @@ type AuditEvent struct {
 }
 
 // Device is one client computer signed in to an account. Its token is shown
-// once, when it signs in, and never again.
+// once, when it signs in, and never again. The sync fields are what this
+// computer has pushed, so a user can see which computer is behind.
 type Device struct {
 	ID         string    `json:"id"`
 	AccountID  string    `json:"account_id,omitempty"`
@@ -107,6 +108,15 @@ type Device struct {
 	LastSeenAt time.Time `json:"last_seen_at,omitempty"`
 	Revoked    bool      `json:"revoked,omitempty"`
 	Current    bool      `json:"current,omitempty"` // the device asking
+	// What this computer has pushed: its conversations and projects, how
+	// large they are, when the last push arrived, and when the newest of
+	// those conversations last had something said in it. A computer that
+	// never pushed has zeroes and zero times.
+	Sessions    int       `json:"sessions,omitempty"`
+	Projects    int       `json:"projects,omitempty"`
+	Bytes       int64     `json:"bytes,omitempty"`
+	LastPush    time.Time `json:"last_push,omitempty"`
+	LastSession time.Time `json:"last_session,omitempty"`
 }
 
 // Login is one client signing in: the account, the computer's name, and what
@@ -183,12 +193,35 @@ type Push struct {
 
 // PushResult says what the server took. Stale names the sessions sent as a
 // continuation of a version the server does not have (by "agent:key"): they
-// were not stored, and are asked for whole.
+// were not stored, and are asked for whole. Failed names the items that were
+// not stored because they were not valid: the rest of the push was, so one
+// bad item never loses a batch.
 type PushResult struct {
-	Projects int      `json:"projects"`
-	Sessions int      `json:"sessions"`
-	Removed  int      `json:"removed,omitempty"`
-	Stale    []string `json:"stale,omitempty"`
+	Projects int           `json:"projects"`
+	Sessions int           `json:"sessions"`
+	Removed  int           `json:"removed,omitempty"`
+	Stale    []string      `json:"stale,omitempty"`
+	Failed   []PushFailure `json:"failed,omitempty"`
+}
+
+// PushFailure is one item a push carried that the server could not store,
+// with the reason. A client has the item still and may send it again after
+// fixing whatever is named; nothing is silently dropped.
+type PushFailure struct {
+	Kind   string `json:"kind"` // project | session | removal
+	Agent  string `json:"agent,omitempty"`
+	Key    string `json:"key"`
+	Reason string `json:"reason"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// PushFailureRecord is one kept failure: what was wrong, which computer sent
+// it, and when. It is read back so a failure does not disappear with the
+// answer that first reported it.
+type PushFailureRecord struct {
+	PushFailure
+	Device string    `json:"device,omitempty"`
+	At     time.Time `json:"at"`
 }
 
 // Tombstone is one item that was removed from one computer of the account.
@@ -204,6 +237,16 @@ type Tombstone struct {
 // TombstoneRetention is how long a removal stays listed. A computer away
 // longer than this no longer hears that one removal.
 const TombstoneRetention = 90 * 24 * time.Hour
+
+// IdempotencyRetention is how long a push's answer is kept for a client that
+// sends the same request id again. A retry after a lost answer gets the
+// first answer; a retry days later is a new push.
+const IdempotencyRetention = 7 * 24 * time.Hour
+
+// PushFailureRetention is how long a dead-letter row is kept. It is for
+// looking at what a push got wrong, not an archive; the client still has
+// the item it sent.
+const PushFailureRetention = 90 * 24 * time.Hour
 
 // TombstoneFresh says a removal is still inside the retention window.
 func TombstoneFresh(deleted, now time.Time) bool {
@@ -240,6 +283,52 @@ type Conflict struct {
 	// in full. Nothing is merged or overwritten.
 	BodyA string `json:"body_a,omitempty"`
 	BodyB string `json:"body_b,omitempty"`
+}
+
+// TimelineCopy is one computer's copy of a conversation, as a merged
+// timeline read it: the metadata and how much of the conversation it holds.
+// The parts themselves are not repeated here; they are in the timeline.
+type TimelineCopy struct {
+	Device     string    `json:"device"`
+	DeviceName string    `json:"device_name,omitempty"`
+	Title      string    `json:"title,omitempty"`
+	Hash       string    `json:"hash,omitempty"`
+	Parts      int       `json:"parts"`
+	Last       time.Time `json:"last,omitempty"`
+	Pushed     time.Time `json:"pushed,omitempty"`
+	// Cut says the client shortened this copy's transcript before pushing it,
+	// so a part missing here does not mean the conversation never had it.
+	Cut bool `json:"cut,omitempty"`
+}
+
+// TimelinePart is one part of a merged timeline. Device is set only where
+// the copies part ways: the first part after the shared prefix, on, names
+// the computer whose branch it belongs to. A part every copy shares has none.
+type TimelinePart struct {
+	Role   string `json:"role,omitempty"`
+	Kind   string `json:"kind,omitempty"`
+	Name   string `json:"name,omitempty"`
+	Text   string `json:"text"`
+	Cut    int    `json:"cut,omitempty"`
+	Model  string `json:"model,omitempty"`
+	By     string `json:"by,omitempty"`
+	Extra  string `json:"extra,omitempty"`
+	Device string `json:"device,omitempty"`
+}
+
+// Timeline is one conversation as every computer of the account holds it,
+// merged for reading: the parts all copies share, in order, once, then each
+// computer's own tail. Nothing is written back. Diverged says the copies
+// were not identical; Complete is false when any copy was cut.
+type Timeline struct {
+	Agent    string         `json:"agent"`
+	Key      string         `json:"key"`
+	Title    string         `json:"title,omitempty"`
+	Parts    []TimelinePart `json:"parts"`
+	Copies   []TimelineCopy `json:"copies"`
+	Shared   int            `json:"shared"`
+	Diverged bool           `json:"diverged"`
+	Complete bool           `json:"complete"`
 }
 
 // ShareItem names what the user shares: a project's key, a session's

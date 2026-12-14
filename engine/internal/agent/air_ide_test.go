@@ -61,9 +61,9 @@ func TestAirIDEAddsAgentFerryAgent(t *testing.T) {
 	}
 	cfg := filepath.Join(home, ".jetbrains", "agentferry-opencode.json")
 	for k, v := range map[string]string{
-		"default_mcp_settings.use_idea_mcp":        "true",
-		"agent_servers.Goose.command":              "/usr/local/bin/goose",
-		"agent_servers.Goose.use_idea_mcp":         "false",
+		"default_mcp_settings.use_idea_mcp":            "true",
+		"agent_servers.Goose.command":                  "/usr/local/bin/goose",
+		"agent_servers.Goose.use_idea_mcp":             "false",
 		"agent_servers.AgentFerry.command":             "/opt/bin/opencode",
 		"agent_servers.AgentFerry.args.0":              "acp",
 		"agent_servers.AgentFerry.env.OPENCODE_CONFIG": cfg,

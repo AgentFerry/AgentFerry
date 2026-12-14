@@ -50,7 +50,7 @@ func TestHomebrew(t *testing.T) {
 	for exe, want := range map[string]bool{
 		"/opt/homebrew/Cellar/agentferry/0.1.126/bin/agentferry":              true,
 		"/home/linuxbrew/.linuxbrew/Cellar/agentferry/0.1.126/bin/agentferry": true,
-		"/usr/local/bin/agentferry":                                       false,
+		"/usr/local/bin/agentferry":                                           false,
 		"/Applications/agentferry.app/Contents/MacOS/agentferry":              false,
 	} {
 		if Homebrew(exe) != want {

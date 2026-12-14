@@ -311,6 +311,22 @@ agentferry.plugin("projects", (ctx) => {
         if (c.convert) {
           api("sessions/carry", { agent: s.agent, id: s.id, to, open: false }).then((r) => {
             status(t("This conversation was written into {agent}'s history", { agent: agentName(p, to) }), "ok");
+            if (r.restart) {
+              const ed = el("div", "editor pj-ferry-done");
+              const head = el("div", "ehead");
+              head.append(el("b", "", t("Continue the newest conversation in another agent")));
+              const body = el("div", "ebody pj-switch-body");
+              body.append(el("p", "lib-confirm", t("This conversation was written into {agent}'s history", { agent: agentName(p, to) })), restartNote({ to, toName: agentName(p, to) }));
+              const bar = el("div", "bar");
+              const done = el("button", "primary", t("Done"));
+              done.type = "button";
+              done.onclick = () => closeModal();
+              bar.append(el("span", "grow"), done);
+              ed.append(head, body, bar);
+              openModal(ed);
+              done.focus({ preventScroll: true });
+              return;
+            }
             reveal({ agent: r.agent, id: r.id }, p.cwd);
           }, (err) => status(err.message, "err"));
         } else {
@@ -495,6 +511,33 @@ agentferry.plugin("projects", (ctx) => {
     go.focus({ preventScroll: true });
   }
 
+  // restartNote: a ferry to an agent whose app reads its lists only as it
+  // starts (Claude Desktop) is complete on disk, but the app shows it after
+  // a restart. The button is the Agents row's own Restart, for this agent.
+  function restartNote(plan) {
+    const p = el("p", "hint pj-restart-hint");
+    p.append(el("span", "", t("{agent} reads its project and conversation lists only when it starts. Quit and open it again to see this ferry there.", { agent: plan.toName })));
+    const go = el("button", "text", t("Restart {agent}", { agent: plan.toName }));
+    go.type = "button";
+    go.onclick = async () => {
+      if (!(await confirmRestart(plan.toName))) return;
+      go.disabled = true;
+      go.classList.add("busy");
+      try {
+        // the ferry wrote conversations, not settings, so the app isn't
+        // "behind" by agentferry's own test: restart it because it's asked
+        await api("agents/restart/" + plan.to, { force: true });
+        status(t("{agent} restarted", { agent: plan.toName }), "ok");
+      } catch (e) {
+        go.disabled = false;
+        go.classList.remove("busy");
+        status(e.message, "err");
+      }
+    };
+    p.append(go);
+    return p;
+  }
+
   function ferryDone(plan, r, dir) {
     const ed = el("div", "editor pj-ferry-done");
     const head = el("div", "ehead");
@@ -502,10 +545,12 @@ agentferry.plugin("projects", (ctx) => {
     const body = el("div", "ebody pj-switch-body");
     const when = r.fork && r.fork.at ? shownWhen({ last: r.fork.at }) : "";
     body.append(el("p", "lib-confirm", t("From {agent}", { agent: plan.fromName }) + (when ? " · " + when : "")));
-    if (r.tally) body.append(el("p", "", t("{source} source, {written} written, {skipped} skipped, {failed} failed", r.tally)));
+    const tally = r.tally || {};
+    if (tally.source || tally.written || tally.skipped || tally.failed) body.append(el("p", "", t("{source} source, {written} written, {skipped} skipped, {failed} failed", r.tally)));
     if (r.official && r.official.how === "folder") body.append(el("p", "hint", t("This agent opens this folder as the project.")));
     else if (r.official) body.append(el("p", "hint", t("The target agent lists this folder.")));
     else body.append(el("p", "hint", t("Copied as conversations. {agent} does not list this as a project.", { agent: plan.toName })));
+    if (r.restart) body.append(restartNote(plan));
     const reasons = r.tally && r.tally.reasons || [];
     if (reasons.length) {
       body.append(el("p", "hint", t("Partial result")));
@@ -655,7 +700,16 @@ agentferry.plugin("projects", (ctx) => {
         const undone = (r.steps || []).filter((s) => !s.done);
         const tally = r.tally ? t("{source} source, {written} written, {skipped} skipped, {failed} failed", r.tally) : "";
         const steps = (r.steps || []).map((s) => t(s.done ? "{name} done" : "{name} not done", { name: t(stepName(s.name)) })).join(" · ");
-        if (!undone.length) closeModal();
+        const askRestart = () => {
+          body.replaceChildren(restartNote(plan));
+          const done = el("button", "primary", t("Done"));
+          done.type = "button";
+          done.onclick = () => closeModal();
+          bar.replaceChildren(el("span", "grow"), done);
+          done.focus({ preventScroll: true });
+        };
+        if (!undone.length && !r.restart) closeModal();
+        else if (!undone.length && r.restart) askRestart();
         else {
           const again = el("div", "list");
           for (const s of undone) {
@@ -666,7 +720,10 @@ agentferry.plugin("projects", (ctx) => {
               try {
                 const next = await send(s.name);
                 if ((next.steps || []).every((x) => x.done || x.name !== s.name)) b.remove();
-                if (!again.childElementCount) closeModal();
+                if (!again.childElementCount) {
+                  if (next.restart) askRestart();
+                  else closeModal();
+                }
               } catch (err) { b.disabled = false; status(err.message, "err"); }
             };
             again.append(b);

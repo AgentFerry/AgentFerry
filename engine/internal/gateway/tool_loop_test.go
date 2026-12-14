@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tidwall/gjson"
 	"github.com/agentferry/agentferry/engine/internal/provider"
 	"github.com/agentferry/agentferry/engine/internal/settings"
 	"github.com/agentferry/agentferry/engine/internal/usage"
+	"github.com/tidwall/gjson"
 )
 
 // countingVendor is a Chat vendor that answers every request with a word,

@@ -6,7 +6,9 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/agentferry/agentferry/engine/internal/access"
 	"github.com/agentferry/agentferry/engine/internal/library"
+	"github.com/agentferry/agentferry/engine/internal/settings"
 )
 
 // pipePass gives the next secret() the passphrase, as a pipe would.
@@ -79,5 +81,39 @@ func TestBackupRestoreLibraryPartsCLI(t *testing.T) {
 	}
 	if got := names(); !slices.Equal(got, []string{"notes", "skill:mine", "skill:pdf"}) {
 		t.Fatalf("after restoring a whole one --no-skills: %v", got)
+	}
+}
+
+// EKvan on Discord: agentferry restore on the computer sharing agentferry keeps
+// the gateway keys made there, which another computer's remote-agentferry
+// provider may send; the backup's keys come in beside them.
+func TestRestoreCLIKeepsGatewayKeysHere(t *testing.T) {
+	cliHome(t)
+	there, err := access.Update("add-key", access.Change{Name: "Laptop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "there.agentferry")
+	pipePass(t, "pw")
+	if err := backupCmd([]string{"--no-usage", file}); err != nil {
+		t.Fatal(err)
+	}
+	cliHome(t) // the computer sharing agentferry
+	if err := access.ConfigureLAN(true, false); err != nil {
+		t.Fatal(err)
+	}
+	def := settings.Load().LANKey
+	mine, err := access.Update("add-key", access.Change{Name: "Remote"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pipePass(t, "pw")
+	if err := restoreCmd([]string{file}); err != nil {
+		t.Fatal(err)
+	}
+	for what, k := range map[string]string{"the backup's key": there, "this computer's key": mine, "this computer's default key": def} {
+		if _, ok := access.Authenticate(k); !ok {
+			t.Errorf("%s is no longer let in", what)
+		}
 	}
 }

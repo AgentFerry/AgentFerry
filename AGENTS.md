@@ -24,7 +24,7 @@ CLI. There is no Electron or Node UI.
 Run from the repository root:
 
 ```sh
-npm test                     # go vet + go test for the whole engine
+npm test                     # go vet + go test for the whole engine (internal/library alone is ~20 min on Windows: it is slow, not hung)
 npm run build                # desktop app for this platform
 npm run start                # run the dev app
 npm run build:headless       # server/headless build

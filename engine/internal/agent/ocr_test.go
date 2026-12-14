@@ -60,13 +60,13 @@ func TestOCRWiring(t *testing.T) {
 		t.Fatal(err)
 	}
 	for k, want := range map[string]string{
-		"provider":                         "agentferry",
+		"provider":                             "agentferry",
 		"custom_providers.agentferry.protocol": "openai",
 		"custom_providers.agentferry.url":      gatewayV1(),
 		"custom_providers.agentferry.api_key":  gateway.TokenFor(ocrID),
 		"custom_providers.agentferry.model":    "fake/m1",
-		"language":                         "zh",
-		"providers.anthropic.api_key":      "sk-ant-own",
+		"language":                             "zh",
+		"providers.anthropic.api_key":          "sk-ant-own",
 	} {
 		if v, _ := edit.GetJSON(path, k); v != want {
 			b, _ := os.ReadFile(path)

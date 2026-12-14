@@ -29,9 +29,9 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/klauspost/compress/zstd"
 	"github.com/agentferry/agentferry/engine/internal/appdir"
 	"github.com/agentferry/agentferry/engine/internal/zstdidle"
+	"github.com/klauspost/compress/zstd"
 )
 
 const (

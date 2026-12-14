@@ -14,11 +14,11 @@ import (
 
 // What a member says, as refusedMember answers.
 const (
-	sayAnswer   = ""
-	say451      = "451"     // HTTP 451 with an error object
-	sayAgentFerry   = "agentferry"  // another agentferry's refusal, as it tells its agent
-	sayFiltered = "filter"  // the vendor's safety filter ending the reply with nothing said
-	sayLimited  = "limited" // a rate limit: the account's own
+	sayAnswer     = ""
+	say451        = "451"        // HTTP 451 with an error object
+	sayAgentFerry = "agentferry" // another agentferry's refusal, as it tells its agent
+	sayFiltered   = "filter"     // the vendor's safety filter ending the reply with nothing said
+	sayLimited    = "limited"    // a rate limit: the account's own
 )
 
 // agentferryRefused is what a agentferry answers a Chat client when its member's

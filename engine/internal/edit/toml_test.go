@@ -298,7 +298,9 @@ func TestTOMLTableParseErrorLeavesFileUntouched(t *testing.T) {
 				return SetTOMLTables(p, []string{"model_providers."}, []Table{{Name: "model_providers.agentferry", KVs: []KV{{Path: "name", Value: "new"}}}})
 			},
 			func(p string) error { return SetTOMLTables(p, []string{"model_providers."}, nil) },
-			func(p string) error { return SetTOMLTable(p, "model_providers.agentferry", KV{Path: "name", Value: "new"}) },
+			func(p string) error {
+				return SetTOMLTable(p, "model_providers.agentferry", KV{Path: "name", Value: "new"})
+			},
 			func(p string) error { return DelTOMLTable(p, "model_providers.agentferry") },
 			func(p string) error { return SetTOMLKey(p, "model_providers.agentferry", "name", "new") },
 			func(p string) error { return DelTOMLKey(p, "model_providers.agentferry", "name") },

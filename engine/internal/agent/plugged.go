@@ -20,8 +20,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/tidwall/gjson"
-	"github.com/tidwall/jsonc"
 	"github.com/agentferry/agentferry/engine/internal/agentplug"
 	"github.com/agentferry/agentferry/engine/internal/catalog"
 	"github.com/agentferry/agentferry/engine/internal/edit"
@@ -30,6 +28,8 @@ import (
 	"github.com/agentferry/agentferry/engine/internal/provider"
 	"github.com/agentferry/agentferry/engine/internal/update"
 	"github.com/agentferry/agentferry/engine/internal/usage"
+	"github.com/tidwall/gjson"
+	"github.com/tidwall/jsonc"
 )
 
 func init() {

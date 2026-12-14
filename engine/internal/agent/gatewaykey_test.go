@@ -306,13 +306,13 @@ func TestClientKeyOnlyForThisComputer(t *testing.T) {
 		"http://198.51.100.7:17625":           gateway.Token,
 		"http://10.9.8.70:17625":              gateway.Token,
 		"http://friend.example:17625":         gateway.Token,
-		"https://agentferry.example.com":         gateway.Token,
+		"https://agentferry.example.com":      gateway.Token,
 		"http://[2001:db8::1]:17625":          gateway.Token,
 		"http://192.0.2.1.nip.io:17625":       gateway.Token,
 		"http://user@198.51.100.7:17625/":     gateway.Token,
 		"http://10.9.8.7:17625@evil.example":  gateway.Token,
 		"http://127.0.0.1:17625@evil.example": gateway.Token,
-		"http://evil.example#@10.9.8.7":      gateway.Token,
+		"http://evil.example#@10.9.8.7":       gateway.Token,
 	} {
 		if got := ClientKeyAt(base); got != want {
 			t.Errorf("ClientKeyAt(%q) = %q, want %q", base, got, want)

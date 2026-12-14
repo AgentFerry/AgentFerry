@@ -1,7 +1,6 @@
 package sessions
 
 import (
-	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -9,12 +8,7 @@ import (
 func TestPiPartsKeepsAnUnknownBlock(t *testing.T) {
 	raw := []byte(`[{"type":"text","text":"hi"},{"type":"widget","weather":"rain"}]`)
 	e := piEntry{Type: "message"}
-	e.Message = &struct {
-		Role     string          `json:"role"`
-		ToolName string          `json:"toolName"`
-		Model    string          `json:"model"`
-		Content  json.RawMessage `json:"content"`
-	}{Role: "assistant", Content: raw}
+	e.Message = &piEntryMessage{Role: "assistant", Content: raw}
 	parts := piParts(e)
 	if len(parts) != 2 || parts[0].Kind != "text" || parts[0].Text != "hi" {
 		t.Fatalf("text part: %+v", parts)

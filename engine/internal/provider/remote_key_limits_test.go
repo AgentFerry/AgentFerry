@@ -93,13 +93,13 @@ func TestRemoteKeyFull(t *testing.T) {
 		t.Fatal("a full key: not full")
 	}
 	for what, p := range map[string]Provider{
-		"a held key":            remote(srv.URL, "held"),
-		"a agentferry too old":      remote(srv.URL, "old"),
-		"a refusal":             remote(srv.URL, "other"),
-		"an unknown key":        remote(srv.URL, "nope"),
-		"no limit route":        remote(gone.URL, "full"),
-		"a second key not full": remote(srv.URL, "full", "held"),
-		"not a Remote agentferry":   {ID: "x", Name: "X", Key: "full", Chat: srv.URL + "/v1", Anthropic: srv.URL},
+		"a held key":              remote(srv.URL, "held"),
+		"a agentferry too old":    remote(srv.URL, "old"),
+		"a refusal":               remote(srv.URL, "other"),
+		"an unknown key":          remote(srv.URL, "nope"),
+		"no limit route":          remote(gone.URL, "full"),
+		"a second key not full":   remote(srv.URL, "full", "held"),
+		"not a Remote agentferry": {ID: "x", Name: "X", Key: "full", Chat: srv.URL + "/v1", Anthropic: srv.URL},
 	} {
 		if RemoteKeyFull(ctx, p) {
 			t.Errorf("%s: full", what)

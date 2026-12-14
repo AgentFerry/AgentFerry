@@ -36,10 +36,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/tidwall/gjson"
 	"github.com/agentferry/agentferry/engine/internal/appdir"
 	"github.com/agentferry/agentferry/engine/internal/edit"
 	"github.com/agentferry/agentferry/engine/internal/proc"
+	"github.com/tidwall/gjson"
 )
 
 // vscodeDefault is chat.defaultModel, a key with a dot in it, escaped for

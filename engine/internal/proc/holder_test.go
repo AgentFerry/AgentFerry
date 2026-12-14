@@ -105,13 +105,13 @@ func TestPortHolderUnknownIsNotNamed(t *testing.T) {
 
 func TestIsTailscale(t *testing.T) {
 	for h, want := range map[Holder]bool{
-		{Name: "tailscaled", Path: "/usr/sbin/tailscaled"}:                                true,
-		{Name: "Tailscale", Path: "/Applications/Tailscale.app/Contents/MacOS/Tailscale"}: true,
-		{Name: "tailscaled", Path: `C:\Program Files\Tailscale\tailscaled.exe`}:           true,
-		{Name: "io.tailscale.ipn.macsys.network-extension"}:                               true,
-		{Name: "nginx", Path: "/usr/sbin/nginx"}:                                          false,
-		{Name: "agentferry", Path: "/Applications/AgentFerry.app/Contents/MacOS/agentferry"}:          false,
-		{Name: "node", Path: "/Users/u/tools/node"}:                                       false,
+		{Name: "tailscaled", Path: "/usr/sbin/tailscaled"}:                                   true,
+		{Name: "Tailscale", Path: "/Applications/Tailscale.app/Contents/MacOS/Tailscale"}:    true,
+		{Name: "tailscaled", Path: `C:\Program Files\Tailscale\tailscaled.exe`}:              true,
+		{Name: "io.tailscale.ipn.macsys.network-extension"}:                                  true,
+		{Name: "nginx", Path: "/usr/sbin/nginx"}:                                             false,
+		{Name: "agentferry", Path: "/Applications/AgentFerry.app/Contents/MacOS/agentferry"}: false,
+		{Name: "node", Path: "/Users/u/tools/node"}:                                          false,
 		{}: false,
 	} {
 		if got := h.IsTailscale(); got != want {

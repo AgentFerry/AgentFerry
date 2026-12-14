@@ -13,9 +13,9 @@ func TestRoutedSkill(t *testing.T) {
 		`C:\Users\a\.codex\skills\agentferry-skills\.skills\xlsx\SKILL.md`:     "xlsx",
 		"/Users/a/.claude/skills/agentferry-skills/SKILL.md":                   "",
 		"/Users/a/.claude/skills/agentferry-skills/.skills/pdf/scripts/run.sh": "",
-		"/Users/a/.claude/skills/pdf/SKILL.md":                             "",
-		"/Users/a/other/.skills/pdf/SKILL.md":                              "",
-		"":                                                                 "",
+		"/Users/a/.claude/skills/pdf/SKILL.md":                                 "",
+		"/Users/a/other/.skills/pdf/SKILL.md":                                  "",
+		"":                                                                     "",
 	} {
 		if got := routedSkill(p); got != want {
 			t.Errorf("%s: %q, want %q", p, got, want)
@@ -50,11 +50,11 @@ func TestRoutedSkillRenamed(t *testing.T) {
 	RouterName = func() string { return "skills-hub" }
 	t.Cleanup(func() { RouterName = was })
 	for p, want := range map[string]string{
-		"/Users/a/.claude/skills/skills-hub/.skills/pdf/SKILL.md":    "pdf",
-		`C:\Users\a\.codex\skills\skills-hub\.skills\xlsx\SKILL.md`:  "xlsx",
+		"/Users/a/.claude/skills/skills-hub/.skills/pdf/SKILL.md":        "pdf",
+		`C:\Users\a\.codex\skills\skills-hub\.skills\xlsx\SKILL.md`:      "xlsx",
 		"/Users/a/.claude/skills/agentferry-skills/.skills/pdf/SKILL.md": "pdf",
-		"/Users/a/.claude/skills/other-hub/.skills/pdf/SKILL.md":     "",
-		"/Users/a/.claude/skills/skills-hub/SKILL.md":                "",
+		"/Users/a/.claude/skills/other-hub/.skills/pdf/SKILL.md":         "",
+		"/Users/a/.claude/skills/skills-hub/SKILL.md":                    "",
 	} {
 		if got := routedSkill(p); got != want {
 			t.Errorf("%s: %q, want %q", p, got, want)

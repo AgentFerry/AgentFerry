@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tidwall/gjson"
 	"github.com/agentferry/agentferry/engine/internal/provider"
 	"github.com/agentferry/agentferry/engine/internal/testenv"
+	"github.com/tidwall/gjson"
 )
 
 // piAddedTool is Pi 1.2.0's own Chat request for the turn after an

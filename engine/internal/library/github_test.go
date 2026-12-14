@@ -125,7 +125,7 @@ func TestGitHubTokenOnlyToTheAPI(t *testing.T) {
 		"https://raw.githubusercontent.com/a/b/main/x":            false,
 		"https://api.github.com.evil.example/repos":               false,
 		"https://example.com/api.github.com":                      false,
-		"http://127.0.0.1:17625/v1/models":                         false,
+		"http://127.0.0.1:17625/v1/models":                        false,
 	} {
 		req, _ := http.NewRequest("GET", u, nil)
 		if got := withGitHubToken(req); got != want || (req.Header.Get("Authorization") != "") != want {

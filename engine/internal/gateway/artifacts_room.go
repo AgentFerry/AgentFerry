@@ -12,9 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/coder/websocket"
 	"github.com/agentferry/agentferry/engine/internal/artifact"
 	"github.com/agentferry/agentferry/engine/internal/lazyre"
+	"github.com/coder/websocket"
 )
 
 // The page runtime's room on this computer (docs/subsystems/artifacts.md,

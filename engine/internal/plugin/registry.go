@@ -22,13 +22,13 @@ import (
 
 // Where the npm registry in use came from (RegistryInUse.From).
 const (
-	FromAgentFerry  = "agentferry"  // set on the Plugins page or with `agentferry plugin registry`
-	FromEnv     = "env"     // agentferry's environment: BUN_CONFIG_REGISTRY, NPM_CONFIG_REGISTRY
-	FromShell   = "shell"   // the login shell's, which agentferry opened from the Dock doesn't have
-	FromBunfig  = "bunfig"  // install.registry in a .bunfig.toml
-	FromNPMRC   = "npmrc"   // registry= in an .npmrc
-	FromChina   = "china"   // the 「国内镜像」 switch: npmmirror
-	FromDefault = "default" // npm's own
+	FromAgentFerry = "agentferry" // set on the Plugins page or with `agentferry plugin registry`
+	FromEnv        = "env"        // agentferry's environment: BUN_CONFIG_REGISTRY, NPM_CONFIG_REGISTRY
+	FromShell      = "shell"      // the login shell's, which agentferry opened from the Dock doesn't have
+	FromBunfig     = "bunfig"     // install.registry in a .bunfig.toml
+	FromNPMRC      = "npmrc"      // registry= in an .npmrc
+	FromChina      = "china"      // the 「国内镜像」 switch: npmmirror
+	FromDefault    = "default"    // npm's own
 )
 
 // RegistryInUse is the npm registry plugins are installed from and npm's

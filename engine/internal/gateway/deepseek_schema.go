@@ -7,8 +7,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/tidwall/gjson"
 	"github.com/agentferry/agentferry/engine/internal/provider"
+	"github.com/tidwall/gjson"
 )
 
 // deepseekToolPatterns normalizes the ECMAScript null escape \0 in tool schemas

@@ -15,10 +15,10 @@ import (
 	"sync/atomic"
 	"syscall"
 
-	"github.com/tidwall/jsonc"
 	"github.com/agentferry/agentferry/engine/internal/appdir"
 	"github.com/agentferry/agentferry/engine/internal/filememo"
 	"github.com/agentferry/agentferry/engine/internal/steady"
+	"github.com/tidwall/jsonc"
 )
 
 // Read returns the file contents, or (nil, nil) when the file does not exist.

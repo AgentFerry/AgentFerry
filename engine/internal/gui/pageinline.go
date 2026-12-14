@@ -85,7 +85,7 @@ func inlinePage(html []byte, dir string) (out []byte, hashes []string) {
 		return h
 	}
 	read := func(ref string) (string, bool) {
-		if ref == pluginBridgePath {
+		if isBridgeRef(ref) {
 			return "globalThis.__agentferryInlined=1;\n" + string(pageBridgeJS), true
 		}
 		file, ok := plugin.FileIn(dir, ref)

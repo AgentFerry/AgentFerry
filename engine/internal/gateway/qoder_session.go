@@ -12,9 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/tidwall/gjson"
 	"github.com/agentferry/agentferry/engine/internal/provider"
 	"github.com/agentferry/agentferry/engine/internal/sessions"
+	"github.com/tidwall/gjson"
 )
 
 // Qoder's CLI named its session in session-id on each request to a

@@ -1,9 +1,9 @@
 package gateway
 
 import (
-	"github.com/tidwall/gjson"
 	"github.com/agentferry/agentferry/engine/internal/lazyre"
 	"github.com/agentferry/agentferry/engine/internal/provider"
+	"github.com/tidwall/gjson"
 )
 
 // thinkingNeededRefusal is an upstream turning away a Messages request

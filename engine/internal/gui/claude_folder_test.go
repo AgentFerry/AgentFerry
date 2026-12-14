@@ -138,8 +138,8 @@ func TestClaudeFolderRoute(t *testing.T) {
 	}
 
 	for name, want := range map[string]string{
-		"a b":            "Use lowercase letters, digits, - and _",
-		"default":        "That name is taken",
+		"a b":                "Use lowercase letters, digits, - and _",
+		"default":            "That name is taken",
 		"agentferry-desktop": "That name is taken",
 	} {
 		b, _ := json.Marshal(map[string]string{"name": name})

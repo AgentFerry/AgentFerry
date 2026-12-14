@@ -7,11 +7,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tidwall/gjson"
 	"github.com/agentferry/agentferry/engine/internal/access"
 	"github.com/agentferry/agentferry/engine/internal/budget"
 	"github.com/agentferry/agentferry/engine/internal/provider"
 	"github.com/agentferry/agentferry/engine/internal/usage"
+	"github.com/tidwall/gjson"
 )
 
 // searchTally counts the web searches a provider's reply says it ran by

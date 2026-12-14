@@ -12,6 +12,7 @@ import (
 
 	"github.com/agentferry/agentferry/engine/internal/access"
 	"github.com/agentferry/agentferry/engine/internal/provider"
+	"github.com/agentferry/agentferry/engine/internal/update"
 )
 
 // keySurfaceNeither is every route that is neither a model's nor an MCP
@@ -28,6 +29,8 @@ var keySurfaceNeither = []string{
 	// server
 	"GET " + ArchivePath, "POST " + ArchivePushPath, "GET " + ArchiveSessionsPath, "GET " + ArchiveUsersPath,
 	"GET " + ArchiveSessionPath, "DELETE " + ArchiveSessionPath,
+	// a release's file for another agentferry's update (update_files.go)
+	"GET " + update.UpstreamPath + "{sum}",
 	// pages and files answered without a key, joins and proofs
 	"GET " + KeyPagePath, "GET " + keyPageData, "GET " + ChatPagePath, "GET " + ChatPagePath + "/{path...}",
 	"GET " + JoinPagePath, "GET " + joinData, "POST " + joinData, "GET " + CAPath,
@@ -38,6 +41,10 @@ var keySurfaceNeither = []string{
 	"GET /v1/agentferry/omarchy", "OPTIONS /v1/agentferry/omarchy",
 	// Try now from a agentferry window beside this one (unrestAsked)
 	"POST " + UnrestPath,
+	// a reading's word told by a agentferry beside this one, which lets a
+	// rest go as a lifted one does (toldAsked)
+	"GET " + ToldPath,
+	"POST " + ToldPath,
 	// the Claude bridge's own helper, by a token of its own, not a key
 	"POST " + claudeMCPPath + "{token}",
 	// artifacts' pages and the AgentFerry Browser extension

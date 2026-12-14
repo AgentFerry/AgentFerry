@@ -13,7 +13,7 @@
     "build:headless": "node scripts/build-app.mjs --headless",
     "start": "node scripts/run-app.mjs",
     "smoke": "node scripts/smoke-engine.mjs",
-    "test": "go -C engine vet ./... && go -C engine test ./...",
+    "test": "go -C engine vet ./... && go -C engine test -timeout 60m ./...",
     "check:actions": "node scripts/check-actions.mjs",
     "check:upstream": "node scripts/upstream.mjs"
   },

@@ -520,12 +520,12 @@ func TestPasskeyNeedsHTTPSAtAName(t *testing.T) {
 	key := "0123456789abcdef-https"
 	h := passkeyServed(key)
 	for origin, ok := range map[string]bool{
-		"http://192.168.1.5:17630":  false,
-		"https://192.168.1.5:17630": false,
-		"https://[fd7a::1]:17630":   false,
-		"http://agentferry.lan:17630":   false,
-		"http://localhost:17630":    true,
-		"https://agentferry.lan":       true,
+		"http://192.168.1.5:17630":    false,
+		"https://192.168.1.5:17630":   false,
+		"https://[fd7a::1]:17630":     false,
+		"http://agentferry.lan:17630": false,
+		"http://localhost:17630":      true,
+		"https://agentferry.lan":      true,
 	} {
 		code, o := newSoftAuth(t, coseES256).register(t, h, origin, key, "", nil)
 		if (code == 200) != ok {

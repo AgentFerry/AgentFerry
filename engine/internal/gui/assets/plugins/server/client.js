@@ -206,7 +206,19 @@ agentferry.plugin("server", (ctx) => {
         out.unchanged ? t("{n} already there", { n: out.unchanged }) : "",
         out.skipped ? t("{n} skipped", { n: out.skipped }) : "",
       ].filter(Boolean);
-      status(parts.join(" · "), "ok");
+      const failed = out.failed || [];
+      if (failed.length) {
+        // the server stored the rest; say which ones it would not take, so
+        // they are not silently missing from the next look at the server
+        const first = failed[0];
+        const who = [first.agent, first.key].filter(Boolean).join(" · ") || first.kind;
+        parts.push(t(failed.length === 1 ? "{n} not stored ({who}: {why})" : "{n} not stored ({who}: {why}, and more)", {
+          n: failed.length, who, why: first.reason,
+        }));
+        status(parts.join(" · "), "err");
+      } else {
+        status(parts.join(" · "), "ok");
+      }
       await refresh();
     } catch (e) {
       status(t("The push didn't finish: {error}", { error: e?.message || String(e) }), "err");
@@ -563,6 +575,10 @@ agentferry.plugin("server", (ctx) => {
     }
     ed.append(body);
     const bar = el("div", "bar");
+    const timeline = el("button", "text", t("Merged timeline"));
+    timeline.type = "button";
+    timeline.title = t("Read this conversation as every computer holds it, merged");
+    timeline.onclick = () => openTimeline(s.agent, s.key, s.title || s.key);
     const carry = el("button", "text", t("Carry into an agent"));
     carry.type = "button";
     carry.title = t("Write this conversation into an agent's own store on this computer");
@@ -580,7 +596,63 @@ agentferry.plugin("server", (ctx) => {
     const close = el("button", "text", t("Close"));
     close.type = "button";
     close.onclick = () => closeModal();
-    bar.append(el("span", "grow"), carry, save, share, kb, close);
+    bar.append(el("span", "grow"), timeline, carry, save, share, kb, close);
+    ed.append(bar);
+    openModal(ed);
+    $("#modal").classList.add("lib");
+    close.focus({ preventScroll: true });
+  }
+
+  // openTimeline reads one conversation as every computer of the account
+  // holds it. The server merges the copies for this read only: the shared
+  // messages appear once, then each computer's own continuation, labelled.
+  async function openTimeline(agent, key, title) {
+    status(t("Merging the copies…"));
+    let tl;
+    try {
+      tl = await api("server-link/timeline?agent=" + encodeURIComponent(agent) + "&key=" + encodeURIComponent(key));
+    } catch (e) {
+      status(t("Couldn't merge the copies: {error}", { error: e?.message || String(e) }), "err");
+      return;
+    }
+    const ed = el("div", "list sv-sheet sv-read sv-timeline");
+    const head = el("div", "sv-read-head");
+    const who = el("div", "who");
+    who.append(el("div", "name", tl.title || title || key));
+    const meta = [t(tl.copies?.length === 1 ? "{n} computer" : "{n} computers", { n: (tl.copies || []).length })];
+    if (tl.diverged) meta.push(t("{n} shared, then each computer's own messages", { n: tl.shared }));
+    else meta.push(t("Every computer holds the same conversation"));
+    if (!tl.complete) meta.push(t("Some text was not kept"));
+    who.append(el("div", "sub", meta.join(" · ")));
+    head.append(who);
+    ed.append(head);
+    const copies = el("div", "sv-timeline-copies");
+    for (const c of tl.copies || []) {
+      const chip = el("span", "sv-chip");
+      chip.append(el("b", "", c.device_name || deviceName(c.device)), el("span", "", t(c.parts === 1 ? "{n} message" : "{n} messages", { n: c.parts })));
+      copies.append(chip);
+    }
+    ed.append(copies);
+    const body = el("div", "sv-read-body");
+    if (!(tl.parts || []).length) body.append(el("div", "empty-state", t("This conversation's text wasn't kept.")));
+    for (const p of tl.parts || []) {
+      const row = el("div", "sv-part " + (p.role || ""));
+      const label = p.role === "user" ? t("You") : p.role === "assistant" ? t("Agent") : p.role === "tool" ? (p.name || t("Tool")) : t("Context");
+      const line = el("div", "sv-part-who");
+      line.append(el("span", "", label));
+      if (p.device) line.append(el("span", "sv-branch", deviceName(p.device)));
+      row.append(line);
+      const txt = el("div", "sv-part-text", p.text || "");
+      if (p.kind === "tool_use" || p.kind === "tool_result") txt.classList.add("sv-tool");
+      row.append(txt);
+      body.append(row);
+    }
+    ed.append(body);
+    const close = el("button", "text", t("Close"));
+    close.type = "button";
+    close.onclick = () => closeModal();
+    const bar = el("div", "bar");
+    bar.append(el("span", "grow"), close);
     ed.append(bar);
     openModal(ed);
     $("#modal").classList.add("lib");
@@ -856,7 +928,51 @@ agentferry.plugin("server", (ctx) => {
       const b = el("div", "");
       b.append(el("b", "", c.device_b || ""), el("div", "", c.title_b || ""), el("pre", "", c.body_b || c.excerpt_b || ""));
       card.append(a, b);
+      const merge = el("button", "text", t("Merged timeline"));
+      merge.type = "button";
+      merge.onclick = () => openTimeline(c.agent, c.key, [c.agent, c.key].filter(Boolean).join(" · "));
+      card.append(merge);
       ed.append(card);
+    }
+    const close = el("button", "text", t("Close"));
+    close.type = "button";
+    close.onclick = () => closeModal();
+    const bar = el("div", "bar");
+    bar.append(el("span", "grow"), close);
+    ed.append(bar);
+    openModal(ed);
+  }
+
+  // showFailures is the server's dead letters: items a push carried that it
+  // would not store, kept after the push's own answer is gone.
+  async function showFailures() {
+    if (busy) return;
+    busy = true;
+    status(t("Reading what the server did not store…"));
+    draw();
+    let out;
+    try {
+      out = await api("server-link/failures?limit=100");
+    } catch (e) {
+      busy = false;
+      status(t("Couldn't read the failed items: {error}", { error: e?.message || String(e) }), "err");
+      draw();
+      return;
+    }
+    busy = false;
+    draw();
+    const list = out.failures || [];
+    const ed = el("div", "list sv-sheet sv-conflicts");
+    ed.append(el("b", "sv-sheet-title", t("Not stored by the server")));
+    ed.append(el("p", "sv-sheet-sub", t("Items a push carried that the server would not take. They are still on the computer that sent them.")));
+    if (!list.length) ed.append(el("p", "hint", t("Nothing was refused.")));
+    for (const f of list) {
+      const row = el("div", "sv-conflict");
+      row.append(el("div", "name", [f.kind, f.agent, f.key].filter(Boolean).join(" · ")));
+      row.append(el("div", "", f.reason));
+      const bits = [f.device ? deviceName(f.device) : "", f.at ? ago(f.at) : ""].filter(Boolean);
+      if (bits.length) row.append(el("div", "note", bits.join(" · ")));
+      ed.append(row);
     }
     const close = el("button", "text", t("Close"));
     close.type = "button";
@@ -936,6 +1052,11 @@ agentferry.plugin("server", (ctx) => {
       }
       box.append(line);
     }
+    const refused = el("button", "text", t("Not stored"));
+    refused.type = "button";
+    refused.title = t("What the server would not store from this account's pushes");
+    refused.onclick = () => showFailures();
+    box.append(refused);
     const all = el("button", "sv-dev" + (device ? "" : " on"));
     all.type = "button";
     all.setAttribute("aria-pressed", String(!device));
@@ -949,7 +1070,12 @@ agentferry.plugin("server", (ctx) => {
       pick.disabled = d.revoked;
       pick.setAttribute("aria-pressed", String(device === d.id));
       pick.append(el("span", "name", d.name || d.id));
-      const bits = [d.current ? t("This computer") : d.platform || "", d.last_seen_at ? ago(d.last_seen_at) : ""].filter(Boolean);
+      const bits = [
+        d.current ? t("This computer") : d.platform || "",
+        d.sessions ? t(d.sessions === 1 ? "{n} conversation" : "{n} conversations", { n: d.sessions }) : "",
+        d.last_push ? t("Pushed {when}", { when: ago(d.last_push) }) : "",
+        d.last_seen_at ? ago(d.last_seen_at) : "",
+      ].filter(Boolean);
       if (bits.length) pick.append(el("span", "note", bits.join(" · ")));
       pick.onclick = () => { device = device === d.id ? "" : d.id; draw(); };
       wrap.append(pick);

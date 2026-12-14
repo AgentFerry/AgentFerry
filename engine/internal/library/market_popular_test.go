@@ -111,7 +111,7 @@ func TestMarketServersPopular(t *testing.T) {
 // What agentferry ships: hundreds of the registry's servers, each one agentferry
 // can add, none a Smithery wrapper, and none twice.
 func TestPopularServersSnapshot(t *testing.T) {
-	list := readPopular(serversSnapshot)
+	list := readPopular(serversSnapshot())
 	t.Logf("%d popular servers", len(list))
 	if len(list) < 300 {
 		t.Fatalf("%d popular servers", len(list))

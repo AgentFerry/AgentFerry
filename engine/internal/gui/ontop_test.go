@@ -97,7 +97,7 @@ func TestPinRefusedWithoutAWindowToPin(t *testing.T) {
 	sandboxHome(t)
 	var told []bool
 	for name, w := range map[string]Windows{
-		"agentferry web":     webHost{},
+		"agentferry web": webHost{},
 		"no pin to make": folderOnly{},
 		"browser tab":    tabPinHost{pinHost{on: &told}},
 	} {

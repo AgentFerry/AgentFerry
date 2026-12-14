@@ -13,13 +13,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tidwall/gjson"
-	"github.com/tidwall/jsonc"
 	"github.com/agentferry/agentferry/engine/internal/agent"
 	"github.com/agentferry/agentferry/engine/internal/edit"
 	"github.com/agentferry/agentferry/engine/internal/gateway"
 	"github.com/agentferry/agentferry/engine/internal/redact"
 	"github.com/agentferry/agentferry/engine/internal/settings"
+	"github.com/tidwall/gjson"
+	"github.com/tidwall/jsonc"
 )
 
 // Agents' own settings, carried by a backup or a sync when the user ticks

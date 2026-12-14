@@ -223,6 +223,7 @@ var cliForRoute = map[string]string{
 	"GET /api/library":                     "agentferry library",
 	"GET /api/library/native":              "agentferry library native",
 	"POST /api/library/{what}/{action}":    "agentferry library",
+	"POST /api/library/skills/diff":        "agentferry library skill diff",
 	"GET /api/plugins":                     "agentferry plugin",
 	"POST /api/plugins/{op}":               "agentferry plugin",
 	"GET /api/login/usage":                 "agentferry quota",
@@ -253,6 +254,7 @@ var cliForRoute = map[string]string{
 	"POST /api/update/install":             "agentferry update",
 	"GET /api/model-price":                 "agentferry model price",
 	"POST /api/model-price":                "agentferry model price",
+	"GET /api/model-price/models":          "agentferry model price <model> like",
 }
 
 var notYet = map[string]string{

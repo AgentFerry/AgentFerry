@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	toml "github.com/pelletier/go-toml/v2"
 	"github.com/agentferry/agentferry/engine/internal/gateway"
+	toml "github.com/pelletier/go-toml/v2"
 )
 
 // harnessSrc is a harness whose config is TOML, as Codex's is: a provider

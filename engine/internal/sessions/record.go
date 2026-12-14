@@ -836,6 +836,7 @@ var nativeIDFrom = map[string]string{
 	"cursor": "composer or agent id", "hermes": "session row id", "alma": "thread id",
 	"openmausbot": "thread id", "catpaw": "conversation id", "liveagent": "session id",
 	"kimi": "session id", "agy": "conversation id", "dim": "session_id", "devin": "session id",
+	"minimax-code": "session folder's encoded id",
 }
 
 // fixtureVersion is the synthetic fixture generation beside each agent's
@@ -847,4 +848,5 @@ var fixtureVersion = map[string]string{
 	"workbuddy-ai": "shape-1", "codebuddy": "shape-1", "droid": "shape-1", "cursor": "shape-1",
 	"hermes": "shape-1", "alma": "shape-1", "openmausbot": "shape-1", "catpaw": "shape-1",
 	"liveagent": "shape-1", "kimi": "shape-1", "agy": "shape-1", "dim": "shape-1", "devin": "shape-1",
+	"minimax-code": "shape-1",
 }

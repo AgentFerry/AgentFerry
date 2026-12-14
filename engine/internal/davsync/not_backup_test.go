@@ -12,10 +12,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/klauspost/compress/zstd"
 	"github.com/agentferry/agentferry/engine/internal/backup"
 	"github.com/agentferry/agentferry/engine/internal/provider"
 	"github.com/agentferry/agentferry/engine/internal/settings"
+	"github.com/klauspost/compress/zstd"
 )
 
 // "not a agentferry backup" was all a sync said whatever the server sent where

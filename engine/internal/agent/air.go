@@ -46,11 +46,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tidwall/jsonc"
 	"github.com/agentferry/agentferry/engine/internal/appdir"
 	"github.com/agentferry/agentferry/engine/internal/edit"
 	"github.com/agentferry/agentferry/engine/internal/lazyre"
 	"github.com/agentferry/agentferry/engine/internal/proc"
+	"github.com/tidwall/jsonc"
 )
 
 // airAgent is the name agentferry's agent has in acp.json, and so in Air's

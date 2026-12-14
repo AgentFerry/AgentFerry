@@ -1,79 +1,187 @@
 package sessions
 
 import (
-	"encoding/base64"
+	"database/sql"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
-// MiniMax Code's sessions are listed and readable from its own
-// messages.jsonl, as @minimax-ai/code writes it: one canonical message a
-// line, with its usage, model and content parts.
-func TestMiniMaxSessions(t *testing.T) {
-	setup(t)
-	root := t.TempDir()
-	t.Setenv("MINIMAX_DATA_DIR", root)
-	Reset()
+// zyh6036 on X: with MiniMax Code Desktop connected, neither the agent
+// nor its sessions showed in agentferry's statistics. testdata/minimax-compacted
+// is what @minimax-ai/code 0.8.8 (the runtime the desktop app runs too)
+// wrote in a sandbox against a fake upstream, paths made /Users/me/sb: two
+// sessions of two turns each, one through agentferry's own entry
+// (custom_provider:agentferry), one through a relay, each compacted before its
+// second turn, so the first turn and the second prompt are only in
+// snapshots/g000000000000--….jsonl and messages.jsonl starts at the summary.
+const (
+	mcodeAgentFerry = "mvs_3868aaa2dadc41d9b20b948cdc22fae4"
+	mcodeRelay      = "mvs_779ef98f59d14f6b845e467a32f98cd9"
+)
 
-	id := "mvs_test-0001"
-	enc := base64.RawURLEncoding.EncodeToString([]byte(id))
-	dir := filepath.Join(root, "v2", "sessions", "2026", "10", "11", "03-58-45-043-session_"+enc)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	lines := strings.Join([]string{
-		`{"message_id":"msg-1","turn_id":"turn_1","message":{"role":"user","content":[{"type":"text","text":"plant the orchard"}],"timestamp":1791717525043}}`,
-		`{"message_id":"msg-2","turn_id":"turn_1","message":{"role":"assistant","provider":"custom_provider:relay","model":"m2","content":[{"type":"text","text":"Choose the row."},{"type":"toolCall","id":"tc1","name":"read_file","arguments":{"path":"/work/orchard.txt"}}],"usage":{"input":100,"output":20,"cacheRead":50,"cacheWrite":5},"timestamp":1791717526043}}`,
-	}, "\n") + "\n"
-	if err := os.WriteFile(filepath.Join(dir, "messages.jsonl"), []byte(lines), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	var got Session
-	found := false
-	for _, s := range List(0) {
-		if s.Agent == "minimax-code" && s.ID == id {
-			got, found = s, true
-		}
-	}
-	if !found {
-		t.Fatalf("the MiniMax Code session is not listed: %+v", List(0))
-	}
-	if got.Title != "plant the orchard" {
-		t.Fatalf("title = %q", got.Title)
-	}
-	if !got.Transcript {
-		t.Fatal("the session says its conversation can't be read")
-	}
-	if got.Tokens.Input != 100 || got.Tokens.Output != 20 || got.Tokens.CacheRead != 50 || got.Tokens.CacheWrite != 5 {
-		t.Fatalf("tokens = %+v", got.Tokens)
-	}
-	if len(got.Models) != 1 || got.Models[0].Model != "m2" {
-		t.Fatalf("models = %+v", got.Models)
-	}
-
-	tr, err := TranscriptOf(got)
+// mcodeDB writes the runtime's database as the app makes it (the table's
+// CREATE as sqlite_master has it, the sandbox's rows' values).
+func mcodeDB(t *testing.T, dir string, rows [][3]string) string {
+	t.Helper()
+	p := filepath.Join(dir, "v2", "sqlite", "runtime-state.sqlite")
+	os.MkdirAll(filepath.Dir(p), 0o755)
+	db, err := sql.Open("sqlite", p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var roles []string
-	for _, p := range tr.Parts {
-		roles = append(roles, p.Role+"/"+p.Kind)
-		if p.Role == "assistant" && p.Kind == "tool_use" && p.Name != "read_file" {
-			t.Fatalf("tool part = %+v", p)
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TABLE local_runtime_sessions (session_id TEXT PRIMARY KEY, record_json TEXT NOT NULL, updated_at_ms INTEGER NOT NULL, "columnar_version" INTEGER NOT NULL DEFAULT 0, "agent_name" TEXT, "runtime" TEXT, "session_type" TEXT, "status" TEXT, "archived" INTEGER NOT NULL DEFAULT 0, "visibility" TEXT NOT NULL DEFAULT 'visible', "session_kind" TEXT NOT NULL DEFAULT 'unknown' CHECK (session_kind IN ('conversation','task','peek','channel','cron','unknown')), "purpose" TEXT, "purpose_kind" TEXT NOT NULL DEFAULT '', "origin_cron_id" TEXT, "parent_session_id" TEXT, "workspace_dir" TEXT, "project_workspace_dir" TEXT, "is_default_workspace" INTEGER NOT NULL DEFAULT 0 CHECK (is_default_workspace IN (0,1)), "title" TEXT, "created_at_ms" INTEGER, "error_message" TEXT, "error_code" INTEGER, "extra_data_json" TEXT NOT NULL DEFAULT '{}', "project_id" INTEGER, history_relative_dir TEXT)`); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rows {
+		if _, err := db.Exec(`INSERT INTO local_runtime_sessions (session_id, record_json, updated_at_ms, agent_name, runtime, session_type, session_kind, workspace_dir, title, created_at_ms) VALUES (?, '{}', 1796982532662, 'mavis', 'pi-agent', 'branch', 'conversation', ?, ?, 1796982145902)`, r[0], r[1], r[2]); err != nil {
+			t.Fatal(err)
 		}
 	}
-	if strings.Join(roles, ",") != "user/text,assistant/text,assistant/tool_use" {
-		t.Fatalf("parts = %v", roles)
-	}
+	return p
+}
 
-	// the scan reads it, and counts it read
-	h := ScanHealth()
-	for _, a := range h.Agents {
-		if a.Agent == "minimax-code" && (a.Files != 1 || a.Readable != 1 || a.Failed != 0) {
-			t.Fatalf("minimax health = %+v", a)
+func TestMiniMaxCodeSessions(t *testing.T) {
+	inZone(t, 0)
+	claude, _ := setup(t)
+	dir := filepath.Join(filepath.Dir(claude), "home", ".minimax")
+	copyTree(t, "testdata/minimax-compacted", dir)
+	mcodeDB(t, dir, [][3]string{
+		{mcodeAgentFerry, "/Users/me/sb/work", "Greet me"},
+		{mcodeRelay, "/Users/me/sb/work", "Say hi again."},
+	})
+	ss := List(0)
+	if n := count(ss, "minimax-code"); n != 2 {
+		t.Fatalf("want MiniMax Code's 2 sessions, got %d", n)
+	}
+	want := Tokens{Input: 246, Output: 14, CacheRead: 100, CacheWrite: 40}
+	m := find(t, ss, "minimax-code", mcodeAgentFerry)
+	// both turns: the first from the snapshot, the second after the
+	// compaction; the calls through agentferry's entry are the session's own
+	if m.Tokens != want || model(m, "m2").Tokens != want {
+		t.Fatalf("agentferry entry: %+v %+v", m.Tokens, m.Models)
+	}
+	// the name and folder from the runtime's database
+	if m.Title != "Greet me" || m.Cwd != "/Users/me/sb/work" {
+		t.Fatalf("agentferry entry: title %q cwd %q", m.Title, m.Cwd)
+	}
+	if !m.Start.Equal(time.UnixMilli(1796982146193)) || !m.Last.Equal(time.UnixMilli(1796982532662)) {
+		t.Fatalf("agentferry entry times %s %s", m.Start, m.Last)
+	}
+	r := find(t, ss, "minimax-code", mcodeRelay)
+	if r.Tokens != want || model(r, "r1").Tokens != want || r.Title != "Say hi again." {
+		t.Fatalf("relay: %+v %+v %q", r.Tokens, r.Models, r.Title)
+	}
+}
+
+// The prompts and replies of both turns, the first prompt the title when
+// the database has no row, the typed text only (canonicalTextRange), not
+// the system reminder before it.
+func TestMiniMaxCodeCounts(t *testing.T) {
+	inZone(t, 0)
+	claude, _ := setup(t)
+	dir := filepath.Join(filepath.Dir(claude), "home", ".minimax")
+	copyTree(t, "testdata/minimax-compacted", dir)
+	fs := minimaxFilesIn(filepath.Join(dir, "v2", "sessions"))
+	if len(fs) != 2 {
+		t.Fatalf("files %+v", fs)
+	}
+	for _, f := range fs {
+		if f.key != "minimax-code:"+mcodeAgentFerry {
+			continue
 		}
+		s := parseMiniMax(f)
+		d := s.Days.of("2026-12-11")
+		if d == nil || d.Prompts != 2 || d.Replies != 2 {
+			t.Fatalf("day %+v", d)
+		}
+		if s.Title != "Say hello in one word." || s.Cwd != "" {
+			t.Fatalf("title %q cwd %q", s.Title, s.Cwd)
+		}
+		return
+	}
+	t.Fatal("no session through agentferry's entry")
+}
+
+// A compaction adds a snapshot and rewrites messages.jsonl: the listing's
+// size and time take the snapshots in, so the session is read again.
+func TestMiniMaxCodeSnapshotsReread(t *testing.T) {
+	claude, _ := setup(t)
+	dir := filepath.Join(filepath.Dir(claude), "home", ".minimax")
+	copyTree(t, "testdata/minimax-compacted", dir)
+	sessions := filepath.Join(dir, "v2", "sessions")
+	before := minimaxFilesIn(sessions)
+	snap, _ := filepath.Glob(filepath.Join(sessions, "*", "*", "*", "*", "snapshots", "g*.jsonl"))
+	if len(snap) != 2 {
+		t.Fatalf("snapshots %v", snap)
+	}
+	b, _ := os.ReadFile(snap[0])
+	next := filepath.Join(filepath.Dir(snap[0]), "g000000000001--ctx_next.jsonl")
+	if err := os.WriteFile(next, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	after := minimaxFilesIn(sessions)
+	grew := 0
+	for i := range after {
+		if after[i].size != before[i].size {
+			grew++
+		}
+	}
+	if grew != 1 {
+		t.Fatalf("a new snapshot changed %d sessions' size", grew)
+	}
+}
+
+// The Sessions page's consent: MiniMax Code's folder unread, none listed.
+func TestMiniMaxCodeSessionsNeedConsent(t *testing.T) {
+	claude, _ := setup(t)
+	dir := filepath.Join(filepath.Dir(claude), "home", ".minimax")
+	copyTree(t, "testdata/minimax-compacted", dir)
+	if fs := minimaxFilesIn(filepath.Join(dir, "v2", "sessions")); len(fs) != 2 {
+		t.Fatalf("with consent: %d", len(fs))
+	}
+	if err := SetReads(nil, map[string]bool{"minimax-code": false}); err != nil {
+		t.Fatal(err)
+	}
+	if fs := minimaxFilesIn(filepath.Join(dir, "v2", "sessions")); len(fs) != 0 {
+		t.Fatalf("without consent: %d", len(fs))
+	}
+	for _, s := range List(0) {
+		if s.Agent == "minimax-code" {
+			t.Fatalf("listed without consent: %+v", s)
+		}
+	}
+}
+
+// The conversation reads as the counts do: both turns, the first from the
+// snapshot, each prompt as typed, the compaction's summary as context, the
+// runtime's hidden session-identity reminder left out, so memory learning
+// and the Sessions page read MiniMax Code's sessions too.
+func TestMiniMaxCodeTranscript(t *testing.T) {
+	inZone(t, 0)
+	claude, _ := setup(t)
+	dir := filepath.Join(filepath.Dir(claude), "home", ".minimax")
+	copyTree(t, "testdata/minimax-compacted", dir)
+	s := find(t, List(0), "minimax-code", mcodeAgentFerry)
+	tr, err := TranscriptOf(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, p := range tr.Parts {
+		got = append(got, p.Role+"/"+p.Kind)
+		if p.Kind != "context" && (strings.Contains(p.Text, "<system-reminder>") || strings.Contains(p.Text, "sessionId:")) {
+			t.Fatalf("a reminder shown: %+v", p)
+		}
+		if p.Role == "assistant" && p.Model != "m2" {
+			t.Fatalf("reply's model %q", p.Model)
+		}
+	}
+	want := "user/text assistant/text user/text user/context assistant/text"
+	if strings.Join(got, " ") != want || tr.Parts[0].Text != "Say hello in one word." || !strings.HasPrefix(tr.Parts[3].Text, "Hello from the fake upstream 2.") {
+		t.Fatalf("parts %v\n%+v", got, tr.Parts)
 	}
 }

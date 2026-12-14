@@ -21,7 +21,9 @@ func TestWithViaKeepsTheJoinedList(t *testing.T) {
 		t.Fatal(err)
 	}
 	own := func(v string) []Option { return []Option{{Value: v, Note: "own"}} }
-	want := func(o []Option) []Option { return append(slices.Clone(o), viaAgentFerryShared("pi", agentferryID+"/")...) }
+	want := func(o []Option) []Option {
+		return append(slices.Clone(o), viaAgentFerryShared("pi", agentferryID+"/")...)
+	}
 	equal := func(a, b []Option) bool { return slices.EqualFunc(a, b, sameOption) }
 
 	first := withVia(own("m1"), "pi", agentferryID+"/")

@@ -54,6 +54,21 @@ import (
 // (-ldflags "-X main.version=…") and handed over by Main.
 var version = "dev"
 
+// mainUsage is usage as this build has it: agentferry drive's line only in a
+// build with a Google client (davsync.GDriveAvailable).
+func mainUsage() string {
+	if davsync.GDriveAvailable() {
+		return usage
+	}
+	var keep []string
+	for _, l := range strings.SplitAfter(usage, "\n") {
+		if !strings.HasPrefix(l, "  agentferry drive ") {
+			keep = append(keep, l)
+		}
+	}
+	return strings.Join(keep, "")
+}
+
 const usage = `AgentFerry — one place to pick every agent's model
 
   agentferry                          open the app: a window plus a menu bar icon
@@ -99,6 +114,7 @@ const usage = `AgentFerry — one place to pick every agent's model
   agentferry s3 [on s3://<bucket>[/<prefix>]|set k=v…|now|off]   the same through an S3-compatible bucket: AWS, R2, B2, MinIO… (agentferry s3 help)
   agentferry github [on github://<owner>/<repo>[/<folder>]|set k=v…|now|off]   the same in an encrypted GitHub repository (agentferry github help)
   agentferry azure [on https://<account>.blob.core.windows.net/<container>|set k=v…|now|off]   the same in an Azure Blob Storage container (agentferry azure help)
+  agentferry drive [on [folder=…]|set k=v…|now|off]      the same in Google Drive, signed in with Google (agentferry drive help)
 
   agentferry library [sync|instructions|mcp|skill]   the instructions, MCP servers and skills written into every agent (agentferry library help)
   agentferry artifacts [open <id>|delete <id>] [--json]   the pages agents published through AgentFerry Artifacts, as Work › Artifacts lists them
@@ -141,6 +157,7 @@ const usage = `AgentFerry — one place to pick every agent's model
   agentferry accounts switch-only agy-cli [on|off] picking an Antigravity CLI account signs agy and the Antigravity app in to it; agentferry serves no requests on them
   agentferry accounts auto-switch agy-cli [on|off] with switch-only on, sign agy in to the next account with room when the one it is on runs low (off by default)
   agentferry accounts auto-switch <codex|claude> [on|off]  with switch-only on, sign the agent in to the next account with room when the one it is on runs low (on till turned off)
+  agentferry accounts apart claude [on|off]        keep every Claude account in agentferry's own folders; Claude Code's sign-in here is never read or switched
   agentferry accounts signin <workbuddy|workbuddy-ai> [switch|forget <name>]   the accounts the WorkBuddy app has been signed in to; switch signs the app in to one again, with no request through agentferry
   agentferry claude-code [install [--yes]|remove]   the Claude Code a Claude subscription runs; install downloads Anthropic's own build, checked against its manifest, for a server or container without one
   agentferry plugin [add <package>|rm|update|on|off|login <provider>|logout <provider>]
@@ -302,7 +319,7 @@ func Main(v string) {
 				fmt.Println("agentferry", version)
 				return
 			case "-h", "--help", "help":
-				fmt.Print(usage)
+				fmt.Print(mainUsage())
 				return
 			case "licenses":
 				fmt.Print(notices.Text)
@@ -419,6 +436,12 @@ var startUp = func() {
 	if err := provider.HealRenamed(); err != nil {
 		fmt.Fprintf(os.Stderr, "agentferry: renamed providers: %v\n", err)
 	}
+	// Settings' search fetch, which turned DeepSeek's native web tools on
+	// before they had a switch of their own, turns that switch on once
+	// (#9689)
+	if _, err := provider.CarryNativeFetch(); err != nil {
+		fmt.Fprintf(os.Stderr, "agentferry: DeepSeek web fetch: %v\n", err)
+	}
 	// the providers and settings read once for every agent's fields, which
 	// the moves below look at (a write among them reads them again)
 	release := provider.Hold()
@@ -497,7 +520,7 @@ func run(args []string) error {
 			fmt.Println("agentferry", version)
 			return nil
 		case "help":
-			fmt.Print(usage)
+			fmt.Print(mainUsage())
 			return nil
 		case "licenses":
 			fmt.Print(notices.Text)
@@ -769,7 +792,7 @@ func run(args []string) error {
 	case "daemon":
 		return daemonCmd(args[1:])
 	case "-h", "--help", "help":
-		fmt.Print(usage)
+		fmt.Print(mainUsage())
 		return nil
 	case "ls", "list":
 		// in the order the app lists them; those hidden there come last, dimmed
@@ -862,6 +885,8 @@ func run(args []string) error {
 		return githubCmd(args[1:])
 	case "azure":
 		return azureCmd(args[1:])
+	case "drive", "gdrive":
+		return driveCmd(args[1:])
 	case "claude-code":
 		return claudeCodeCmd(args[1:])
 	case "settings":

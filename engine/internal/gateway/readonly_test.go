@@ -12,6 +12,7 @@ import (
 
 	"github.com/agentferry/agentferry/engine/internal/access"
 	"github.com/agentferry/agentferry/engine/internal/provider"
+	"github.com/agentferry/agentferry/engine/internal/update"
 )
 
 // readOnlyRefused is every route a read-only key is refused, by the pattern
@@ -25,6 +26,9 @@ var readOnlyRefused = []string{
 	// or read
 	"GET " + ArchivePath, "POST " + ArchivePushPath, "GET " + ArchiveSessionsPath, "GET " + ArchiveUsersPath,
 	"GET " + ArchiveSessionPath, "DELETE " + ArchiveSessionPath,
+	// a release's file for another agentferry's update: a client's, not a
+	// display's (update_files.go)
+	"GET " + update.UpstreamPath + "{sum}",
 	// the models this computer's agents are on: a client's picks to follow
 	"GET /v1/agentferry/agent-models",
 	// an agent's files for another computer: a client's setup, not a display's
@@ -56,6 +60,10 @@ var readOnlyRefused = []string{
 	"GET /v1/agentferry/omarchy", "OPTIONS /v1/agentferry/omarchy",
 	// a rest lifted, which spends the account's next request (unrestAsked)
 	"POST " + UnrestPath,
+	// a reading's word told by a agentferry beside this one, which lets a
+	// rest go as a lifted one does (toldAsked)
+	"GET " + ToldPath,
+	"POST " + ToldPath,
 	// models, a WebSocket's upgrade and count_tokens among them
 	"POST /v1/chat/completions", "POST /chat/completions",
 	"POST /v1/responses", "POST /responses", "GET /v1/responses", "GET /responses",

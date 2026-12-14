@@ -11,13 +11,13 @@ import (
 // opens the window to run on its own.
 func TestArgsOf(t *testing.T) {
 	for line, want := range map[string]string{
-		`agentferry`:              ``,
-		`agentferry plugin login`: `plugin login`,
-		`agentferry   version`:    `version`,
+		`agentferry`:                                  ``,
+		`agentferry plugin login`:                     `plugin login`,
+		`agentferry   version`:                        `version`,
 		`"C:\Program Files\m\agentferry.com" "a b" c`: `"a b" c`,
 		`"C:\m\agentferry" x`:                         `x`,
 		`C:\m\agentferry.com	-v`:                      `-v`,
-		`"unclosed`:                               ``,
+		`"unclosed`:                                   ``,
 	} {
 		if got := argsOf(line); got != want {
 			t.Errorf("argsOf(%q) = %q, want %q", line, got, want)

@@ -677,7 +677,7 @@ func hermesOffKey(p string) string { return "hermes:" + p + ":off" }
 
 type hermesOff struct {
 	AgentFerry hermesModel `json:"agentferry"`
-	Left   hermesModel `json:"left"`
+	Left       hermesModel `json:"left"`
 }
 
 // hermesUnwireProfile takes agentferry's provider out of a profile's config. A
@@ -1015,7 +1015,7 @@ func hermesKept(at place, path, name string, e hermesProviderEntry) any {
 	e.APIKey = hermesKeptKey(at, path, name, e.APIKey)
 	// Default a missing discovery setting only, keeping the user's value
 	// through yamlKept, including Hermes's string spellings
-	if _, ok := edit.GetYAMLText(path, "providers."+name+".discover_models"); ok {
+	if edit.HasYAML(path, "providers."+name+".discover_models") {
 		e.DiscoverModels = nil
 	}
 	if n, ok := edit.GetYAML(path, "providers."+name+".name"); ok && strings.TrimSpace(n) != "" {

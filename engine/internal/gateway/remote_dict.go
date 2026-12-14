@@ -16,10 +16,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/klauspost/compress/zstd"
 	"github.com/agentferry/agentferry/engine/internal/access"
 	"github.com/agentferry/agentferry/engine/internal/provider"
 	"github.com/agentferry/agentferry/engine/internal/zstdidle"
+	"github.com/klauspost/compress/zstd"
 )
 
 // A agentferry using another agentferry in the cloud (a Remote agentferry provider:

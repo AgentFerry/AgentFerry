@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/google/uuid"
 	"github.com/agentferry/agentferry/engine/internal/proc"
+	"github.com/google/uuid"
 )
 
 // runeAppPlist is the Info.plist OpenCode (Rune)'s build-app.sh writes

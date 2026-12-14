@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
 	"encoding/hex"
 	"os"
 	"path/filepath"
@@ -51,6 +52,9 @@ func TestNativeIDIsTheFileID(t *testing.T) {
 		t.Fatal(err)
 	}
 	db.Close()
+	mm := filepath.Join(parent, "minimax-data")
+	t.Setenv("MINIMAX_DATA_DIR", mm)
+	copyTree(t, "testdata/minimax-compacted", mm)
 	Reset()
 
 	seen := map[string]Session{}
@@ -104,10 +108,19 @@ func fileStoresID(path, id string) bool {
 	}
 	// Some agents name the session by a folder (agy's brain/<id>, Kimi's
 	// session directory, Cursor's chat folder) and also keep that id inside
-	// the file when the format has a column for it.
+	// the file when the format has a column for it. MiniMax Code encodes the
+	// id in its session folder's name.
 	for p := file; p != "/" && p != "."; p = filepath.Dir(p) {
-		if filepath.Base(p) == id {
+		base := filepath.Base(p)
+		if base == id {
 			return true
+		}
+		if _, enc, ok := strings.Cut(base, "-session_"); ok {
+			for _, e := range []*base64.Encoding{base64.RawURLEncoding, base64.URLEncoding, base64.RawStdEncoding, base64.StdEncoding} {
+				if b, err := e.DecodeString(enc); err == nil && string(b) == id {
+					return true
+				}
+			}
 		}
 	}
 	return false

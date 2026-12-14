@@ -37,6 +37,7 @@ agentferry.strings({
     "Partial result": "部分结果",
     "This conversation was written into {agent}'s history": "这条对话已经写进 {agent} 自己的历史",
     "This did not enter {agent}'s own history. Run the copied command there to continue.": "这条对话没有进入 {agent} 自己的历史。请在那边运行已复制的命令再继续。",
+    "{agent} reads its project and conversation lists only when it starts. Quit and open it again to see this ferry there.": "{agent} 只在启动时读取项目和对话列表。退出并重新打开它，才能在那里看到这次摆渡。",
   },
   "zh-TW": {
     "Search projects": "搜尋專案",
@@ -74,6 +75,7 @@ agentferry.strings({
     "Partial result": "部分結果",
     "This conversation was written into {agent}'s history": "這則對話已經寫進 {agent} 自己的歷史",
     "This did not enter {agent}'s own history. Run the copied command there to continue.": "這則對話沒有進入 {agent} 自己的歷史。請在那邊執行已複製的命令再繼續。",
+    "{agent} reads its project and conversation lists only when it starts. Quit and open it again to see this ferry there.": "{agent} 只在啟動時讀取專案和對話清單。結束並重新開啟它，才能在那裡看到這次擺渡。",
   },
   ja: {
     "Search projects": "プロジェクトを検索",
@@ -111,6 +113,7 @@ agentferry.strings({
     "Partial result": "一部の結果",
     "This conversation was written into {agent}'s history": "この会話は {agent} 自身の履歴に書き込まれました",
     "This did not enter {agent}'s own history. Run the copied command there to continue.": "この会話は {agent} 自身の履歴には入っていません。コピーしたコマンドをそちらで実行して続けてください。",
+    "{agent} reads its project and conversation lists only when it starts. Quit and open it again to see this ferry there.": "{agent} は起動時にのみプロジェクトと会話の一覧を読み込みます。終了して開き直すと、この引き渡しがそこに表示されます。",
   },
   de: {
     "Search projects": "Projekte durchsuchen",
@@ -148,6 +151,7 @@ agentferry.strings({
     "Partial result": "Teilergebnis",
     "This conversation was written into {agent}'s history": "Dieses Gespräch steht jetzt in der eigenen Historie von {agent}",
     "This did not enter {agent}'s own history. Run the copied command there to continue.": "Dieses Gespräch steht nicht in der eigenen Historie von {agent}. Führen Sie den kopierten Befehl dort aus, um weiterzumachen.",
+    "{agent} reads its project and conversation lists only when it starts. Quit and open it again to see this ferry there.": "{agent} liest seine Projekt- und Gesprächslisten nur beim Start. Beenden und öffnen Sie es erneut, um diese Übergabe dort zu sehen.",
   },
 });
 

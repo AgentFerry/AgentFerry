@@ -127,7 +127,7 @@ line; agents connected to agentferry lose it when it quits.
 | Air (JetBrains IDEs) | `~/.jetbrains/acp.json` (`%USERPROFILE%\.jetbrains\acp.json` on Windows; the Air plugin in 2026.2+ IDEs, shared with AI Assistant's custom agents) + `agentferry-opencode.json` beside it | model (the same `AgentFerry` ACP agent as the Air app's, in Air's agent menu in the IDE; needs OpenCode installed; a `AgentFerry (WSL <distro>)` agent too for each running WSL distro that has OpenCode, for WSL projects) |
 | Copilot CLI  | `~/.copilot/settings.json`        | model           |
 | Crush        | `~/.config/crush/crush.json`      | large, small    |
-| DeepSeek Harness (dsh) | `~/.dsh/profiles/*/cordis.patch.yml` (`$DSH_HOME`; a custom provider, AgentFerry, its key `AGENTFERRY_GATEWAY_KEY` in `~/.dsh/.env` and dsh's own key store `~/.dsh/.credentials.yaml`, which the desktop app reads; on one of agentferry's models its `web-search-deepseek` row also goes to the gateway, which searches with the model or Settings › Models › Web search, unless dsh has a `DEEPSEEK_API_KEY` or a row of your own), or `~/.dsh/config.yaml` before dsh 0.1.5 | model, effort |
+| DeepSeek Harness (dsh) | `~/.dsh/profiles/*/cordis.patch.yml` (`$DSH_HOME`; a custom provider, AgentFerry, its key `AGENTFERRY_GATEWAY_KEY` in `~/.dsh/.env` and dsh's own key store `~/.dsh/.credentials.yaml`, which the desktop app reads; on one of agentferry's models its `web-search-deepseek` row also goes to the gateway, which searches with the model or Settings › Models › Web search, unless dsh has a `DEEPSEEK_API_KEY` or a row of your own), or `~/.dsh/config.yaml` before dsh 0.1.5 | model, effort, protocol |
 | Reasonix Studio (2.x, or a native Go `reasonix` 2.x / 1.39.x CLI) | `~/.reasonix/config.toml` + `.env` (`%APPDATA%/reasonix` on Windows; `$REASONIX_HOME`) | model (Executor), planner (Plan), effort (a dedicated `agentferry` provider, shared by Studio and the native CLI) |
 | Command Code | `~/.commandcode/settings.json` (+ `providers.json`) | model |
 | fx           | `~/.fx/settings.json`             | model (a keyless `agentferry` provider) |
@@ -162,7 +162,7 @@ line; agents connected to agentferry lose it when it quits.
 | ZCode        | `~/.zcode/v2/provider_config.json` and `config.json`, under the data folder moved in ZCode's settings (`dataBaseDir`); `~` is `$HOME` when set, on Windows too, as ZCode reads it before `%USERPROFILE%` | provider (agentferry's models in ZCode's picker) |
 | WorkBuddy    | `~/.workbuddy/models.json` (`$WORKBUDDY_CONFIG_DIR`) | provider (agentferry's models in WorkBuddy's picker) |
 | WorkBuddy AI | `~/.workbuddy-ai/models.json` (the international build) | provider (agentferry's models in WorkBuddy AI's picker) |
-| CodeBuddy (CodeBuddy Code CLI, CodeBuddy IDE) | `~/.codebuddy/models.json` (`$CODEBUDDY_CONFIG_DIR` for the CLI), `settings.json` | model (agentferry's models in its list; the CLI session's model; the IDE picks from the list) |
+| CodeBuddy (CodeBuddy Code CLI, CodeBuddy IDE) | `~/.codebuddy/models.json` (`$WORKBUDDY_CONFIG_DIR`, then `$CODEBUDDY_CONFIG_DIR`; in WorkBuddy's folder it is WorkBuddy's file, written as WorkBuddy's row writes it), `settings.json` (`$CODEBUDDY_CONFIG_DIR`) | model (agentferry's models in its list; the CLI session's model; the IDE picks from the list) |
 | Raycast      | `~/.config/raycast/ai/providers.yaml` in the user's folder, on Mac and Windows | provider (a `agentferry` entry in Raycast AI's Custom Providers, agentferry's models in its model picker; Raycast Pro; the user's providers, `tools` and comments kept) |
 | Kiro Crew    | `~/.kiro/crew/config.json` (`$KIROCREW_HOME`; `config.local.json` over it is left alone) | provider, harness (`agent.acp_backend`, and `agent.member_acp_backend` for a harness that can dispatch: an agent connected to agentferry, so its models are agentferry's: the one Crew is set to is connected along with it when it isn't yet, and disconnected with it again; the user's value is put back on Disconnect) |
 | OpenPencil   | `openpencil/settings.json` in the config folder: `~/Library/Application Support` (macOS), `$XDG_CONFIG_HOME` or `~/.config` (Linux), `%APPDATA%` (Windows) | provider (a `agentferry` entry in its `builtin_agents`, agentferry's models in its chat's model picker; the user's entries and settings kept; refused while OpenPencil runs, as it writes the file back when it quits) |
@@ -174,6 +174,8 @@ line; agents connected to agentferry lose it when it quits.
 | PopAgent     | the data `providerSettings.document` in its defaults domain `ai.popagent.app` (macOS; the account's own, whatever HOME says) | provider (a custom provider with a fixed id, keyless at `<gateway>/agent/popagent/v1`, agentferry's models in its model picker; the rest of the document kept byte for byte; refused while PopAgent runs, as it writes its providers back whenever one changes in it) |
 | Tinycast     | the data `aiConnections` in its defaults domain `com.abueammar.tinycast` (macOS; the account's own, whatever HOME says) | provider (an `openAICompatible` connection with a fixed id, keyless at `<gateway>/agent/tinycast/v1`, agentferry's models with their reasoning levels in its AI chat's model picker; the user's connections kept byte for byte; Tinycast reads it at start, so the row offers a Restart) |
 | Wox          | `wox.db` (SQLite, its `wox_settings` row `AIProviders`) in the folder `~/.wox/.userdata.location` names, else `~/.wox/wox-user` (every OS) | provider (an entry of Wox's own `agentferry` provider type, no alias, at the gateway's `/v1` with the key that names Wox; the user's other providers kept byte for byte, and one of their own named `agentferry` put back on Disconnect; Wox lists agentferry's models from the gateway's `/v1/models`; a running Wox holds what it read at start, so the row says to restart it and offers a Restart on macOS) |
+| Juggler      | `accounts.json` and `credentials.json` in Juggler's config folder: `$JUGGLER_CONFIG_DIR`, else `~/.juggler` (macOS, Windows) or `$XDG_CONFIG_HOME/juggler`, `~/.config/juggler` (Linux) | provider (an `openai-compatible` account `custom-agentferry` at the gateway's `/v1`, its key `custom_agentferry_api_key` the one that names Juggler; the user's other accounts and keys kept byte for byte, and one of their own at `custom-agentferry` put back on Disconnect; Juggler lists agentferry's models from the gateway's `/v1/models`; a running Juggler lists its accounts as it starts, so the row says to restart it and offers a Restart on macOS) |
+| NextAI Translator | `config.json` in its config folder `xyz.yetone.apps.openai-translator` (`~/Library/Application Support` on macOS, `%APPDATA%` on Windows, `$XDG_CONFIG_HOME` or `~/.config` on Linux) | model (`apiModel`; with it `provider` `OpenAI`, `apiURL` the gateway, `apiURLPath` `/v1/chat/completions` and `apiKeys` the key that names NextAI Translator; what the user had in those five is put back on Disconnect, every other setting kept byte for byte; NextAI lists agentferry's models from the gateway's `/v1/models`; a running NextAI reads its settings as it starts, so the row says to restart it and offers a Restart on macOS) |
 | PI-Desktop   | `pi.sqlite` (SQLite, its `providers` table; the key in `secrets/`, AES-256-GCM under `secrets/.machine-key`) in `$PI_DESKTOP_DATA_DIR`, else the data root of `PI-Desktop/storage-location.json` in the app data folder (`~/Library/Application Support`, `%APPDATA%`, `$XDG_CONFIG_HOME` or `~/.config`), else `~/.pi-desktop` | provider (a `agentferry` row on Chat Completions at the gateway's `/v1` with PI-Desktop's own key, agentferry's models in its `config_json`; the user's name, on/off and other settings of the row kept; a running PI-Desktop lists it once restarted) |
 | GitHub Copilot | `data.db` (SQLite, its `model_providers` and `provider_models` tables) in `$COPILOT_HOME`, else `~/.copilot`, the folder Copilot CLI keeps its settings in (every OS) | provider (a `custom` provider `agentferry` on Chat Completions at the gateway's `/v1`, keyless with an `Authorization` header naming GitHub Copilot, and one row per agentferry model; the user's name, other settings and headers, their own providers and the models they added are kept; a running GitHub Copilot lists it once restarted) |
 | LiveAgent    | `config.json` (JSONC, K-brain's) in `$LIVEAGENT_HOME`, else `$K_BRAIN_HOME`, else the folder `~/.liveagent/data-dir.json` points to, else `~/.liveagent` (every OS) | provider (`agentferry`, `agentferry-responses` and `agentferry-anthropic` entries in its `providers`, each model on the one of the API it is served on natively: Chat Completions and Responses at the gateway's `/v1` as OpenAI providers whose request format the user can switch in LiveAgent and agentferry keeps, Anthropic Messages at its root; agentferry's models in its model picker; a model or provider of agentferry's deleted in LiveAgent stays out; a default still K-brain's own demo model becomes agentferry's first; refused while LiveAgent or its `k-brain` backend runs, as it writes its settings back whenever one changes) |
@@ -1552,7 +1554,9 @@ the providers they sign in to are in Add provider → From plugins.
 
 Sometimes two installed plugins sign in to the same provider id, for
 example a third-party plugin and your own copy of it. One of them serves
-that id: the one you picked, or else the one added last. Both plugins stay
+that id: the one you picked, or else the one added last, except that a
+third-party package added after a community plugin (`@magpie-community/`)
+doesn't take the id from it. Both plugins stay
 listed, and each row in Plugins › Installed says which one serves the
 provider. The other row has **Use for <provider>**, which switches the
 provider to it. `agentferry plugin` prints the same thing, and
@@ -2582,8 +2586,11 @@ each of these groups ordered by the share used.
   Those within a tenth of each other count as alike and keep their order.
   One with no answer in the last hour isn't measured: one request in five
   goes to such a one, so a channel that was slow once is tried again, and
-  so it is before any is measured. A conversation kept where it is for its
-  cache isn't counted in the five. One
+  so it is before any is measured. An agent's conversation is counted by
+  its new turns: the turn a probe falls on goes to the one not measured,
+  its tool calls stay there, and the turn after goes back to the fastest.
+  Tool calls within a turn, and a conversation kept where it is by Stays:
+  Session or Strict, aren't counted in the five. One
   resting after a failure goes behind the others, as in any routing.
   Replies that aren't streamed tell no speed, and a restart starts the
   measuring over. The Routing page says why the first went first:
@@ -2685,7 +2692,15 @@ pool whose unknown errors come now and then: a key or account of it that
 fails without saying why (a 5xx, a dropped connection) doesn't rest at all,
 and the next request asks it again. A refused key (401, 403), a model it
 doesn't serve, being out of quota or credit, or a rate limit still rests
-it as above.
+it as above. `agentferry provider limit-rest-cap <id> 30m` bounds those last
+ones, out of quota or credit or rate limited, a reset time the vendor names
+included, so a key told it is back in five hours is asked again after
+half an hour (5 minutes up to 8 days; `default`, as long as the vendor
+says). The last key or account left is asked again in place after a 429, a
+busy moment or a dropped connection before its error reaches the agent;
+`agentferry provider retry-in-place <id> no` sends the agent that error at once,
+for an agent that retries and fails over by itself. A provider you added
+has both in its editor's Advanced fold (#1421).
 
 **When the safety filter refuses.** A reply the vendor's safety filter
 refuses before any of it is said rests nobody: it is about what was asked,
@@ -2698,6 +2713,15 @@ vendor said it, `stop_reason` `refusal` with its category, which Claude Code
 answers by switching to its own fallback model, as it does on Anthropic's
 API. Codex and Chat clients get a 400 saying the model refused the request,
 which they don't ask again for. Any other 400 is never asked again.
+
+**A held stream.** A streamed request that may still go to another account
+is held while agentferry tries. After 3 seconds the agent is sent the stream's
+start and kept alive, so a proxy in front doesn't hang up on it; from then
+a failure reaches the agent inside the stream, not as an error status.
+Settings › Models › Routing › Advanced › *Start a held stream after* sets
+the wait: 10 or 30 seconds, or *Never*, for an agent that reads a
+failure's status to retry or fail over by itself (`keepHeldAfter` in
+settings.json, in seconds, -1 for never; #1421).
 
 **Through the gateway, or on its own.** Everything above is the gateway's,
 for requests sent through agentferry. Claude Code or Codex used on its own
@@ -2904,9 +2928,11 @@ serves Gemini CLI's sign-in to individual accounts, only to Gemini Code
 Assist Standard and Enterprise, which need a Google Cloud project named
 (`agentferry accounts project gemini <email> <project-id>`, or
 `GOOGLE_CLOUD_PROJECT` in `~/.gemini/.env`). Google may suspend an
-Antigravity account it sees used from another agent, the built-in's and
-agy-cli's (Google's own agy) alike, so agentferry asks before adding the first
-one; use an account you can afford to lose.
+Antigravity account it sees used from another agent, the built-in's,
+agy-tui's and agy-cli's (Google's own agy) alike, so agentferry asks before
+adding the first one; use an account you can afford to lose. A new
+Antigravity account goes through Antigravity (agy TUI): `agentferry accounts
+add antigravity` installs it and signs in.
 
 Accounts signed in elsewhere can be imported from their files instead of
 signed in again: *Import accounts from a file…* under a subscription's
@@ -3184,6 +3210,38 @@ To show the one in use without a session, `GET /v1/agentferry/quotas` (and
 subscription account, plan and key that answered a request through the
 gateway in the last 30 days, and `last: true` on the latest. It is kept
 in `served.json` beside `providers.json`, so a restart keeps it.
+
+To show what is left of a model's allowance (#9883), match the model to
+its accounts, then each account to its entry in `/v1/agentferry/quotas` by
+`pin`. Every entry that is one account or key of this computer's has
+`pin`, the same `"<provider>/<id>"` as `/v1/agentferry/accounts` lists and
+`X-AgentFerry-Account` takes. For a `/v1/models` row, take the accounts of
+`GET /v1/agentferry/accounts?models=1` that are `on`, whose `provider` is the
+row's `owned_by` and whose `models` hold the rest of its `id`:
+
+```
+GET /v1/models               → {"id":"codex/gpt-5.5","owned_by":"codex",…}
+GET /v1/agentferry/accounts?models=1
+  → {"provider":"codex","id":"acct-1","pin":"codex/acct-1","kind":"account",
+     "user":"a@example.com","plan":"plus","on":true,"models":["gpt-5.5",…]}
+GET /v1/agentferry/quotas?kept=1
+  → {"provider":"codex","kind":"subscription","user":"a@example.com",
+     "pin":"codex/acct-1","windows":[{"name":"5 hours","used":38,"remaining":62,
+     "resetsAt":"2026-12-12T15:00:00Z"},{"name":"Weekly","used":59,…}]}
+```
+
+One such account: its entry's `windows` (`used`, `remaining` in percent,
+`resetsAt`) or `balance` is the model's allowance. Several: routing picks
+among them for each request, so the model has no one allowance; list each
+account's, or send `X-AgentFerry-Account: <pin>` and show that account's
+alone. The accounts are known before the first request; `lastServedAt`
+only says which answered last. Show none for a routing group's name
+(`group/…`, `auto/…`, the user's groups), a key's alias or a bare id
+(which aren't `<provider>/<model>`), a model no account that is on lists,
+and an account no entry has the `pin` of (a remote agentferry's card, a card
+two accounts go by). A key held to accounts is told only those of the
+accounts it may use, and none until its owner lets it see quotas (403
+`gateway_key_held`, `agentferry gateway-key quotas <id> on`).
 
 Each subscription window there also has the Usage page's whole-window
 estimate (#2333): `holds` (`tokens`, `cost` at API list prices, `priced`)
@@ -3907,10 +3965,26 @@ answer of Don't Allow stays until it is turned on there, or until
 Every build keeps itself current: the app
 downloads a new version in the background and installs it when you restart
 (*Restart to Update* in the menu) or quit; `agentferry update` does the same from
-a terminal. A restart first asks for a release newer than the one
-downloaded, and downloads that one before it restarts, so you land on the
-newest (unless downloads wait for a click). Every release is on
-[agentferry/agentferry-releases](https://github.com/agentferry/agentferry/engine-releases/releases).
+a terminal. A restart goes into the version already downloaded, even with
+a newer one out, so a slow network doesn't download again before every
+restart. A newer one is downloaded first when it is marked urgent, or when
+the one downloaded was the newest three days ago or more. Every release is on
+[AgentFerry/AgentFerry-releases](https://github.com/agentferry/agentferry/engine-releases/releases).
+
+A agentferry that uses another agentferry (a Remote agentferry provider, switched on)
+asks it for the file first, at `GET /v1/agentferry/update/<sha256>` with its
+key, and downloads it as usual when that one hasn't it, can't be reached in
+10 seconds, stops sending, or sends other bytes. So on a slow network one
+computer downloads a version and the others take it from there. The other
+agentferry only gives bytes: the release, its signed `SHA256SUMS` and the
+attestation are still checked as below, and the bytes are held to the
+signed checksum before anything is done with them. It gives only a file of
+its own with that hash: the update it holds for its next restart (the
+macOS app's zip is kept until then), and on Windows and Linux the program
+it runs. Another computer gets it only while agentferry is shared on the local
+network and the request carries a gateway key. A Remote agentferry reached
+with a client certificate or through agentferry's own HTTPS certificate isn't
+asked this way; the update downloads as usual.
 
 
 ### Plugin links
@@ -4013,9 +4087,12 @@ many times a day, so with *Download updates automatically* on, agentferry
 downloads one by itself at most once a day: the newest out when the day
 since the last download is over. A check in between only shows that a
 newer version is out, with its size, in the Version row and the header's
-Update. A release marked urgent is downloaded at once. *Check* in the
-Version row, *Download update*, *Restart to update*, and changing the
-update channel or the proxy download at once too. The time of the last
+Update. A version downloaded and waiting for a restart stays until it was
+the newest three days ago, then a newer one takes its place. A release
+marked urgent is downloaded at once. *Check* in the Version row,
+*Download update*, and changing the update channel or the proxy download
+at once too. A download under way is never started over for a newer one;
+it finishes first. The time of the last
 download is kept in `update-fetched.json` beside settings.json, so a
 restart into the new version doesn't start the day over. With the switch
 off, nothing is downloaded until you click.
@@ -4096,8 +4173,9 @@ make release-linux    # dist/: the Linux app for this machine's arch
 
 The release targets and `make app` pack the UI's files into one zip first
 (`make assets-pack`, `build/assetpack`; embedded by `-tags packedassets`),
-which takes about 6 MB off each binary. `make build`, `make cli` and the
-tests embed the tree as it is.
+which takes about 6 MB off each binary, and gzip the JSON snapshots the
+library's market and Codex's catalog ship with (`build/datapack`), about
+0.9 MB more. `make build`, `make cli` and the tests embed the tree as it is.
 
 Linux needs `libgtk-3-dev` and `libwebkit2gtk-4.1-dev` for the app build
 (the Makefile adds the `gtk3` tag; with plain `go build`, pass `-tags gtk3`);
@@ -4787,6 +4865,9 @@ the gateway runs. Choose one of these:
   NAS or any other S3-compatible server.
 - **Azure Blob**: a container in an Azure Storage account, reached with the
   container's SAS URL or the account key.
+- **Google Drive**: a folder in your My Drive, signed in with Google in the
+  browser. No key is pasted. Only in a build that has agentferry's Google
+  client; others don't offer it.
 - **GitHub**: an existing repository, using a fine-grained token
   with Contents read and write permission. The repository must be private:
   sync refuses a public one, whose history would give anyone every sealed version.
@@ -4812,6 +4893,7 @@ agentferry s3 on s3://my-bucket/agentferry endpoint=https://<account>.r2.cloudfl
 agentferry s3 on s3://backups endpoint=http://nas.local:9000 path-style=yes access-key-id=…
 agentferry s3                       # where it syncs to and how the last sync went; agentferry s3 now, off
 agentferry azure on https://<account>.blob.core.windows.net/<container>/agentferry
+agentferry drive on folder=Backups   # signs in with Google in the browser
 agentferry github on github://owner/private-backups/settings branch=main
 agentferry github                   # where it syncs to and how the last sync went; agentferry github now, off
 ```
@@ -4858,6 +4940,32 @@ For Azure Blob:
 - With sync on Azure Blob, the request archive goes to the container, as
   it does to an S3 bucket.
 
+For Google Drive:
+
+- Settings → Sync → **Google Drive** → **Sign in with Google** opens
+  Google's page in the browser. Once allowed there, the form says the
+  account; the folder in My Drive is under **Advanced** (none is My Drive
+  itself). `agentferry drive on [folder=…]` does the same from the CLI, and
+  prints the page's address too.
+- agentferry asks Google only for `drive.file`: it sees and changes the files
+  and folders it made itself, never the rest of your Drive. A folder you
+  made by hand isn't one it can see, so a `folder=` of that name gets a
+  folder of agentferry's own beside it.
+- The sign-in is kept on this computer like any sync password, used only
+  with the Google account it was made with, and never put in a backup, the
+  synced file or **Copy setup**. Each computer signs in itself. Google ends
+  it when the account's password changes or agentferry's access is removed
+  (Google Account → Security → Third-party connections); sync then says to
+  sign in again.
+- Drive has no conditional write agentferry can rely on, so each write first
+  checks that the file is still the revision this computer read, as on an
+  S3 server without conditional writes, and a write that lands in the same
+  moment as another computer's is merged again at the next sync. Shared
+  usage is reconciled only after a complete listing.
+- Google sends the browser back to this computer (`127.0.0.1`), so sign in
+  from a browser on the computer agentferry runs on, not from another one over
+  the LAN or agentferry web.
+
 For GitHub:
 
 - Create the repository before enabling sync. Leaving Branch empty uses its
@@ -4873,7 +4981,7 @@ For GitHub:
   the GitHub token. The token and sync connection settings stay on each computer.
 - The file limit is 64 MiB. Repository history retains encrypted old versions,
   including usage files if sharing is enabled.
-- Switching between WebDAV, S3, Azure Blob and GitHub keeps the other services' settings
+- Switching between WebDAV, S3, Azure Blob, Google Drive and GitHub keeps the other services' settings
   and credentials for switching back; one service syncs at a time.
 
 ## OTLP export
@@ -4993,9 +5101,9 @@ client session ID takes precedence over a AgentFerry routing override; unknown
 sessions retain gateway traces, including WSL mirrored and Docker Desktop
 clients whose sessions are not visible locally. Requests without a session ID
 fall back to recent observations for that agent.
-Claude Code/Cowork readers also follow `<session>/subagents/*.jsonl` and a
-workflow's (ultracode) `<session>/subagents/workflows/<run>/agent-*.jsonl`
-(not its `journal.jsonl`). Child
+Claude Code/Cowork readers also follow `<session>/subagents/*.jsonl` and
+`agent-*.jsonl` in any folder below it, as a workflow's (ultracode)
+`<session>/subagents/workflows/<run>/` (not its `journal.jsonl`). Child
 interactions share their parent session and use separate trace/span IDs, even
 when a user UUID is copied. Child final responses are combined across content
 blocks and exported when the transcript is unchanged for two seconds; no
@@ -5024,7 +5132,7 @@ Supported clients and formats:
 | Codex | JSONL rollouts (`token_usage_record`, `item_completed`, `response_item`) | Recorded operations and paired native tools; inferred model/native-tool intervals |
 | Pi | Version-3 JSONL; optional `timing-final` | Recorded model times; inferred tool intervals |
 | Oh My Pi | Pi-compatible JSONL, including `model_usage` | Pi timing; auxiliary calls have inferred zero duration |
-| Claude Code / Cowork | `projects/*/*.jsonl`, `<session>/subagents/*.jsonl` and `<session>/subagents/workflows/*/agent-*.jsonl`, repeated assistant blocks and paired tool results | Inferred model/tool starts; recorded transcript boundaries |
+| Claude Code / Cowork | `projects/**/*.jsonl` (a project's sessions and those in folders below it), `<session>/subagents/*.jsonl` and `agent-*.jsonl` at any depth below it, repeated assistant blocks and paired tool results | Inferred model/tool starts; recorded transcript boundaries |
 | OpenCode | SQLite V1/V2 (`message`/`part` or `session_message`); legacy JSON storage | Recorded model and tool timestamps |
 | Gemini CLI | `~/.gemini/tmp/*/chats/session-*.json[l]`, including patches and rewinds | Inferred intervals from message/tool event boundaries |
 

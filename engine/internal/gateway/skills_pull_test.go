@@ -168,10 +168,10 @@ func TestSkillsPullOnlyWithAKeyFromThere(t *testing.T) {
 func TestSkillsArchive(t *testing.T) {
 	f := newSkillsHub()
 	f.files["release-notes"] = RemoteSkillFiles{Files: map[string][]byte{
-		"SKILL.md":       []byte("---\nname: release-notes\n---\nNotes.\n"),
-		"../escape.sh":   []byte("x"),
-		"/etc/passwd":    []byte("x"),
-		"a/../../b":      []byte("x"),
+		"SKILL.md":           []byte("---\nname: release-notes\n---\nNotes.\n"),
+		"../escape.sh":       []byte("x"),
+		"/etc/passwd":        []byte("x"),
+		"a/../../b":          []byte("x"),
 		".agentferry-pulled": []byte("from=http://elsewhere\n"),
 	}}
 	ks, _ := f.RemoteSkills("")

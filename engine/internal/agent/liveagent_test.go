@@ -625,7 +625,7 @@ func TestLiveAgentFormatMove(t *testing.T) {
 	old := map[string]any{
 		"defaultModel": gpt, "defaultProvider": "agentferry", "taskModel": claude, "taskProvider": "agentferry",
 		"providers": map[string]any{
-			"ds":     map[string]any{"name": "ds", "baseUrl": "https://api.deepseek.com", "api": "openai-completions", "apiKey": "sk-u", "activeModels": nil, "models": []any{map[string]any{"id": "deepseek-chat"}}},
+			"ds":         map[string]any{"name": "ds", "baseUrl": "https://api.deepseek.com", "api": "openai-completions", "apiKey": "sk-u", "activeModels": nil, "models": []any{map[string]any{"id": "deepseek-chat"}}},
 			"agentferry": map[string]any{"name": "agentferry", "type": "claude_code", "baseUrl": gw, "api": "anthropic-messages", "apiKey": agentKeyAt("liveagent", gw), "activeModels": active, "modelOrder": want, "models": models},
 		},
 	}

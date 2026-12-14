@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agentferry/agentferry/engine/internal/desktopdir"
 )
 
 // The fixtures are real sessions of the same project, made in a sandbox
@@ -280,8 +282,14 @@ func TestCarryConvertOffered(t *testing.T) {
 			t.Fatalf("%s carries to %v", agent, got)
 		}
 	}
+	// a read-only session whose agent's conversation can still be read is
+	// carried by converting the copy, as Hermes's and Alma's are; one whose
+	// agent's conversations can't be read here offers nothing
+	if got := carryNames(carries(Session{Agent: "claude", ID: "c", Cwd: "/w", Path: "/w/c.jsonl", ReadOnly: true})); got != "codex,opencode,grok,pi,omp,claude-desktop,gemini,qwen,droid,cline" {
+		t.Fatalf("read-only claude carries %s", got)
+	}
 	for _, s := range []Session{
-		{Agent: "claude", ID: "c", Cwd: "/w", Path: "/w/c.jsonl", ReadOnly: true},
+		{Agent: "widget", ID: "c", Cwd: "/w", Path: "/w/c.jsonl", ReadOnly: true},
 		{Agent: "claude", ID: "c", Cwd: "/w", Path: "/w/c.jsonl", WSL: "Ubuntu"},
 		{Agent: "claude", ID: "c", Path: "/w/c.jsonl"},
 	} {
@@ -342,7 +350,7 @@ func TestCarryImagesAndCompaction(t *testing.T) {
 		t.Fatalf("compacted %+v %v", got, err)
 	}
 	t.Setenv("CLAUDE_CONFIG_DIR", dir)
-	r, err = writeClaudeCarry("/w", "", got, time.Now())
+	r, err = writeClaudeCarry("/w", "", got, time.Now(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -438,6 +446,11 @@ func TestEveryCarryTargetReadsBack(t *testing.T) {
 	t.Setenv("QWEN_HOME", filepath.Join(home, ".qwen"))
 	t.Setenv("FACTORY_HOME_OVERRIDE", home)
 	t.Setenv("CLINE_DIR", filepath.Join(home, ".cline"))
+	// The Desktop store below is the Linux one, whatever system runs the
+	// test: the carry path is what this tests, not Desktop's discovery.
+	oldOS := desktopdir.OS
+	desktopdir.OS = "linux"
+	t.Cleanup(func() { desktopdir.OS = oldOS })
 	acct := filepath.Join(home, ".config", "Claude", "claude-code-sessions", "acct", "org")
 	if err := os.MkdirAll(acct, 0o755); err != nil {
 		t.Fatal(err)
@@ -485,6 +498,12 @@ func TestEveryCarryTargetReadsBack(t *testing.T) {
 				r, err := CarryArchive(from, parts, cwd, "Hello", to)
 				if err != nil {
 					t.Fatal(err)
+				}
+				if to == "claude-desktop" && !r.Restart {
+					t.Fatal("Desktop lists sessions only as it starts, so the carry must ask for a restart")
+				}
+				if to != "claude-desktop" && r.Restart {
+					t.Fatalf("%s has no start-only list; Restart must stay unset", to)
 				}
 				if to == "opencode" {
 					if !strings.Contains(string(exported), "hello from the ferry") || !strings.Contains(string(exported), "on it") {
@@ -743,5 +762,133 @@ func TestQwenDroidClineCarryReadBack(t *testing.T) {
 				t.Fatal("qwen parts lost parentUuid")
 			}
 		}
+	}
+}
+
+// A conversation carried into Claude Desktop's Code tab is recorded as one
+// Desktop ran, so the listing and the stats count it under Desktop.
+func TestDesktopCarryIsListedAsDesktop(t *testing.T) {
+	dir := t.TempDir()
+	claude := filepath.Join(dir, "claude")
+	if err := os.MkdirAll(claude, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", claude)
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	Reset()
+	t.Cleanup(Reset)
+	cwd := filepath.Join(dir, "work")
+	if err := os.MkdirAll(cwd, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 3, 2, 4, 5, 6, 0, time.UTC)
+	items := []carryItem{
+		{Kind: "user", Text: "hello", Time: now},
+		{Kind: "assistant", Text: "hi", Time: now},
+	}
+	got, err := writeClaudeCarry(cwd, "carried", items, now, "claude-desktop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(got.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var first map[string]any
+	if err := json.Unmarshal(bytes.SplitN(b, []byte("\n"), 2)[0], &first); err != nil {
+		t.Fatal(err)
+	}
+	if first["entrypoint"] != "claude-desktop" {
+		t.Fatalf("entrypoint %v, want claude-desktop", first["entrypoint"])
+	}
+	var listed Session
+	for _, s := range List(All) {
+		if s.ID == got.ID {
+			listed = s
+		}
+	}
+	if listed.App != "claude-desktop" {
+		t.Fatalf("app %q, want claude-desktop", listed.App)
+	}
+	if _, ok := Find("claude-desktop", got.ID); !ok {
+		t.Fatal("the session does not open as Claude Desktop's")
+	}
+}
+
+// A Hermes conversation lives in its app's live database, listed read only.
+// Carrying it to another agent writes a copy as that agent's own session and
+// leaves Hermes alone, so the read-only marking must not take its carry away.
+func TestHermesSessionCarriesToDesktop(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
+	oldOS := desktopdir.OS
+	desktopdir.OS = "linux"
+	t.Cleanup(func() { desktopdir.OS = oldOS })
+	acct := filepath.Join(home, ".config", "Claude", "claude-code-sessions", "acct", "org")
+	if err := os.MkdirAll(acct, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(acct, "local_existing.json"), []byte(`{"sessionId":"local_existing","cliSessionId":"existing","cwd":"/tmp/old","originCwd":"/tmp/old","createdAt":1,"lastActivityAt":1,"isArchived":false,"title":"Old"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(home, ".hermes")
+	t.Setenv("HERMES_HOME", root)
+	hermesFixture(t, root, "", "carry-1", false)
+	oldThere := agentThere
+	agentThere = func(string) bool { return true }
+	t.Cleanup(func() { agentThere = oldThere })
+	Reset()
+	t.Cleanup(Reset)
+
+	var src Session
+	for _, s := range List(0) {
+		if s.Agent == "hermes" {
+			src = s
+			break
+		}
+	}
+	if src.ID == "" {
+		t.Fatal("the Hermes session is not listed")
+	}
+	if !src.ReadOnly {
+		t.Fatalf("Hermes session %+v, want read only", src)
+	}
+	var offered bool
+	for _, c := range carries(src) {
+		if c.Agent == "claude-desktop" && c.Convert {
+			offered = true
+		}
+	}
+	if !offered {
+		t.Fatalf("carries(%s) %+v, want a conversion to Claude Desktop", src.Agent, carries(src))
+	}
+
+	r, err := CarryOver(src, "claude-desktop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Agent != "claude" || !r.Restart {
+		t.Fatalf("carried %+v", r)
+	}
+	Reset()
+	got, ok := Find("claude-desktop", r.ID)
+	if !ok {
+		t.Fatalf("Desktop does not list %s", r.ID)
+	}
+	tr, err := TranscriptOf(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var text []string
+	for _, p := range tr.Parts {
+		text = append(text, p.Text)
+	}
+	all := strings.Join(text, "\n")
+	if !strings.Contains(all, "Please inspect this") || !strings.Contains(all, "Done") {
+		t.Fatalf("transcript %q", all)
 	}
 }

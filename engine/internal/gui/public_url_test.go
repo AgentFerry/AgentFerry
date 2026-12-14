@@ -170,9 +170,9 @@ func TestPublicURLSaysItsKind(t *testing.T) {
 		return m["publicKind"]
 	}
 	for u, want := range map[string]any{
-		"http://192.168.31.218:17625": "local",
-		"http://172.17.0.1:17625":     "local",
-		"http://203.0.113.9:17625":    "internet",
+		"http://192.168.31.218:17625":    "local",
+		"http://172.17.0.1:17625":        "local",
+		"http://203.0.113.9:17625":       "internet",
 		"https://agentferry.example.com": nil,
 	} {
 		t.Setenv("AGENTFERRY_PUBLIC_URL", u)

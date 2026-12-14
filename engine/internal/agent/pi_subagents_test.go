@@ -46,7 +46,7 @@ func TestPiSubagentsInstalled(t *testing.T) {
 		`"/home/me/src/pi-subagents"`:                         true,
 		`"npm:my-pi-subagents"`:                               false,
 		`"npm:pi-subagents-ui"`:                               false,
-		`"npm:pi-agentferry"`:                                     false,
+		`"npm:pi-agentferry"`:                                 false,
 		`{"source":"npm:pi-subagents-extra","extensions":[]}`: false,
 	} {
 		os.WriteFile(settings, []byte(`{"packages":[`+src+`]}`), 0o644)

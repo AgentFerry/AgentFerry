@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/klauspost/compress/zstd"
 	"github.com/agentferry/agentferry/engine/internal/provider"
+	"github.com/klauspost/compress/zstd"
 )
 
 func TestRequestBodyTooLarge(t *testing.T) {

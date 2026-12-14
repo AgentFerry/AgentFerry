@@ -107,6 +107,16 @@ func DesktopProjects(ids []string) map[string]DesktopProject {
 // of those folders is on this computer yet.
 const desktopNoAccount = "Claude Desktop has no signed-in account folder yet"
 
+// Desktop's stores, by the folders under its userData that hold their
+// local_*.json records: claude-code-sessions is the Code tab's, from
+// Desktop 1.1.4498 on; local-agent-mode-sessions is Cowork's, and the Code
+// tab's too on older builds.
+const (
+	desktopCodeStore  = "claude-code-sessions"
+	desktopOldStore   = "local-agent-mode-sessions"
+	desktopDefaultOrg = "00000000-0000-4000-8000-000000000001"
+)
+
 // desktopSearchRoots are the data folders Desktop may keep a signed-in
 // account in, on this system: the readers' list, or the platform default
 // when that list is empty. Nothing here is created.
@@ -120,51 +130,149 @@ func desktopSearchRoots() []string {
 	return nil
 }
 
-// desktopAccountDir is the <account>/<org> Desktop's Code tab is using:
-// claude-code-sessions/<account>/<org> or the older
-// local-agent-mode-sessions/<account>/<org>, already holding local_*.json.
-// When several exist, the one whose records were modified most recently.
-// A folder named agentferry is not an account. No directory is created.
+// desktopAccountDir is the <account>/<org> Desktop's Code tab is using: the
+// one Desktop's config.json names for its signed-in account, in the data
+// folder it last wrote in — its Code tab makes that folder the first time it
+// runs a session there, so it may not exist yet — or, with no config, a
+// claude-code-sessions/<account>/<org> already holding local_*.json, or, on
+// a build from before claude-code-sessions, the older
+// local-agent-mode-sessions/<account>/<org> already holding records. When
+// several exist, the one whose records were modified most recently. A
+// folder named agentferry is not an account.
 func desktopAccountDir() (string, error) {
+	// The config names the account the running app reads, so it comes before
+	// a Code record: agentferry's own wrong landing in another install's
+	// store would otherwise keep choosing that store.
+	if dir, ok := signedInDesktopCodeDir(); ok {
+		return dir, nil
+	}
+	if dir, ok := newestDesktopAccount(desktopCodeStore); ok {
+		return dir, nil
+	}
+	if dir, ok := newestDesktopAccount(desktopOldStore); ok {
+		return dir, nil
+	}
+	return "", errors.New(desktopNoAccount)
+}
+
+// newestDesktopAccount is the <root>/<kind>/<account>/<org> whose local_*.json
+// was modified most recently.
+func newestDesktopAccount(kind string) (string, bool) {
 	var best string
 	var bestAt time.Time
 	found := false
 	for _, root := range desktopSearchRoots() {
-		for _, kind := range desktopSessionKinds {
-			base := filepath.Join(root, kind)
-			accounts, err := os.ReadDir(base)
+		base := filepath.Join(root, kind)
+		accounts, err := os.ReadDir(base)
+		if err != nil {
+			continue
+		}
+		for _, acct := range accounts {
+			if !acct.IsDir() || acct.Name() == "agentferry" || strings.HasPrefix(acct.Name(), ".") {
+				continue
+			}
+			orgs, err := os.ReadDir(filepath.Join(base, acct.Name()))
 			if err != nil {
 				continue
 			}
-			for _, acct := range accounts {
-				if !acct.IsDir() || acct.Name() == "agentferry" || strings.HasPrefix(acct.Name(), ".") {
+			for _, org := range orgs {
+				if !org.IsDir() || strings.HasPrefix(org.Name(), ".") {
 					continue
 				}
-				orgs, err := os.ReadDir(filepath.Join(base, acct.Name()))
-				if err != nil {
+				dir := filepath.Join(base, acct.Name(), org.Name())
+				at, ok := newestLocalRecord(dir)
+				if !ok {
 					continue
 				}
-				for _, org := range orgs {
-					if !org.IsDir() || strings.HasPrefix(org.Name(), ".") {
-						continue
-					}
-					dir := filepath.Join(base, acct.Name(), org.Name())
-					at, ok := newestLocalRecord(dir)
-					if !ok {
-						continue
-					}
-					if !found || at.After(bestAt) {
-						found = true
-						best, bestAt = dir, at
-					}
+				if !found || at.After(bestAt) {
+					found = true
+					best, bestAt = dir, at
 				}
 			}
 		}
 	}
-	if !found {
-		return "", errors.New(desktopNoAccount)
+	return best, found
+}
+
+// signedInDesktopCodeDir is <root>/claude-code-sessions/<account>/<org> for
+// the account Desktop's config.json keeps as its signed-in one, in the data
+// folder Desktop last wrote in. That is the folder its Code tab reads, made
+// the first time the tab runs a session there; a folder with no records yet
+// is still the right place for a ferry to leave one. A computer can keep the
+// data folder of an older install beside the running one's, so the newest
+// activity picks the app that is using it. Nothing is created here.
+func signedInDesktopCodeDir() (string, bool) {
+	var best string
+	var bestAt time.Time
+	found := false
+	for _, root := range desktopSearchRoots() {
+		b, err := os.ReadFile(filepath.Join(root, "config.json"))
+		if err != nil {
+			continue
+		}
+		var cfg struct {
+			Account string `json:"lastKnownAccountUuid"`
+			Org     string `json:"lastActiveOrgUuid"`
+		}
+		if json.Unmarshal(b, &cfg) != nil || strings.TrimSpace(cfg.Account) == "" {
+			continue
+		}
+		org := strings.TrimSpace(cfg.Org)
+		if org == "" {
+			org = desktopDefaultOrg
+		}
+		at := rootActivity(root)
+		if !found || at.After(bestAt) {
+			found = true
+			bestAt = at
+			best = filepath.Join(root, desktopCodeStore, cfg.Account, org)
+		}
 	}
-	return best, nil
+	return best, found
+}
+
+// rootActivity is when Desktop last wrote in a data folder: its config, or a
+// Cowork session record. Cowork's store is Desktop's alone, while the Code
+// store's mtimes can be agentferry's own writes, so those do not say which
+// install is running. A folder an older install left behind is older than
+// the one the running app writes.
+func rootActivity(root string) time.Time {
+	var newest time.Time
+	if fi, err := os.Stat(filepath.Join(root, "config.json")); err == nil {
+		newest = fi.ModTime()
+	}
+	if at, ok := newestStoreRecord(filepath.Join(root, desktopOldStore)); ok && at.After(newest) {
+		newest = at
+	}
+	return newest
+}
+
+// newestStoreRecord is the newest local_*.json under <base>/<account>/<org>.
+func newestStoreRecord(base string) (time.Time, bool) {
+	accounts, err := os.ReadDir(base)
+	if err != nil {
+		return time.Time{}, false
+	}
+	var newest time.Time
+	ok := false
+	for _, acct := range accounts {
+		if !acct.IsDir() {
+			continue
+		}
+		orgs, err := os.ReadDir(filepath.Join(base, acct.Name()))
+		if err != nil {
+			continue
+		}
+		for _, org := range orgs {
+			if !org.IsDir() {
+				continue
+			}
+			if at, found := newestLocalRecord(filepath.Join(base, acct.Name(), org.Name())); found && (!ok || at.After(newest)) {
+				newest, ok = at, true
+			}
+		}
+	}
+	return newest, ok
 }
 
 func newestLocalRecord(dir string) (time.Time, bool) {
@@ -308,7 +416,9 @@ func DesktopFerryFiles(dir string, ids []string) []string {
 // is its own file, named from the Claude Code jsonl id, and cliSessionId
 // points at that jsonl. A ferry with no conversation writes one folder
 // record and leaves cliSessionId unset. A record that already points at a
-// jsonl is not overwritten by a folder record. No account folder is invented.
+// jsonl is not overwritten by a folder record. The signed-in account's Code
+// folder is made when Desktop has not run a session there yet; no other
+// folder is invented.
 func WriteDesktopProject(dir, title, cliID string) (string, error) {
 	account, err := desktopAccountDir()
 	if err != nil {
@@ -335,6 +445,9 @@ func WriteDesktopProject(dir, title, cliID string) (string, error) {
 	rec := codeRecord(newestCodeSample(account), id, cliID, dir, title, time.Now().UTC())
 	b, err := json.MarshalIndent(rec, "", "  ")
 	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(account, 0o755); err != nil {
 		return "", err
 	}
 	if err := os.WriteFile(path, append(b, '\n'), 0o644); err != nil {
@@ -397,13 +510,22 @@ func codeRecord(sample map[string]json.RawMessage, sessionID, cliID, dir, title 
 		}
 	}
 	rec := map[string]any{
+		// recordKind is what Desktop's own Code-tab writer puts on every
+		// record it makes; a build that reads only its own kind then takes
+		// this one too. A build that predates the field ignores it.
+		"recordKind":     "ccd",
 		"sessionId":      sessionID,
 		"cwd":            cwd,
 		"originCwd":      cwd,
 		"createdAt":      stampLike(sample["createdAt"], now),
 		"lastActivityAt": stampLike(sample["lastActivityAt"], now),
-		"isArchived":     false,
-		"title":          title,
+		// indexedAt and titleSetAtMs are the writer's too: the app marks a
+		// title it should keep, and when the record was last indexed. A
+		// build without them ignores the extra keys.
+		"indexedAt":    stampLike(sample["indexedAt"], now),
+		"titleSetAtMs": now.UnixMilli(),
+		"isArchived":   false,
+		"title":        title,
 	}
 	if cliID != "" {
 		rec["cliSessionId"] = cliID

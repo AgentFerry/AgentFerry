@@ -166,8 +166,10 @@ type Result struct {
 // Original is the source session's own time. Imported is when this ferry
 // wrote the copy. The words inside the file keep the source times.
 type Session struct {
-	Agent    string    `json:"agent"`
-	ID       string    `json:"id"`
+	Agent string `json:"agent"`
+	ID    string `json:"id"`
+	// Source is the conversation this one was carried from.
+	Source   string    `json:"source,omitempty"`
 	Path     string    `json:"path"`
 	Command  string    `json:"command"`
 	Original time.Time `json:"original,omitzero"`
@@ -189,6 +191,10 @@ type Applied struct {
 	// Project is set when this was a project-level ferry. The page stays
 	// on the target project instead of opening one conversation.
 	Project bool `json:"project,omitempty"`
+	// Restart says the target's desktop app reads its project and session
+	// lists only as it starts, so what was written shows there once the
+	// app is quit and opened again. Claude Desktop is one.
+	Restart bool `json:"restart,omitempty"`
 }
 
 // Plan reads the folder and says what a switch to another agent would do.
@@ -332,6 +338,11 @@ func pathClean(rel string) string {
 
 func skillsPlan(dir, from, to string) []Item {
 	srcDir := library.ProjectSkillsDir(from)
+	// An agent with no project skills folder has none to give: the project
+	// root is not one (Claude Desktop reads skills user-wide only).
+	if srcDir == "" {
+		return nil
+	}
 	dstDir := library.ProjectSkillsDir(to)
 	entries := entriesIn(filepath.Join(dir, filepath.FromSlash(srcDir)), true)
 	if len(entries) == 0 {
@@ -354,6 +365,11 @@ func skillsPlan(dir, from, to string) []Item {
 
 func subagentsPlan(dir, from, to string) []Item {
 	srcDir := library.ProjectSubagentsDir(from)
+	// As in skillsPlan: no project subagents folder means nothing to copy,
+	// not every file at the project root.
+	if srcDir == "" {
+		return nil
+	}
 	dstDir := library.ProjectSubagentsDir(to)
 	entries := entriesIn(filepath.Join(dir, filepath.FromSlash(srcDir)), false)
 	if len(entries) == 0 {
@@ -1237,6 +1253,10 @@ type manifest struct {
 	// DesktopFiles are the Claude Desktop records this ferry created.
 	// Undo removes these and leaves every other record in the account folder.
 	DesktopFiles []string `json:"desktopFiles,omitempty"`
+	// Batch is the source conversations this ferry wrote into the target's
+	// store. Undo takes them back out of the ferry batch, so they are carried
+	// again.
+	Batch []string `json:"batch,omitempty"`
 }
 
 // Apply makes a switch: the plan's additions and changes are written, the
@@ -1399,7 +1419,10 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 			}
 			return Applied{}, errors.New(note)
 		}
-		return Applied{Result: plan, Official: official, Project: true, Delivery: "project", Steps: ferrySteps(note, true, "project")}, nil
+		// Nothing was copied because it was all there already: the source's
+		// conversations are the ones the target already has (or cannot take).
+		return Applied{Result: plan, Official: official, Project: true, Delivery: "project",
+			Tally: Tally{Source: len(r.Sessions), Skipped: len(r.Sessions)}, Steps: ferrySteps(note, true, "project")}, nil
 	}
 	m := &manifest{ID: nextID(r.Dir), At: time.Now(), Dir: r.Dir, From: r.From, To: r.To}
 	written := map[string]bool{}
@@ -1560,6 +1583,9 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 		rec := relayRec{Agent: c.Agent, ID: c.ID, Path: c.Path, Command: c.Command}
 		m.Carried = append(m.Carried, rec)
 		carriedIDs = append(carriedIDs, c.ID)
+		if c.Source != "" {
+			m.Batch = append(m.Batch, c.Source)
+		}
 	}
 	if r.To == "claude-desktop" {
 		m.DesktopFiles = sessions.DesktopFerryFiles(r.Dir, carriedIDs)
@@ -1604,7 +1630,8 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 	out := Applied{
 		Result: plan, Fork: ForkInfo{ID: m.ID, At: m.At, From: m.From, To: m.To},
 		Sessions: carried, Tally: tally, Official: official, Delivery: delivery, Project: r.Project,
-		Steps: ferrySteps(listNote, official != nil, delivery),
+		Steps:   ferrySteps(listNote, official != nil, delivery),
+		Restart: r.To == "claude-desktop" && (len(carried) > 0 || official != nil),
 	}
 	if m.Relay != nil {
 		out.Session = &carried[0]
@@ -1984,9 +2011,17 @@ func Undo(dir, id string) (UndoResult, error) {
 				}
 				res.Session = c.ID
 			}
+			if c.Agent == "codex" {
+				// the app's catalog lists a conversation whose rollout is
+				// gone until the row is taken out with it
+				_ = sessions.ForgetCodexCarryFile(p)
+			}
 		}
 	}
 	if err := dropFerryList(m); err != nil {
+		return res, err
+	}
+	if err := forgetBatch(dir, m.To, m.Batch); err != nil {
 		return res, err
 	}
 	if err := os.Remove(filepath.Join(dir, filepath.FromSlash(forksDir), m.ID+".json")); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -2013,7 +2048,17 @@ func dropFerryList(m *manifest) error {
 		return nil
 	}
 	if m.ListFile != "" && m.ListDir != "" {
-		return dropOfficial(m.To, m.ListFile, m.ListDir)
+		if err := dropOfficial(m.To, m.ListFile, m.ListDir); err != nil {
+			return err
+		}
+	}
+	if m.To == "codex" && m.ListDir != "" {
+		// The app's project store is separate from config.toml. Only a
+		// project this ferry marked is removed; one the app made for the
+		// same folder stays.
+		if err := codexAppForget(m.ListDir); err != nil && !errors.Is(err, errCodexAppUnavailable) {
+			return err
+		}
 	}
 	return nil
 }
@@ -2046,8 +2091,16 @@ func rollback(dir string, m *manifest) error {
 		if fi, err := os.Stat(c.Path); err == nil && !fi.IsDir() {
 			_ = os.Remove(c.Path)
 		}
+		if c.Agent == "codex" {
+			_ = sessions.ForgetCodexCarryFile(c.Path)
+		}
 	}
 	_ = dropFerryList(m)
+	if len(m.Batch) > 0 {
+		// the conversations this ferry wrote are gone, so the next ferry
+		// to this target must carry them again
+		_ = forgetBatch(dir, m.To, m.Batch)
+	}
 	_ = os.RemoveAll(filepath.Join(dir, filepath.FromSlash(backupDir), m.ID))
 	return nil
 }
@@ -2094,6 +2147,9 @@ func latest(dir string) (*ForkInfo, error) {
 }
 
 // find reads the manifest of id, or the newest one.
+// find reads the manifest of id, or the newest one. Newest is by the time
+// the ferry ran, not by file name: a second ferry in the same second gets a
+// -2 suffix, which sorts before the first by name.
 func find(dir, id string) (*manifest, error) {
 	root := filepath.Join(dir, filepath.FromSlash(forksDir))
 	if id != "" {
@@ -2103,17 +2159,23 @@ func find(dir, id string) (*manifest, error) {
 	if err != nil {
 		return nil, err
 	}
-	names := make([]string, 0, len(es))
+	var best *manifest
 	for _, e := range es {
-		if !e.IsDir() && strings.HasSuffix(e.Name(), ".json") {
-			names = append(names, e.Name())
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
+		m, err := readManifest(filepath.Join(root, e.Name()))
+		if err != nil {
+			continue
+		}
+		if best == nil || m.At.After(best.At) {
+			best = m
 		}
 	}
-	if len(names) == 0 {
+	if best == nil {
 		return nil, fs.ErrNotExist
 	}
-	sort.Sort(sort.Reverse(sort.StringSlice(names)))
-	return readManifest(filepath.Join(root, names[0]))
+	return best, nil
 }
 
 func readManifest(p string) (*manifest, error) {

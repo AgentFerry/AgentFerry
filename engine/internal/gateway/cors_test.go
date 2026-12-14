@@ -277,16 +277,16 @@ func TestForeignPagesRefused(t *testing.T) {
 
 	// answered as before
 	for _, c := range []struct{ origin, host, remote, key string }{
-		{"", "127.0.0.1:17625", loop, ""},                                             // every agent
-		{"http://localhost:5173", "127.0.0.1:17625", loop, ""},                        // a page on this computer
-		{"http://127.0.0.2:8080", "127.0.0.1:17625", loop, ""},                        // 127.0.0.0/8
-		{"http://[::1]:3000", "[::1]:17625", "[::1]:50123", ""},                       // IPv6 loopback
-		{"http://tauri.localhost", "127.0.0.1:17625", loop, secret},                   // a localhost subdomain, with a key (keyless on Windows: TestLocalhostSubdomainNeedsAKey)
-		{"https://app.example.com", "127.0.0.1:17625", loop, secret},                  // listed, with its key
+		{"", "127.0.0.1:17625", loop, ""},                                              // every agent
+		{"http://localhost:5173", "127.0.0.1:17625", loop, ""},                         // a page on this computer
+		{"http://127.0.0.2:8080", "127.0.0.1:17625", loop, ""},                         // 127.0.0.0/8
+		{"http://[::1]:3000", "[::1]:17625", "[::1]:50123", ""},                        // IPv6 loopback
+		{"http://tauri.localhost", "127.0.0.1:17625", loop, secret},                    // a localhost subdomain, with a key (keyless on Windows: TestLocalhostSubdomainNeedsAKey)
+		{"https://app.example.com", "127.0.0.1:17625", loop, secret},                   // listed, with its key
 		{"http://192.168.1.5:17625", "192.168.1.5:17625", "192.168.1.9:50123", secret}, // the gateway's own origin, shared on the LAN
-		{"https://agentferry.example.com", "agentferry.example.com", loop, secret},           // its own origin behind a port-443 name, with a key (without one, a rebound page: TestReboundPageRefused)
-		{"null", "127.0.0.1:17625", loop, secret},                                     // a sandboxed frame or a file:// page, with its key
-		{"app://cherry", "127.0.0.1:17625", loop, ""},                                 // an Electron renderer
+		{"https://agentferry.example.com", "agentferry.example.com", loop, secret},     // its own origin behind a port-443 name, with a key (without one, a rebound page: TestReboundPageRefused)
+		{"null", "127.0.0.1:17625", loop, secret},                                      // a sandboxed frame or a file:// page, with its key
+		{"app://cherry", "127.0.0.1:17625", loop, ""},                                  // an Electron renderer
 		{"file://", "127.0.0.1:17625", loop, ""},
 		{"tauri://localhost", "127.0.0.1:17625", loop, ""},
 		{"vscode-webview://1abc", "127.0.0.1:17625", loop, ""},               // an editor's webview

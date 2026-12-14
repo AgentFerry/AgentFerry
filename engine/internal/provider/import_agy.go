@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/tidwall/jsonc"
 	"github.com/agentferry/agentferry/engine/internal/edit"
 	"github.com/agentferry/agentferry/engine/internal/proc"
+	"github.com/tidwall/jsonc"
 )
 
 // Antigravity's CLI, agy, on a Gemini API key of the user's own: with

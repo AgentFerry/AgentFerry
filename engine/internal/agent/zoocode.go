@@ -43,9 +43,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/tidwall/gjson"
 	"github.com/agentferry/agentferry/engine/internal/catalog"
 	"github.com/agentferry/agentferry/engine/internal/edit"
+	"github.com/tidwall/gjson"
 )
 
 // zooImport is the setting naming the file Zoo Code imports at start-up,

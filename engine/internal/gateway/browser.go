@@ -15,10 +15,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/coder/websocket"
 	"github.com/agentferry/agentferry/engine/internal/access"
 	"github.com/agentferry/agentferry/engine/internal/browserext"
 	"github.com/agentferry/agentferry/engine/internal/settings"
+	"github.com/coder/websocket"
 )
 
 // AgentFerry Browser: the agents agentferry serves use the user's own browser,

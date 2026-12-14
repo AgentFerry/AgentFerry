@@ -16,9 +16,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tidwall/gjson"
 	"github.com/agentferry/agentferry/engine/internal/lazyre"
 	"github.com/agentferry/agentferry/engine/internal/provider"
+	"github.com/tidwall/gjson"
 )
 
 // ---- OpenAI Chat Completions --------------------------------------------------
@@ -1898,7 +1898,7 @@ func (d *chatDecoder) decode(data string, emit func(Event)) error {
 			} `json:"delta"`
 			FinishReason string `json:"finish_reason"`
 		} `json:"choices"`
-		Usage        *cUsage `json:"usage"`
+		Usage            *cUsage `json:"usage"`
 		AgentFerrySearch *struct {
 			Query string `json:"query"`
 			Hits  []Hit  `json:"hits"`

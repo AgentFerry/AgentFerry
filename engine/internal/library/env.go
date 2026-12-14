@@ -11,11 +11,11 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/tidwall/gjson"
-	"github.com/tidwall/jsonc"
 	"github.com/agentferry/agentferry/engine/internal/agent"
 	"github.com/agentferry/agentferry/engine/internal/edit"
 	"github.com/agentferry/agentferry/engine/internal/lazyre"
+	"github.com/tidwall/gjson"
+	"github.com/tidwall/jsonc"
 )
 
 // Environment variables (paopao_baobao on X) are set once in the library

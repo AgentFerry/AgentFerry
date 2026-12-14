@@ -29,11 +29,11 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/tidwall/gjson"
-	"github.com/tidwall/jsonc"
 	"github.com/agentferry/agentferry/engine/internal/appdir"
 	"github.com/agentferry/agentferry/engine/internal/edit"
 	"github.com/agentferry/agentferry/engine/internal/netproxy"
+	"github.com/tidwall/gjson"
+	"github.com/tidwall/jsonc"
 )
 
 // claudeProxyAddr are the keys Claude Code takes its proxy from (Node's
@@ -233,6 +233,9 @@ func setClaudeProxyEnv(want string) (string, error) {
 // is signed in to now, for a change the switch didn't make: the user's own
 // sign-in in Claude Code, or a proxy picked in the editor.
 func syncClaudeProxyEnvNow() {
+	if ClaudeIsolated() {
+		return // Claude Code itself is on none of agentferry's accounts (claude_isolated.go)
+	}
 	if s, _ := storedPicks("claude"); len(s.AccountProxies) == 0 {
 		if rec, err := readClaudeProxyRecord(); err == nil && len(rec) == 0 {
 			return // none to write, none written

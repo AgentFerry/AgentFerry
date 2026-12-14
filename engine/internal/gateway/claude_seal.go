@@ -3,8 +3,8 @@ package gateway
 import (
 	"encoding/json"
 
-	"github.com/tidwall/gjson"
 	"github.com/agentferry/agentferry/engine/internal/claudeseal"
+	"github.com/tidwall/gjson"
 )
 
 // Claude's signed reasoning through a Responses client (mysterious_dove_96933

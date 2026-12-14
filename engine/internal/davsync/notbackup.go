@@ -15,9 +15,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/klauspost/compress/zstd"
 	"github.com/agentferry/agentferry/engine/internal/backup"
 	"github.com/agentferry/agentferry/engine/internal/lazyre"
+	"github.com/klauspost/compress/zstd"
 )
 
 // ServerFile is what the server held, or answered with, where the backup
@@ -111,6 +111,12 @@ func fileWhere(c Config) string {
 		}
 		return "the file in the Azure Blob container"
 	}
+	if c.GDrive() {
+		if g, err := newGDrive(c); err == nil {
+			return "the file " + g.where()
+		}
+		return "the file in Google Drive"
+	}
 	return "the file " + folder + "/" + file + " on the WebDAV server"
 }
 
@@ -123,6 +129,9 @@ func cmdOf(c Config) string {
 	}
 	if c.Azure() {
 		return "azure"
+	}
+	if c.GDrive() {
+		return "drive"
 	}
 	return "webdav"
 }

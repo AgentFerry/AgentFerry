@@ -10,8 +10,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/tidwall/gjson"
 	"github.com/agentferry/agentferry/engine/internal/provider"
+	"github.com/tidwall/gjson"
 )
 
 // qingchen060106 on X (11-14): gpt-6-astra through a Codex account seemed

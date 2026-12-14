@@ -11,10 +11,10 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/agentferry/agentferry/engine/internal/appdir"
 	"github.com/agentferry/agentferry/engine/internal/settings"
 	"github.com/agentferry/agentferry/engine/internal/update"
+	"github.com/wailsapp/wails/v3/pkg/application"
 	"golang.org/x/sys/windows"
 )
 

@@ -457,6 +457,7 @@ func almaTranscript(s Session, add func(bool, Part) bool) error {
 	if db == nil {
 		return ErrNoTranscript
 	}
+	defer useDBs()()
 	rows, err := db.Query(`SELECT message, COALESCE(timestamp, ''), COALESCE(metadata, '{}'), COALESCE(parent_tool_call_id, ''), COALESCE(parent_id, '')
 		FROM chat_messages WHERE thread_id = ? ORDER BY timestamp, rowid`, id)
 	if err != nil {

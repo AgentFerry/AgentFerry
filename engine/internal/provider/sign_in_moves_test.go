@@ -78,7 +78,7 @@ func TestSignInMovesSaysWhatSwitchDoes(t *testing.T) {
 		mode               string
 		share              float64
 		back, kRouted      bool
-		byAgentFerry           bool
+		byAgentFerry       bool
 	}{
 		{name: "not routed", mode: "moves", share: SpentShare, byAgentFerry: true},
 		{name: "not routed, in order", routing: Ordered, mode: "moves", share: 100, back: true, byAgentFerry: true},

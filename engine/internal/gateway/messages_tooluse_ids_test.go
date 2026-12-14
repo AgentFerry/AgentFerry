@@ -10,8 +10,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/tidwall/gjson"
 	"github.com/agentferry/agentferry/engine/internal/provider"
+	"github.com/tidwall/gjson"
 )
 
 // toolsUpstream is a Responses relay in front of a Chat model (LiteLLM's

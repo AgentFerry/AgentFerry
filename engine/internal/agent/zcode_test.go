@@ -16,6 +16,7 @@ import (
 )
 
 func TestZCode(t *testing.T) {
+	zcodeByFolder(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -528,7 +529,9 @@ func TestZCodeKeepsUserFormat(t *testing.T) {
 
 	// a format ZCode doesn't have isn't kept
 	edited(rules, func(doc map[string]any) { rule(doc)["type"] = "grpc" })
-	edited(path, func(doc map[string]any) { doc["provider"].(map[string]any)["agentferry"].(map[string]any)["kind"] = "grpc" })
+	edited(path, func(doc map[string]any) {
+		doc["provider"].(map[string]any)["agentferry"].(map[string]any)["kind"] = "grpc"
+	})
 	if err := a.Sync(); err != nil {
 		t.Fatal(err)
 	}

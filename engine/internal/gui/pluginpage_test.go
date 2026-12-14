@@ -624,3 +624,59 @@ func TestPluginPageScriptHashIsOfParsedText(t *testing.T) {
 		t.Error("a script with a NUL was written in")
 	}
 }
+
+// A page published for Magpie loads its bridge from _magpie/bridge.js (the
+// marketplace's pages, RSSHub's among them): agentferry serves the same
+// bridge there, which answers as window.magpie too, so those pages say hello
+// instead of timing out as broken.
+func TestPluginPageServesMagpiesBridge(t *testing.T) {
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(h, ".cache"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(h, ".local", "share"))
+	t.Setenv("AGENTFERRY_BUN", "")
+	t.Setenv("PATH", "")
+	dir := filepath.Join(h, "src", "rss")
+	html := `<!doctype html><script src="_magpie/bridge.js"></script><body><p id=p></p></body>`
+	for name, body := range map[string]string{
+		"package.json":    `{"name":"magpie-rss-test","version":"0.1.0","magpie":{"page":{"title":"RSS","file":"page/index.html"}}}`,
+		"page/index.html": html,
+	} {
+		file := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(settings.Dir(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(map[string]any{"plugins": []map[string]any{{"spec": dir}}})
+	if err := os.WriteFile(filepath.Join(settings.Dir(), "plugins.json"), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	pluginPageRoutes(mux, false)
+	var pages []pluginPage
+	if err := json.Unmarshal(do(mux, httptest.NewRequest("GET", "/api/plugin-pages", nil)).Body.Bytes(), &pages); err != nil || len(pages) != 1 {
+		t.Fatalf("pages: %v %v", pages, err)
+	}
+	tok := strings.Split(strings.TrimPrefix(pages[0].URL, pluginPagePrefix), "/")[0]
+	for _, ref := range []string{"_agentferry/bridge.js", "_magpie/bridge.js"} {
+		w := do(mux, httptest.NewRequest("GET", pluginPagePrefix+tok+"/"+ref, nil))
+		if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/javascript") || !strings.Contains(w.Body.String(), "window.magpie = api") {
+			t.Errorf("%s: %d %s %.80q", ref, w.Code, w.Header().Get("Content-Type"), w.Body.String())
+		}
+	}
+	// in agentferry web the page comes as one document, the bridge in it
+	web := http.NewServeMux()
+	pluginPageRoutes(web, true)
+	w := do(web, httptest.NewRequest("GET", pages[0].URL, nil))
+	if body := w.Body.String(); w.Code != 200 || strings.Contains(body, `src="_magpie/bridge.js"`) || !strings.Contains(body, "__agentferryInlined") || !strings.Contains(body, "window.magpie = api") {
+		t.Errorf("the web page: %d %s", w.Code, body)
+	}
+}

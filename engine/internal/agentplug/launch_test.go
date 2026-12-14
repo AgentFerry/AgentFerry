@@ -111,9 +111,9 @@ func TestBaseIsForAHandedConfig(t *testing.T) {
 		t.Fatalf("base: %v", err)
 	}
 	bad := map[string]string{
-		src("~/.lx/settings.json", `{ model: "-m" }`):                                     "agent.launch.args hands the agent",
-		src("~/.lx/agentferry.json", `{ model: "-m", args: { "--settings": "{config}" } }`):   "agent.base is agent.config",
-		src("~/.lx/settings.yaml", `{ model: "-m", args: { "--settings": "{config}" } }`): "a file of agent.format",
+		src("~/.lx/settings.json", `{ model: "-m" }`):                                       "agent.launch.args hands the agent",
+		src("~/.lx/agentferry.json", `{ model: "-m", args: { "--settings": "{config}" } }`): "agent.base is agent.config",
+		src("~/.lx/settings.yaml", `{ model: "-m", args: { "--settings": "{config}" } }`):   "a file of agent.format",
 	}
 	for s, want := range bad {
 		if _, err := compileSrc(t, s); err == nil || !strings.Contains(err.Error(), want) {

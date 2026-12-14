@@ -15,12 +15,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/klauspost/compress/zstd"
 	"github.com/agentferry/agentferry/engine/internal/codexcat"
 	"github.com/agentferry/agentferry/engine/internal/gwmw"
 	"github.com/agentferry/agentferry/engine/internal/provider"
 	"github.com/agentferry/agentferry/engine/internal/settings"
 	"github.com/agentferry/agentferry/engine/internal/usage"
+	"github.com/klauspost/compress/zstd"
 )
 
 // chatgpt stands in for the ChatGPT backend behind CodexBase.

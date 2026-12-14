@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/google/uuid"
 	"github.com/agentferry/agentferry/engine/internal/proc"
+	"github.com/google/uuid"
 )
 
 // dshNextPlist is the Info.plist of DSH NEXT 2.0.24-next's macOS build

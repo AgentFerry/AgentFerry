@@ -116,16 +116,16 @@ func TestQoderCallsThroughAgentFerryCountOnce(t *testing.T) {
 // has "group" in it is not one.
 func TestAgentFerryOnlyModels(t *testing.T) {
 	for id, want := range map[string]bool{
-		"group/cheap-model":          true,
-		"group/deepseek-flash-group": true,
-		"Group/Cheap":                true,
-		"agentferry/group/cheap-model":   true,
-		"group/":                     false,
-		"groupthink/x":               false,
-		"my-group/x":                 false,
-		"openrouter/group/x":         false,
-		"glm-5":                      false,
-		"":                           false,
+		"group/cheap-model":            true,
+		"group/deepseek-flash-group":   true,
+		"Group/Cheap":                  true,
+		"agentferry/group/cheap-model": true,
+		"group/":                       false,
+		"groupthink/x":                 false,
+		"my-group/x":                   false,
+		"openrouter/group/x":           false,
+		"glm-5":                        false,
+		"":                             false,
 	} {
 		if got := agentferryOnly(id); got != want {
 			t.Errorf("agentferryOnly(%q) = %v, want %v", id, got, want)

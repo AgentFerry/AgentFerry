@@ -7,15 +7,16 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agentferry/agentferry/engine/internal/agent"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/jsonc"
-	"github.com/agentferry/agentferry/engine/internal/agent"
 )
 
-// zcodeHere makes ZCode an agent of this sandbox, as its app leaves it:
-// its v2 data and the CLI config its MCP servers and hooks are in.
+// zcodeHere makes ZCode an agent of this sandbox: its app, its v2 data
+// and the CLI config its MCP servers and hooks are in.
 func zcodeHere(t *testing.T, h, cli string) string {
 	t.Helper()
+	zcodeAppHere(t, h)
 	write(t, filepath.Join(h, ".zcode/v2/config.json"), "{}\n")
 	cfg := filepath.Join(h, ".zcode/cli/config.json")
 	write(t, cfg, cli)

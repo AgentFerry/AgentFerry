@@ -48,7 +48,7 @@ func TestModelsListMediaOnlyWhenAsked(t *testing.T) {
 		"claude-desktop": {"User-Agent": "Mozilla/5.0 (Macintosh) Claude/1.2.3 Chrome/130"},
 		"science":        {"X-Anthropic-Surface": "operon", "User-Agent": "Anthropic/JS 0.60.0"},
 		"cursor":         {"User-Agent": "Cursor-CLI/1.0"},
-		"agentferry-key":     {"Authorization": "Bearer agentferry-acme"},
+		"agentferry-key": {"Authorization": "Bearer agentferry-acme"},
 		// Cherry Studio's list has them, its text list (a paste) not
 		"cherry-text": {"User-Agent": cherryUA},
 	}

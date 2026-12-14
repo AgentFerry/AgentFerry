@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tidwall/gjson"
 	"github.com/agentferry/agentferry/engine/internal/provider"
+	"github.com/tidwall/gjson"
 )
 
 // Hermes Agent's tool_call bridge (tools/tool_search.py), as Hermes sends

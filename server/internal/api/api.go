@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/klauspost/compress/zstd"
 
@@ -48,9 +50,17 @@ type Server struct {
 	Model *llm.Client
 	// DataDir is where task definitions are stored. The server does not run them.
 	DataDir string
+	// UI is the server's own console, when this build serves one. It reads
+	// the same API from the browser and needs no other backend.
+	UI http.Handler
 
 	limitMu sync.Mutex
 	limit   *loginLimit
+
+	// idemLocks serialise two calls with one request id on this server, so
+	// the first answer is the one kept even when a retry arrives at once.
+	// The database's primary key is the second line of defence.
+	idemLocks [64]sync.Mutex
 }
 
 // loginLimitFor is the failed sign-in counter, made the first time one is
@@ -86,7 +96,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v2/sync/projects", auth(s.projects))
 	mux.HandleFunc("GET /v2/sync/sessions", auth(s.sessions))
 	mux.HandleFunc("GET /v2/sync/sessions/{agent}/{key}", auth(s.session))
+	mux.HandleFunc("GET /v2/sync/sessions/{agent}/{key}/timeline", auth(s.timeline))
 	mux.HandleFunc("GET /v2/sync/tombstones", auth(s.tombstones))
+	mux.HandleFunc("GET /v2/sync/failures", auth(s.pushFailures))
 	mux.HandleFunc("GET /v2/sync/meta", auth(s.meta))
 	mux.HandleFunc("GET /v2/sync/conflicts", auth(s.conflicts))
 	mux.HandleFunc("POST /v2/sync/share", auth(s.share))
@@ -114,7 +126,64 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v2/admin/accounts/{id}/sessions", admin(s.adminSessions))
 	mux.HandleFunc("GET /v2/admin/accounts/{id}/audit", admin(s.adminAudit))
 
-	return s.withNegotiation(mux)
+	// The console is only / and its own files. Any other path, including a
+	// mistyped API route, stays the API mux's 404 rather than an HTML page.
+	if s.UI != nil {
+		mux.Handle("GET /{$}", s.UI)
+		mux.Handle("GET /ui", s.UI)
+		mux.Handle("GET /ui/", s.UI)
+	}
+
+	return s.withRequestID(s.withNegotiation(mux))
+}
+
+// requestIDHeader names one client call. A client that retries a call sends
+// the same id, so a push is not stored twice; every answer carries it back.
+const requestIDHeader = "X-AgentFerry-Request-Id"
+
+// withRequestID gives every call an id — the client's own when it named a
+// usable one — and puts it on the answer. Errors carry it too, so a user can
+// say which request failed.
+func (s *Server) withRequestID(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		id := requestIDFrom(r)
+		if id == "" {
+			id = newRequestID()
+		}
+		rw.Header().Set(requestIDHeader, id)
+		next.ServeHTTP(rw, r)
+	})
+}
+
+// requestIDFrom is the id a client named, when it is one this server will
+// echo: short, printable ASCII, no spaces.
+func requestIDFrom(r *http.Request) string {
+	for _, h := range []string{requestIDHeader, "Idempotency-Key"} {
+		id := strings.TrimSpace(r.Header.Get(h))
+		if id == "" || len(id) > 200 {
+			continue
+		}
+		ok := true
+		for i := 0; i < len(id); i++ {
+			if c := id[i]; c < 0x21 || c > 0x7e {
+				ok = false
+				break
+			}
+		}
+		if ok {
+			return id
+		}
+	}
+	return ""
+}
+
+// newRequestID names one call when the client named none.
+func newRequestID() string {
+	var b [12]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return fmt.Sprint(time.Now().UnixNano())
+	}
+	return hex.EncodeToString(b[:])
 }
 
 // features are what this server's protocol offers; a client works by the
@@ -290,18 +359,70 @@ func writeJSON(rw http.ResponseWriter, code int, v any) {
 	}
 }
 
-// writeErr is {"error": message}, with the status.
+// writeErr is {"error": message}, with the status, and the fields a client
+// uses to decide what to do: a stable code, whether repeating the call can
+// help, and the request id the answer belongs to. error stays for clients
+// that only read it.
 func writeErr(rw http.ResponseWriter, code int, msg string) {
-	writeJSON(rw, code, map[string]string{"error": msg})
+	c, retry := errCodeOf(code)
+	writeErrCode(rw, code, c, msg, retry)
+}
+
+// writeErrCode is writeErr with a code of the handler's own.
+func writeErrCode(rw http.ResponseWriter, status int, code, msg string, retry bool) {
+	writeJSON(rw, status, map[string]any{
+		"error":      msg,
+		"code":       code,
+		"request_id": rw.Header().Get(requestIDHeader),
+		"retryable":  retry,
+	})
+}
+
+// errCodeOf names a status's failure: the machine-readable code a client
+// branches on, and whether the same call may be tried again.
+func errCodeOf(status int) (code string, retry bool) {
+	switch status {
+	case http.StatusBadRequest:
+		return "invalid_request", false
+	case http.StatusUnauthorized:
+		return "unauthorized", false
+	case http.StatusForbidden:
+		return "forbidden", false
+	case http.StatusNotFound:
+		return "not_found", false
+	case http.StatusConflict:
+		return "conflict", false
+	case http.StatusRequestEntityTooLarge:
+		return "too_large", false
+	case http.StatusUnsupportedMediaType:
+		return "unsupported_media_type", false
+	case http.StatusUpgradeRequired:
+		return "upgrade_required", false
+	case http.StatusTooManyRequests:
+		return "rate_limited", true
+	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return "unavailable", true
+	}
+	if status >= 500 {
+		return "internal", true
+	}
+	return "error", false
 }
 
 // readJSON decodes a request body of at most max bytes into v. A client that
 // negotiated the zstd feature may send it compressed, saying so in
 // Content-Encoding; the limit is on what the JSON comes to either way.
 func readJSON(rw http.ResponseWriter, r *http.Request, max int64, v any) bool {
+	_, ok := readJSONDigest(rw, r, max, v)
+	return ok
+}
+
+// readJSONDigest is readJSON and the SHA-256 of the request's JSON, which a
+// push keeps with its request id so a retry can be told from a new request.
+func readJSONDigest(rw http.ResponseWriter, r *http.Request, max int64, v any) (string, bool) {
 	if r.Body == nil {
 		writeErr(rw, http.StatusBadRequest, "the request has no body")
-		return false
+		return "", false
 	}
 	var body io.Reader = http.MaxBytesReader(rw, r.Body, max)
 	switch enc := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Encoding"))); enc {
@@ -310,31 +431,32 @@ func readJSON(rw http.ResponseWriter, r *http.Request, max int64, v any) bool {
 		zr, err := zstd.NewReader(body)
 		if err != nil {
 			writeErr(rw, http.StatusBadRequest, "the compressed request doesn't parse: "+err.Error())
-			return false
+			return "", false
 		}
 		defer zr.Close()
 		body = zr
 	default:
 		writeErr(rw, http.StatusUnsupportedMediaType, "the request can be sent plain or compressed with zstd")
-		return false
+		return "", false
 	}
 	data, err := io.ReadAll(io.LimitReader(body, max+1))
 	if err != nil {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {
 			writeErr(rw, http.StatusRequestEntityTooLarge, "the request is larger than this server takes")
-			return false
+			return "", false
 		}
 		writeErr(rw, http.StatusBadRequest, "the request couldn't be read: "+err.Error())
-		return false
+		return "", false
 	}
 	if int64(len(data)) > max {
 		writeErr(rw, http.StatusRequestEntityTooLarge, "the request is larger than this server takes")
-		return false
+		return "", false
 	}
 	if err := json.Unmarshal(data, v); err != nil {
 		writeErr(rw, http.StatusBadRequest, "the request doesn't parse: "+err.Error())
-		return false
+		return "", false
 	}
-	return true
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:]), true
 }

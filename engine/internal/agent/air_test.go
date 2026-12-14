@@ -73,7 +73,7 @@ func TestAirAddsAgentFerryAgent(t *testing.T) {
 	}
 	cfg := filepath.Join(dir, "agentferry-opencode.json")
 	for k, v := range map[string]string{
-		"agent_servers.Goose.command":              "goose",
+		"agent_servers.Goose.command":                  "goose",
 		"agent_servers.AgentFerry.command":             "/opt/bin/opencode",
 		"agent_servers.AgentFerry.args.0":              "acp",
 		"agent_servers.AgentFerry.env.OPENCODE_CONFIG": cfg,
@@ -83,9 +83,9 @@ func TestAirAddsAgentFerryAgent(t *testing.T) {
 		}
 	}
 	for k, v := range map[string]string{
-		"model":                           "agentferry/fake/m1",
-		"small_model":                     "agentferry/fake/m1",
-		"enabled_providers":               `["agentferry"]`,
+		"model":                               "agentferry/fake/m1",
+		"small_model":                         "agentferry/fake/m1",
+		"enabled_providers":                   `["agentferry"]`,
 		"provider.agentferry.options.baseURL": gatewayV1(),
 		"provider.agentferry.options.apiKey":  "agentferry",
 		"provider.agentferry.npm":             "@ai-sdk/openai-compatible",

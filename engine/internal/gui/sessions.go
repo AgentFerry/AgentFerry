@@ -532,7 +532,7 @@ func sessionRoutes(mux *http.ServeMux, w Windows) {
 				return
 			}
 		}
-		writeJSON(rw, map[string]any{"agent": c.Agent, "id": c.ID, "command": c.Command})
+		writeJSON(rw, map[string]any{"agent": c.Agent, "id": c.ID, "command": c.Command, "restart": c.Restart})
 	})
 }
 

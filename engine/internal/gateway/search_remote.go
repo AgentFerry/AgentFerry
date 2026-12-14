@@ -28,7 +28,7 @@ const SearchingHeader = "X-AgentFerry-Searching"
 
 // Web search as a Remote agentferry's list says it.
 const (
-	searchNative = "native"
+	searchNative     = "native"
 	searchAgentFerry = "agentferry"
 )
 

@@ -108,7 +108,7 @@ func TestAgyGeminiKeyOnlyWhenAgyUsesIt(t *testing.T) {
 		"other provider": {`{"modelProvider": "vertex"}`, map[string]string{"GEMINI_API_KEY": "AIzaSy-other"}, false},
 		"empty":          {" ", map[string]string{"GEMINI_API_KEY": "AIzaSy-other"}, false},
 		"no key":         {`{"modelProvider": "gemini"}`, nil, true},
-		"agentferry":         {`{"modelProvider": "gemini"}`, map[string]string{"GEMINI_API_KEY": "mp-agy", "GOOGLE_GEMINI_BASE_URL": "agentferry"}, true},
+		"agentferry":     {`{"modelProvider": "gemini"}`, map[string]string{"GEMINI_API_KEY": "mp-agy", "GOOGLE_GEMINI_BASE_URL": "agentferry"}, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			agyImportHome(t, c.settings)

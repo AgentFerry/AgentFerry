@@ -22,6 +22,7 @@ import (
 	"github.com/agentferry/agentferry/server/internal/llm"
 	"github.com/agentferry/agentferry/server/internal/password"
 	"github.com/agentferry/agentferry/server/internal/store"
+	"github.com/agentferry/agentferry/server/internal/webui"
 )
 
 // version is set at build time: -ldflags "-X main.version=…", so a client can
@@ -81,6 +82,7 @@ func main() {
 			Embedder:     embed.New(cfg.Embedding.URL, cfg.Embedding.Model, cfg.Embedding.Key),
 			Model:        llm.New(cfg.LLM.URL, cfg.LLM.Model, cfg.LLM.Key),
 			DataDir:      cfg.DataDir,
+			UI:           webui.Handler(),
 		}).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       2 * time.Minute,

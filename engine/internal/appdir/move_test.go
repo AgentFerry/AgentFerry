@@ -148,11 +148,11 @@ func TestMoveTargetRefused(t *testing.T) {
 	os.MkdirAll(filepath.Join(disk, MoveName), 0o755)
 	os.WriteFile(filepath.Join(disk, MoveName, "theirs.txt"), []byte("x"), 0o600)
 	for name, dir := range map[string]string{
-		"has files":     disk,
+		"has files":         disk,
 		"agentferry's own":  filepath.Join(cfg, "skills"),
 		"agentferry itself": cfg,
-		"relative":      "ssd",
-		"not there":     filepath.Join(disk, "gone"),
+		"relative":          "ssd",
+		"not there":         filepath.Join(disk, "gone"),
 	} {
 		if root, err := Target(dir); err == nil {
 			t.Errorf("%s: Target(%s) = %s, want refused", name, dir, root)

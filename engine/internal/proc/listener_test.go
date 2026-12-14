@@ -69,27 +69,27 @@ func evalPath(p string) string {
 func TestIsAgentFerry(t *testing.T) {
 	for path, want := range map[string]bool{
 		"/Applications/AgentFerry.app/Contents/MacOS/agentferry": true,
-		"/usr/local/bin/agentferry":                          true,
+		"/usr/local/bin/agentferry":                              true,
 		`C:\Users\u\AppData\Local\agentferry\agentferry.exe`:     true,
 		`C:\Users\u\AppData\Local\agentferry\agentferry.exe.old`: true,
 		// an update that finds .old still held leaves the running exe at
 		// .old-2, the name it holds the gateway port under
 		`C:\Users\u\AppData\Local\agentferry\agentferry.exe.old-2`: true,
 		`C:\Users\u\AppData\Local\agentferry\agentferry.exe.old-3`: true,
-		"/home/u/agentferry.old-2":                             true,
-		"/home/u/dial.old-4":                               true,
+		"/home/u/agentferry.old-2":                                 true,
+		"/home/u/dial.old-4":                                       true,
 		// the numbered suffix is an update's, not another program's
-		`C:\Users\u\other-server.old-2`: false,
-		`C:\Users\u\agentferry.old-backup`:  false,
-		"/home/u/.local/bin/dial":       true,
+		`C:\Users\u\other-server.old-2`:    false,
+		`C:\Users\u\agentferry.old-backup`: false,
+		"/home/u/.local/bin/dial":          true,
 		// the program a wrapper script named agentferry runs (acezan)
-		"/root/.local/bin/agentferry.real":    true,
-		"/opt/agentferry-dev":                 true,
-		"/usr/bin/python3":                false,
-		"/usr/bin/agentferrys":                false,
-		"/tmp/other-server":               false,
-		`C:\Windows\System32\svchost.exe`: false,
-		"":                                false,
+		"/root/.local/bin/agentferry.real": true,
+		"/opt/agentferry-dev":              true,
+		"/usr/bin/python3":                 false,
+		"/usr/bin/agentferrys":             false,
+		"/tmp/other-server":                false,
+		`C:\Windows\System32\svchost.exe`:  false,
+		"":                                 false,
 	} {
 		if IsAgentFerry(path) != want {
 			t.Errorf("IsAgentFerry(%q) = %v", path, !want)
@@ -108,7 +108,7 @@ func TestIsForwarder(t *testing.T) {
 		`C:\Windows\System32\wslrelay.exe`:                                true,
 		"/opt/homebrew/bin/limactl":                                       true,
 		"/usr/libexec/podman/gvproxy":                                     true,
-		"/Applications/AgentFerry.app/Contents/MacOS/agentferry":                  false,
+		"/Applications/AgentFerry.app/Contents/MacOS/agentferry":          false,
 		"/usr/bin/python3":                                                false,
 		"/tmp/other-server":                                               false,
 		"":                                                                false,

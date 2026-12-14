@@ -70,18 +70,18 @@ func TestSkillsFolderReadOnceForOldCopies(t *testing.T) {
 
 func TestOldOf(t *testing.T) {
 	for n, want := range map[string]string{
-		".pdf.agentferry-old":                "pdf",
-		".pdf.agentferry-old-12":             "pdf",
+		".pdf.agentferry-old":                    "pdf",
+		".pdf.agentferry-old-12":                 "pdf",
 		".a.agentferry-old.agentferry-old":       "a.agentferry-old",
 		".a.agentferry-old.agentferry-old-3":     "a.agentferry-old",
-		".pdf.agentferry-old-":               "",
-		".pdf.agentferry-old-x":              "",
-		".pdf.agentferry-older":              "",
-		"pdf.agentferry-old":                 "",
-		"..agentferry-old":                   "",
-		".pdf.agentferry-next":               "",
-		".中文.agentferry-old-1":               "中文",
-		".skill-03.agentferry-old-2":         "skill-03",
+		".pdf.agentferry-old-":                   "",
+		".pdf.agentferry-old-x":                  "",
+		".pdf.agentferry-older":                  "",
+		"pdf.agentferry-old":                     "",
+		"..agentferry-old":                       "",
+		".pdf.agentferry-next":                   "",
+		".中文.agentferry-old-1":                   "中文",
+		".skill-03.agentferry-old-2":             "skill-03",
 		".skill-03.agentferry-old-2.agentferry-": "",
 	} {
 		got, ok := oldOf(n)

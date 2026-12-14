@@ -1,6 +1,7 @@
 package projectfork
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,6 +21,11 @@ func emptyHome(t *testing.T) string {
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(h, ".claude"))
 	t.Setenv("CODEX_HOME", filepath.Join(h, ".codex"))
 	t.Setenv("QWEN_HOME", filepath.Join(h, ".qwen"))
+	// Claude Desktop's folders too: a test that ferries to it must not
+	// write into the computer's own Desktop data.
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
+	t.Setenv("APPDATA", filepath.Join(h, "AppData", "Roaming"))
+	t.Setenv("LOCALAPPDATA", filepath.Join(h, "AppData", "Local"))
 	return h
 }
 
@@ -163,6 +169,178 @@ func TestFullImportResumesAndKeepsTheSource(t *testing.T) {
 	}
 	if err := again.Tally.Balanced(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestFullImportToASecondAgentIsNotAResume(t *testing.T) {
+	home := emptyHome(t)
+	dir := filepath.Join(t.TempDir(), "app")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "CLAUDE.md"), []byte("rules\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	when := time.Date(2024, 3, 2, 4, 5, 6, 0, time.UTC)
+	req := Request{
+		Dir: dir, From: "claude", To: "gemini", Home: home, Full: true,
+		Sessions: []FerrySession{
+			{Agent: "claude", ID: "s-1", Title: "One", At: when},
+			{Agent: "claude", ID: "s-2", Title: "Two", At: when.Add(time.Minute)},
+		},
+	}
+	var to []string
+	write := func(rel Relay) (Session, error) {
+		to = append(to, rel.ID)
+		return Session{Agent: "x", ID: "new-" + rel.ID}, nil
+	}
+	if _, err := Apply(req, write); err != nil {
+		t.Fatal(err)
+	}
+	req.To = "codex"
+	if _, err := Apply(req, write); err != nil {
+		t.Fatal(err)
+	}
+	if len(to) != 4 {
+		t.Fatalf("carried %v, want both sessions for each target", to)
+	}
+}
+
+func TestUndoCarriesTheConversationsAgain(t *testing.T) {
+	home := emptyHome(t)
+	dir := filepath.Join(t.TempDir(), "app")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "CLAUDE.md"), []byte("rules\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	req := Request{
+		Dir: dir, From: "claude", To: "gemini", Home: home, Full: true,
+		Sessions: []FerrySession{{Agent: "claude", ID: "s-1", Title: "One"}},
+	}
+	calls := 0
+	write := func(rel Relay) (Session, error) {
+		calls++
+		return Session{Agent: "gemini", ID: "new-" + rel.ID}, nil
+	}
+	if _, err := Apply(req, write); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 {
+		t.Fatalf("calls %d, want 1", calls)
+	}
+	if _, err := Undo(dir, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Apply(req, write); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 {
+		t.Fatalf("calls %d after undo, want the conversation carried again", calls)
+	}
+}
+
+// A batch file from before the state was kept by target belongs to the
+// newest ferry's target. A Claude Desktop ferry of that age is not believed:
+// it wrote the store the Code tab does not read.
+func TestABareBatchFileBelongsToTheNewestFerrysTarget(t *testing.T) {
+	for _, lastTo := range []string{"gemini", "claude-desktop"} {
+		t.Run(lastTo, func(t *testing.T) {
+			home := emptyHome(t)
+			// a Desktop ferry writes into Desktop's data folder, which this
+			// test must keep in the temporary home
+			old := desktopdir.OS
+			t.Cleanup(func() { desktopdir.OS = old })
+			desktopdir.OS = "linux"
+			t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+			if lastTo == "claude-desktop" {
+				seedDesktopAccount(t, home, "linux")
+			}
+			dir := filepath.Join(t.TempDir(), "app")
+			forks := filepath.Join(dir, ".agentferry", "forks")
+			if err := os.MkdirAll(forks, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "CLAUDE.md"), []byte("rules\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			manifest := `{"id":"20240101-000000","at":"2024-01-01T00:00:00Z","dir":` + strconvQuote(dir) + `,"from":"claude","to":"` + lastTo + `"}`
+			if err := os.WriteFile(filepath.Join(forks, "20240101-000000.json"), []byte(manifest), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, ".agentferry", "ferry-batch.json"), []byte("[\"s-1\"]\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			calls := 0
+			_, err := Apply(Request{
+				Dir: dir, From: "claude", To: lastTo, Home: home, Full: true,
+				Sessions: []FerrySession{{Agent: "claude", ID: "s-1", Title: "One"}},
+			}, func(rel Relay) (Session, error) {
+				calls++
+				return Session{Agent: lastTo, ID: "new-" + rel.ID}, nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := 0
+			if lastTo == "claude-desktop" {
+				want = 1
+			}
+			if calls != want {
+				t.Fatalf("carried %d sessions, want %d", calls, want)
+			}
+		})
+	}
+}
+
+// The batch file keeps one list per target, so an undo takes back only the
+// target it undid.
+func TestBatchFileKeepsOneListPerTarget(t *testing.T) {
+	home := emptyHome(t)
+	dir := filepath.Join(t.TempDir(), "app")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "CLAUDE.md"), []byte("rules\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	req := Request{
+		Dir: dir, From: "claude", To: "gemini", Home: home, Full: true,
+		Sessions: []FerrySession{{Agent: "claude", ID: "s-1", Title: "One"}},
+	}
+	write := func(rel Relay) (Session, error) { return Session{Agent: rel.ID, ID: "new-" + rel.ID}, nil }
+	if _, err := Apply(req, write); err != nil {
+		t.Fatal(err)
+	}
+	req.To = "codex"
+	if _, err := Apply(req, write); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, ".agentferry", "ferry-batch.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var state map[string][]string
+	if err := json.Unmarshal(b, &state); err != nil {
+		t.Fatal(err)
+	}
+	if len(state["gemini"]) != 1 || len(state["codex"]) != 1 {
+		t.Fatalf("batch %s, want one list for each target", b)
+	}
+	if _, err := Undo(dir, ""); err != nil {
+		t.Fatal(err)
+	}
+	b, err = os.ReadFile(filepath.Join(dir, ".agentferry", "ferry-batch.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	state = nil
+	if err := json.Unmarshal(b, &state); err != nil {
+		t.Fatal(err)
+	}
+	if len(state["codex"]) != 0 || len(state["gemini"]) != 1 {
+		t.Fatalf("after undo %s, want only the other target's list", b)
 	}
 }
 
@@ -411,6 +589,9 @@ func TestFerryNoteUsesTheOverrideTheAgentReads(t *testing.T) {
 
 func TestEveryOfferedProjectFerryReadsBack(t *testing.T) {
 	home := emptyHome(t)
+	old := desktopdir.OS
+	t.Cleanup(func() { desktopdir.OS = old })
+	desktopdir.OS = "linux"
 	seedDesktopAccount(t, home, "linux")
 	// Every agent the project page can offer. A receiver must read back.
 	// An agent left out of CanReceiveProject is not offered a project ferry.
@@ -572,6 +753,9 @@ func TestClaudeDesktopProjectIsReadBack(t *testing.T) {
 			}
 			if !got.Project || got.Official == nil {
 				t.Fatalf("official %+v", got.Official)
+			}
+			if !got.Restart {
+				t.Fatal("Desktop reads its list at start, so the answer must ask for a restart")
 			}
 			listed, err := ReadOfficial(home, "claude-desktop")
 			if err != nil || !officialHas(listed, dir) {

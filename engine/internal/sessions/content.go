@@ -46,6 +46,11 @@ type Part struct {
 	// Args is a tool call's full input. Text may be shortened for display;
 	// Args is not.
 	Args string `json:"args,omitempty"`
+	// CallID is the id a tool call and its result share, when the file names
+	// one: Claude Code's tool_use id, Codex's call_id, Kimi's toolCallId. A
+	// reader that doesn't know it leaves it empty, and a carry pairs its
+	// result with the oldest call still waiting for one.
+	CallID string `json:"call_id,omitempty"`
 	// Raw is what the user typed when the file also kept the text the
 	// model was sent (Text). Search reads Raw first.
 	Raw string `json:"raw,omitempty"`
@@ -223,12 +228,14 @@ func FindCall(session string, from, to, at time.Time) (Call, bool) {
 // ---- Claude Code
 
 type ccBlock struct {
-	Type     string          `json:"type"`
-	Text     string          `json:"text"`
-	Thinking string          `json:"thinking"`
-	Name     string          `json:"name"`
-	Input    json.RawMessage `json:"input"`
-	Content  json.RawMessage `json:"content"`
+	Type      string          `json:"type"`
+	Text      string          `json:"text"`
+	Thinking  string          `json:"thinking"`
+	Name      string          `json:"name"`
+	Input     json.RawMessage `json:"input"`
+	Content   json.RawMessage `json:"content"`
+	ID        string          `json:"id"`
+	ToolUseID string          `json:"tool_use_id"`
 }
 
 // claudeContent reads the lines from where the call was asked to where it ended:
@@ -334,9 +341,9 @@ func claudeParts(raw json.RawMessage, role string) []Part {
 		case "thinking":
 			p = Part{Role: role, Kind: "thinking", Text: b.Thinking}
 		case "tool_use":
-			p = Part{Role: role, Kind: "tool_use", Name: b.Name, Text: pretty(b.Input)}
+			p = Part{Role: role, Kind: "tool_use", Name: b.Name, Text: pretty(b.Input), Args: string(b.Input), CallID: b.ID}
 		case "tool_result":
-			p = Part{Role: "tool", Kind: "tool_result", Text: resultText(b.Content)}
+			p = Part{Role: "tool", Kind: "tool_result", Text: resultText(b.Content), CallID: b.ToolUseID}
 		case "image":
 			p = noteImage(rawb, Part{Role: role, Kind: "image", Text: "[image]"})
 		default:
@@ -476,6 +483,7 @@ func codexContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part)
 				Name      string            `json:"name"`
 				Arguments string            `json:"arguments"`
 				Input     string            `json:"input"`
+				CallID    string            `json:"call_id"`
 				Output    json.RawMessage   `json:"output"`
 				Content   []json.RawMessage `json:"content"`
 				Summary   []struct {
@@ -521,17 +529,18 @@ func codexContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part)
 			}
 			return add(false, Part{Role: "assistant", Kind: "thinking", Text: strings.Join(s, "\n\n")})
 		case "function_call":
-			return add(false, Part{Role: "assistant", Kind: "tool_use", Name: p.Name, Text: pretty(json.RawMessage(p.Arguments))})
+			return add(false, Part{Role: "assistant", Kind: "tool_use", Name: p.Name, Text: pretty(json.RawMessage(p.Arguments)), Args: p.Arguments, CallID: p.CallID})
 		case "custom_tool_call":
-			return add(false, Part{Role: "assistant", Kind: "tool_use", Name: p.Name, Text: p.Input})
+			return add(false, Part{Role: "assistant", Kind: "tool_use", Name: p.Name, Text: p.Input, Args: p.Input, CallID: p.CallID})
 		case "local_shell_call":
-			return add(false, Part{Role: "assistant", Kind: "tool_use", Name: "shell", Text: strings.Join(p.Action.Command, " ")})
+			return add(false, Part{Role: "assistant", Kind: "tool_use", Name: "shell", Text: strings.Join(p.Action.Command, " "), Args: strings.Join(p.Action.Command, " "), CallID: p.CallID})
 		case "function_call_output", "custom_tool_call_output":
 			var blocks []json.RawMessage
 			if json.Unmarshal(p.Output, &blocks) == nil && len(blocks) > 0 {
 				parts := codexBlocks("tool", blocks)
 				if len(parts) > 0 {
 					for _, part := range parts {
+						part.CallID = p.CallID
 						if !add(true, part) {
 							return false
 						}
@@ -539,7 +548,7 @@ func codexContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part)
 					return true
 				}
 			}
-			return add(true, Part{Role: "tool", Kind: "tool_result", Text: codexOutput(p.Output)})
+			return add(true, Part{Role: "tool", Kind: "tool_result", Text: codexOutput(p.Output), CallID: p.CallID})
 		default:
 			if p.Type != "" {
 				return add(false, Part{Kind: "unknown", Name: p.Type, Extra: string(b)})

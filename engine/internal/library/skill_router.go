@@ -60,11 +60,11 @@ import (
 	"sync/atomic"
 	"unicode"
 
-	"github.com/tidwall/jsonc"
 	"github.com/agentferry/agentferry/engine/internal/capre"
 	"github.com/agentferry/agentferry/engine/internal/edit"
 	"github.com/agentferry/agentferry/engine/internal/sessions"
 	"github.com/agentferry/agentferry/engine/internal/settings"
+	"github.com/tidwall/jsonc"
 )
 
 // RouterSkill is the name of the one skill the router gives an agent,
@@ -134,7 +134,7 @@ func (l *Library) checkRouterName(name string, targets []*Target) error {
 		if t.Skills == "" || t.Gone {
 			continue
 		}
-		p := filepath.Join(t.Skills, name)
+		p := skillEntry(t, name)
 		if _, err := os.Lstat(p); err == nil && !routerEntry(p) {
 			return fmt.Errorf("skill router name %q: %s has a skill called that (%s)", name, t.Agent.Name, p)
 		}

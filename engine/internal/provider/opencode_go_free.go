@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/tidwall/gjson"
 	"github.com/agentferry/agentferry/engine/internal/lazyre"
+	"github.com/tidwall/gjson"
 )
 
 // OpenCode's two gateways serve different free models. Zen's free tier

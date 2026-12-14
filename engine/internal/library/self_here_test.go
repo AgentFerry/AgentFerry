@@ -126,10 +126,10 @@ func TestUsersOwnServerStaysAsItIs(t *testing.T) {
 	otherBuild := filepath.Join(h, "dev", "agentferry-dev")
 	write(t, otherBuild, "")
 	mine := map[string]string{
-		"gone-tool":    `C:\Users\me\tools\imagetool.exe`, // mcp image, but not agentferry
-		"agentferry-cli":   `C:\Users\me\tools\agentferry-helper.exe`,
-		"pinned-build": otherBuild,
-		"npx-server":   "npx",
+		"gone-tool":      `C:\Users\me\tools\imagetool.exe`, // mcp image, but not agentferry
+		"agentferry-cli": `C:\Users\me\tools\agentferry-helper.exe`,
+		"pinned-build":   otherBuild,
+		"npx-server":     "npx",
 	}
 	seedLibrary(t,
 		Server{Name: "gone-tool", Transport: "stdio", Command: mine["gone-tool"], Args: []string{"mcp", "image"}, Agents: []string{"codex"}},

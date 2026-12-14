@@ -35,6 +35,14 @@ type KnowledgeChunk struct {
 	EmbeddingModel string
 }
 
+// IdempotentPush is one push answer that was kept, so a client that repeats
+// the same request id gets it again instead of a second push.
+type IdempotentPush struct {
+	Fingerprint string
+	Status      int
+	Body        []byte
+}
+
 // Store is one account's data, reached by the API.
 type Store interface {
 	// Close gives back what the store holds.
@@ -72,6 +80,18 @@ type Store interface {
 
 	// What clients pushed.
 	Push(ctx context.Context, accountID, deviceID string, p proto.Push) (proto.PushResult, error)
+	// IdempotentPush is the answer kept for a request id, when this account
+	// has already had one. found is false after the retention window.
+	IdempotentPush(ctx context.Context, accountID, key string) (out IdempotentPush, found bool, err error)
+	// SaveIdempotentPush keeps a push's answer under its request id. The
+	// first answer for an id is the one that stays.
+	SaveIdempotentPush(ctx context.Context, accountID, key string, out IdempotentPush) error
+	// RecordPushFailures keeps the items a push carried that were not valid,
+	// so a failure is visible after the client's answer is gone. It never
+	// fails the push itself.
+	RecordPushFailures(ctx context.Context, accountID, deviceID string, failures []proto.PushFailure) error
+	// PushFailures is what was recently not stored, newest first.
+	PushFailures(ctx context.Context, accountID string, limit int) ([]proto.PushFailureRecord, error)
 	// Tombstones is what was removed from the account's computers after since
 	// (all of it when since is zero), so a client can drop the copies it took.
 	Tombstones(ctx context.Context, accountID string, since time.Time) ([]proto.Tombstone, error)
@@ -91,6 +111,9 @@ type Store interface {
 	// Session is one pushed session, payload included.
 	Session(ctx context.Context, accountID, deviceID, agent, key string) (proto.Session, error)
 	SessionByID(ctx context.Context, accountID, id string) (proto.Session, error)
+	// Timeline is one conversation as every computer of the account holds
+	// it, merged for reading. It reads only; no copy is changed.
+	Timeline(ctx context.Context, accountID, agent, key string) (proto.Timeline, error)
 
 	// Shares: the user's own handing of items between devices.
 	Share(ctx context.Context, accountID, fromDevice string, s proto.Share) (int, error)

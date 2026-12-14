@@ -84,11 +84,11 @@ done
 		return ""
 	}
 	for what, want := range map[string]string{
-		"call-search: search the web for agentferry": "mcp__agentferry__agentferry-web-search__web_search",
-		"call-browser: click the button":         "mcp__agentferry__agentferry-browser__browser_click",
-		"call-fetch: fetch github.com/agentferry/agentferry":         "WebFetch",
-		"call-linear: read issue MAG-1":          "mcp__linear__get_issue",
-		"read a file":                            "Read",
+		"call-search: search the web for agentferry":         "mcp__agentferry__agentferry-web-search__web_search",
+		"call-browser: click the button":                     "mcp__agentferry__agentferry-browser__browser_click",
+		"call-fetch: fetch github.com/agentferry/agentferry": "WebFetch",
+		"call-linear: read issue MAG-1":                      "mcp__linear__get_issue",
+		"read a file":                                        "Read",
 	} {
 		if got := call(what); got != want {
 			t.Errorf("%s: the client is handed a call of %q, want %q", what, got, want)

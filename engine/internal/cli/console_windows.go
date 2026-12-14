@@ -4,8 +4,8 @@ import (
 	"os"
 	"syscall"
 
-	"github.com/charmbracelet/lipgloss"
 	"github.com/agentferry/agentferry/engine/internal/update"
+	"github.com/charmbracelet/lipgloss"
 )
 
 // The desktop build is linked as a GUI program so double-clicking it opens

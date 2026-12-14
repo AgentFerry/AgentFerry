@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/agentferry/agentferry/server/internal/proto"
+	"github.com/agentferry/agentferry/server/internal/timeline"
 )
 
 // PG is the server's Postgres store.
@@ -278,9 +279,16 @@ func (p *PG) TouchDevice(ctx context.Context, deviceID string) error {
 }
 
 func (p *PG) Devices(ctx context.Context, accountID string) ([]proto.Device, error) {
+	// What each computer pushed is counted here, so the client's device list
+	// says which computer is behind without a second call.
 	rows, err := p.pool.Query(ctx,
-		`select id::text, name, platform, created_at, last_seen_at, revoked
-		 from devices where account_id = $1 order by created_at`, accountID)
+		`select d.id::text, d.name, d.platform, d.created_at, d.last_seen_at, d.revoked,
+		        (select count(*) from sessions s where s.account_id = d.account_id and s.device_id = d.id),
+		        (select count(*) from projects pr where pr.account_id = d.account_id and pr.device_id = d.id),
+		        (select coalesce(sum(s.bytes), 0) from sessions s where s.account_id = d.account_id and s.device_id = d.id),
+		        (select max(s.pushed_at) from sessions s where s.account_id = d.account_id and s.device_id = d.id),
+		        (select max(s.last_at) from sessions s where s.account_id = d.account_id and s.device_id = d.id)
+		 from devices d where d.account_id = $1 order by d.created_at`, accountID)
 	if err != nil {
 		return nil, err
 	}
@@ -288,8 +296,16 @@ func (p *PG) Devices(ctx context.Context, accountID string) ([]proto.Device, err
 	out := []proto.Device{}
 	for rows.Next() {
 		var d proto.Device
-		if err := rows.Scan(&d.ID, &d.Name, &d.Platform, &d.CreatedAt, &d.LastSeenAt, &d.Revoked); err != nil {
+		var lastPush, lastSession *time.Time
+		if err := rows.Scan(&d.ID, &d.Name, &d.Platform, &d.CreatedAt, &d.LastSeenAt, &d.Revoked,
+			&d.Sessions, &d.Projects, &d.Bytes, &lastPush, &lastSession); err != nil {
 			return nil, err
+		}
+		if lastPush != nil {
+			d.LastPush = *lastPush
+		}
+		if lastSession != nil {
+			d.LastSession = *lastSession
 		}
 		out = append(out, d)
 	}
@@ -455,6 +471,114 @@ func (p *PG) Push(ctx context.Context, accountID, deviceID string, in proto.Push
 		out.Removed++
 	}
 	return out, tx.Commit(ctx)
+}
+
+// IdempotentPush is the answer kept for a request id: the fingerprint of the
+// request that made it, its status and its body. A row older than the
+// retention window is not an answer any more.
+func (p *PG) IdempotentPush(ctx context.Context, accountID, key string) (IdempotentPush, bool, error) {
+	var out IdempotentPush
+	var body []byte
+	err := p.pool.QueryRow(ctx,
+		`select fingerprint, status, body from idempotent_pushes
+		 where account_id = $1 and key = $2 and created_at > $3`,
+		accountID, key, time.Now().Add(-proto.IdempotencyRetention)).
+		Scan(&out.Fingerprint, &out.Status, &body)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return out, false, nil
+	}
+	if err != nil {
+		return out, false, err
+	}
+	out.Body = body
+	return out, true, nil
+}
+
+// SaveIdempotentPush keeps a push's answer under its request id. The first
+// answer for an id stays: two requests racing with one id cannot overwrite
+// each other's answer. Answers past their window are pruned here, so the
+// table does not grow forever.
+func (p *PG) SaveIdempotentPush(ctx context.Context, accountID, key string, out IdempotentPush) error {
+	body := out.Body
+	if len(body) == 0 {
+		body = []byte(`{}`)
+	}
+	// An answer past its window is no longer an answer: its row would also
+	// keep the same request id from being answered again, so prune first.
+	if _, err := p.pool.Exec(ctx,
+		`delete from idempotent_pushes where account_id = $1 and created_at < $2`,
+		accountID, time.Now().Add(-proto.IdempotencyRetention)); err != nil {
+		return err
+	}
+	if _, err := p.pool.Exec(ctx,
+		`insert into idempotent_pushes (account_id, key, fingerprint, status, body)
+		 values ($1, $2, $3, $4, $5)
+		 on conflict (account_id, key) do nothing`,
+		accountID, key, out.Fingerprint, out.Status, body); err != nil {
+		return err
+	}
+	return nil
+}
+
+// RecordPushFailures keeps the items a push carried that were not valid.
+// Only the metadata and the reason are kept, never the payload; the client
+// still has that, and the copy here must not become a second archive of
+// something the user was told was not stored.
+func (p *PG) RecordPushFailures(ctx context.Context, accountID, deviceID string, failures []proto.PushFailure) error {
+	if len(failures) == 0 {
+		return nil
+	}
+	if len(failures) > 500 {
+		failures = failures[:500]
+	}
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx,
+		`delete from push_failures where account_id = $1 and created_at < $2`,
+		accountID, time.Now().Add(-proto.PushFailureRetention)); err != nil {
+		return err
+	}
+	for _, f := range failures {
+		detail := f.Detail
+		if len(detail) > 2000 {
+			detail = detail[:2000]
+		}
+		if _, err := tx.Exec(ctx,
+			`insert into push_failures (account_id, device_id, kind, agent, key, reason, detail)
+			 values ($1, $2, $3, $4, $5, $6, $7)`,
+			accountID, deviceID, f.Kind, f.Agent, f.Key, f.Reason, detail); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+// PushFailures is what a push carried and this server would not store,
+// newest first. device is the computer that sent it.
+func (p *PG) PushFailures(ctx context.Context, accountID string, limit int) ([]proto.PushFailureRecord, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	rows, err := p.pool.Query(ctx,
+		`select kind, agent, key, reason, detail, device_id::text, created_at
+		 from push_failures where account_id = $1
+		 order by created_at desc, id desc limit $2`, accountID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []proto.PushFailureRecord{}
+	for rows.Next() {
+		var r proto.PushFailureRecord
+		if err := rows.Scan(&r.Kind, &r.Agent, &r.Key, &r.Reason, &r.Detail, &r.Device, &r.At); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
 
 // mergeParts appends a continuation's parts to the payload the server holds:
@@ -728,6 +852,41 @@ func (p *PG) SessionByID(ctx context.Context, accountID, id string) (proto.Sessi
 		return s, ErrNotFound
 	}
 	return s, err
+}
+
+// Timeline reads every computer's copy of one conversation and merges them
+// for display. The copies stay as they were pushed; the merge is an answer,
+// not a row.
+func (p *PG) Timeline(ctx context.Context, accountID, agent, key string) (proto.Timeline, error) {
+	rows, err := p.pool.Query(ctx,
+		`select s.device_id::text, coalesce(d.name, ''), s.title, coalesce(s.hash, ''),
+		        s.last_at, s.pushed_at, s.payload
+		 from sessions s left join devices d on d.id = s.device_id
+		 where s.account_id = $1 and s.agent = $2 and s.key = $3
+		 order by d.name, s.device_id`, accountID, agent, key)
+	if err != nil {
+		return proto.Timeline{}, err
+	}
+	defer rows.Close()
+	copies := []timeline.Copy{}
+	for rows.Next() {
+		var c timeline.Copy
+		var last *time.Time
+		var payload []byte
+		if err := rows.Scan(&c.Device, &c.DeviceName, &c.Title, &c.Hash, &last, &c.Pushed, &payload); err != nil {
+			return proto.Timeline{}, err
+		}
+		c.Last = deref(last)
+		c.Payload = payload
+		copies = append(copies, c)
+	}
+	if err := rows.Err(); err != nil {
+		return proto.Timeline{}, err
+	}
+	if len(copies) == 0 {
+		return proto.Timeline{}, ErrNotFound
+	}
+	return timeline.Merge(agent, key, copies), nil
 }
 
 func (p *PG) Share(ctx context.Context, accountID, fromDevice string, in proto.Share) (int, error) {

@@ -25,9 +25,9 @@ const (
 
 // SharedGroup is the text a group is shared as.
 type SharedGroup struct {
-	AgentFerry  string `json:"agentferry"`
-	Version int    `json:"version"`
-	Group   Group  `json:"group"`
+	AgentFerry string `json:"agentferry"`
+	Version    int    `json:"version"`
+	Group      Group  `json:"group"`
 }
 
 // ShareGroup is group id as text to paste into another agentferry: its
@@ -76,6 +76,7 @@ func sharedGroup(id string) (SharedGroup, error) {
 	g.Template = ""           // the picks as they are: made of this agentferry's models
 	g.Seen = nil              // what this agentferry found: another finds its own
 	g.Former = nil            // the ids it had here: another agentferry's requests never asked them
+	g.ListedAs = ""           // the name this agentferry's agents are given for it
 	g.RoutedAt = time.Time{}  // when the user here last changed its routing
 	g.Rules = slices.DeleteFunc(g.Rules, Rule.ByFolder)
 	return SharedGroup{AgentFerry: ShareMark, Version: ShareVersion, Group: g}, nil
@@ -150,9 +151,9 @@ func ReadShared(text string) (SharedGroup, error) {
 		return s, notOne
 	}
 	var probe struct {
-		AgentFerry  string          `json:"agentferry"`
-		Version int             `json:"version"`
-		Group   json.RawMessage `json:"group"`
+		AgentFerry string          `json:"agentferry"`
+		Version    int             `json:"version"`
+		Group      json.RawMessage `json:"group"`
 	}
 	if err := json.Unmarshal([]byte(text[start:end+1]), &probe); err != nil || probe.AgentFerry != ShareMark {
 		return s, notOne

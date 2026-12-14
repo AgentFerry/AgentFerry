@@ -81,10 +81,10 @@ func TestReckonSpendSaysWhyNot(t *testing.T) {
 	}{
 		"four readings":              {left: []float64{100, 90, 80, 70}, spent: []float64{2, 2, 2}, want: provider.SpendFew},
 		"four points moved":          {left: []float64{100, 99, 98, 97, 96}, spent: []float64{1, 1, 1, 1}, want: provider.SpendStill},
-		"a third outside agentferry":     {left: []float64{100, 90, 80, 70, 55}, spent: []float64{2, 2, 2, 0}, want: provider.SpendOutside},
+		"a third outside agentferry": {left: []float64{100, 90, 80, 70, 55}, spent: []float64{2, 2, 2, 0}, want: provider.SpendOutside},
 		"spend not followed":         {left: []float64{100, 90, 80, 70, 60}, spent: []float64{1, 1, 1, 10}, want: provider.SpendUnsteady},
 		"two stretches met":          {left: []float64{100, 80, 60, 59.5, 59.2, 59}, spent: []float64{4, 4, 0, 0, 0}, want: provider.SpendFew},
-		"nothing of agentferry's":        {left: []float64{100, 90, 80, 70, 60}, spent: []float64{0, 0, 0, 0}, want: provider.HoldsNoneRouted},
+		"nothing of agentferry's":    {left: []float64{100, 90, 80, 70, 60}, spent: []float64{0, 0, 0, 0}, want: provider.HoldsNoneRouted},
 		"a call with no price":       {left: []float64{100, 90, 80, 70, 60}, spent: []float64{2, 2, 2, 2}, unpriced: true, want: provider.SpendUnpriced},
 		"readings before the log":    {left: []float64{100, 90, 80, 70, 60}, spent: []float64{2, 2, 2, 2}, first: start.Add(90 * time.Minute), want: provider.SpendFew},
 		"the log has no call at all": {left: []float64{100, 90, 80, 70, 60}, spent: []float64{2, 2, 2, 2}, first: time.Time{}, want: provider.HoldsNoneRouted},

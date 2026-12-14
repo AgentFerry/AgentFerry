@@ -420,3 +420,195 @@ func TidyCodexCatalog() {
 		tidyCodexCatalog(CodexDirs())
 	})
 }
+
+// AddCodexCarryToCatalog puts a conversation agentferry carried into Codex
+// into the Codex app's own conversation catalog
+// (<CODEX_HOME>/sqlite/codex.db, local_thread_catalog), where the app's
+// sidebar and its project view list it. The app fills that catalog from its
+// app-server once, then only takes in threads newer than its watermark; a
+// carried rollout can be older than the watermark, so it would never be
+// taken in again. A rollout with no catalog database (the CLI alone) is no
+// error.
+func AddCodexCarryToCatalog(home, id, title, firstUser, cwd string, when time.Time) error {
+	for _, p := range codexCatalogDBs(home) {
+		if err := addCodexCatalogRow(p, home, id, title, firstUser, cwd, when); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// addCodexCatalogRow writes one local thread row, if the app does not have
+// it yet, and raises the catalog revision so the app reads it again.
+func addCodexCatalogRow(path, home, id, title, firstUser, cwd string, when time.Time) error {
+	db, err := sql.Open("sqlite", sqliteURL(path, "_pragma=busy_timeout(5000)"))
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	ctx := context.Background()
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	var n int
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN ('local_thread_catalog', 'local_thread_catalog_hosts', 'local_thread_catalog_sync_state')`).Scan(&n); err != nil || n < 2 {
+		return nil
+	}
+	if _, err := conn.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
+		return err
+	}
+	done := false
+	defer func() {
+		if !done {
+			conn.ExecContext(ctx, `ROLLBACK`)
+		}
+	}()
+	cols, err := catalogColumns(ctx, conn)
+	if err != nil {
+		return err
+	}
+	host := "local"
+	var h string
+	if err := conn.QueryRowContext(ctx, `SELECT host_id FROM local_thread_catalog_hosts WHERE host_kind = 'local' LIMIT 1`).Scan(&h); err == nil && h != "" {
+		host = h
+	}
+	var seq int64
+	if err := conn.QueryRowContext(ctx, `SELECT observation_sequence FROM local_thread_catalog_sync_state WHERE host_id = ?`, host).Scan(&seq); err != nil {
+		_ = conn.QueryRowContext(ctx, `SELECT coalesce(max(observation_sequence), 0) FROM local_thread_catalog`).Scan(&seq)
+	}
+	display := strings.TrimSpace(title)
+	if display == "" {
+		display = strings.TrimSpace(firstUser)
+	}
+	if display == "" {
+		display = id
+	}
+	seconds := float64(when.UnixNano()) / 1e9
+	vals := map[string]any{
+		"host_id":                 host,
+		"thread_id":               id,
+		"display_title":           display,
+		"source_created_at":       seconds,
+		"source_updated_at":       seconds,
+		"cwd":                     cwd,
+		"source_kind":             "cli",
+		"source_detail":           nil,
+		"model_provider":          CodexProviderIn(home),
+		"git_branch":              nil,
+		"observation_sequence":    seq,
+		"missing_candidate":       0,
+		"thread_source":           "user",
+		"source_recency_at":       seconds,
+		"pending_observed_title":  0,
+		"project_id":              nil,
+		"conversation_origin":     nil,
+		"trial_conversation_type": nil,
+		"chatgpt_async_status":    nil,
+	}
+	var names, marks []string
+	var args []any
+	for _, c := range cols {
+		if v, ok := vals[c]; ok {
+			names = append(names, `"`+c+`"`)
+			marks = append(marks, "?")
+			args = append(args, v)
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	res, err := conn.ExecContext(ctx, `INSERT OR IGNORE INTO local_thread_catalog (`+strings.Join(names, ", ")+`) VALUES (`+strings.Join(marks, ", ")+`)`, args...)
+	if err != nil {
+		return err
+	}
+	if k, _ := res.RowsAffected(); k > 0 {
+		bumpCatalogRevision(ctx, conn)
+	}
+	if _, err := conn.ExecContext(ctx, `COMMIT`); err != nil {
+		return err
+	}
+	done = true
+	return nil
+}
+
+// catalogColumns are the column names of local_thread_catalog, so a row is
+// written only with the columns this app version has.
+func catalogColumns(ctx context.Context, conn *sql.Conn) ([]string, error) {
+	rs, err := conn.QueryContext(ctx, `PRAGMA table_info("local_thread_catalog")`)
+	if err != nil {
+		return nil, err
+	}
+	defer rs.Close()
+	var out []string
+	for rs.Next() {
+		var cid, notnull, pk int
+		var name, typ string
+		var dflt sql.NullString
+		if err := rs.Scan(&cid, &name, &typ, &notnull, &dflt, &pk); err != nil {
+			return nil, err
+		}
+		out = append(out, name)
+	}
+	return out, rs.Err()
+}
+
+// ForgetCodexCarryFile takes a carried conversation out of the app's
+// catalog when the ferry that wrote it is undone: its rollout is gone, so
+// the app would otherwise list a conversation it cannot open.
+func ForgetCodexCarryFile(rolloutPath string) error {
+	m := codexRolloutName.FindStringSubmatch(filepath.Base(rolloutPath))
+	if m == nil {
+		return nil
+	}
+	id := m[1]
+	dir := filepath.Dir(rolloutPath)
+	home := filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(dir))))
+	var first error
+	for _, p := range codexCatalogDBs(home) {
+		if err := forgetOneCatalogRow(p, id); err != nil && first == nil {
+			first = err
+		}
+	}
+	return first
+}
+
+func forgetOneCatalogRow(path, id string) error {
+	db, err := sql.Open("sqlite", sqliteURL(path, "_pragma=busy_timeout(5000)"))
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	ctx := context.Background()
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	var n int
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'local_thread_catalog'`).Scan(&n); err != nil || n == 0 {
+		return nil
+	}
+	if _, err := conn.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
+		return err
+	}
+	done := false
+	defer func() {
+		if !done {
+			conn.ExecContext(ctx, `ROLLBACK`)
+		}
+	}()
+	res, err := conn.ExecContext(ctx, `DELETE FROM local_thread_catalog WHERE thread_id = ? AND host_id IN (SELECT host_id FROM local_thread_catalog_hosts WHERE host_kind = 'local')`, id)
+	if err != nil {
+		return err
+	}
+	if k, _ := res.RowsAffected(); k > 0 {
+		bumpCatalogRevision(ctx, conn)
+	}
+	if _, err := conn.ExecContext(ctx, `COMMIT`); err != nil {
+		return err
+	}
+	done = true
+	return nil
+}

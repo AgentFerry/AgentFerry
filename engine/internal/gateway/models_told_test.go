@@ -166,7 +166,7 @@ func TestSharedCallerToldModelsOnly(t *testing.T) {
 		base string
 		hs   []string
 	}{
-		"here, no key":           {here.URL, nil},
+		"here, no key":               {here.URL, nil},
 		"another agentferry":         {lan.URL, fetched},
 		"another agentferry, by req": {lan.URL, append([]string{"User-Agent", "agentferry/0.1.9999", provider.DrawersHeader, "1"}, key...)},
 	}

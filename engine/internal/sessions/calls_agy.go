@@ -96,21 +96,51 @@ func t3AgyDirsIn(base string) []string {
 	return out
 }
 
-// agySessionDirs are the folders whose conversations the Sessions page
-// lists: agy's own (AgyDir) and each isolated account Cindy gives agy
-// (cindyAgyDirs). The latter are read only, as their account state belongs
-// to Cindy, and only while Cindy's sessions are read too: what is in them
-// is Cindy's (cindyRan).
+// agySource is an agy data folder the Sessions page lists: whether its
+// conversations are read only, the prefix their ids take, and the folder
+// the page names for it when not dir itself (one of Orca's chats' slots
+// goes by the folder of them all).
+type agySource struct {
+	dir, prefix, shown string
+	readOnly           bool
+}
+
+// agySources are the folders whose conversations the Sessions page
+// lists: agy's own (AgyDir), each isolated account Cindy gives agy
+// (cindyAgyDirs) and each folder Orca runs agy in for its chats
+// (orcaAgyDirs). Cindy's and Orca's are read only: their account state
+// belongs to the app, and agy's usual --conversation would open its own
+// folder. Cindy's are read only while Cindy's sessions are read too, as
+// what is in them is Cindy's (cindyRan), and their ids take a prefix of
+// the account's, as Cindy copies one conversation into several accounts.
+// Orca's keep agy's own ids: Orca moves a conversation into the folder
+// of the chat that resumes it, and finds it again by that id.
+func agySources() []agySource {
+	out := []agySource{{dir: AgyDir()}}
+	if Reads("cindy") {
+		for _, d := range cindyAgyDirs() {
+			out = append(out, agySource{dir: d, prefix: cindyAgyPrefix(d), readOnly: true})
+		}
+	}
+	for _, d := range orcaAgyDirs() {
+		out = append(out, agySource{dir: d, shown: orcaAgyShown(d), readOnly: true})
+	}
+	return out
+}
+
+// agySessionDirs are the folders of agySources.
 func agySessionDirs() []string {
 	// a folder the user named is the only one read: Cindy's agy folders
 	// would add sessions beside it
 	if storeOverride("agy") != nil {
 		return []string{AgyDir()}
 	}
-	if !Reads("cindy") {
-		return []string{AgyDir()}
+	src := agySources()
+	out := make([]string, len(src))
+	for i, s := range src {
+		out[i] = s.dir
 	}
-	return append([]string{AgyDir()}, cindyAgyDirs()...)
+	return out
 }
 
 // agyCallOnlyDirs are ACP folders outside the CLI's resumable sessions:
@@ -133,12 +163,11 @@ func agyCallFiles() []file {
 		return nil
 	}
 	var out []file
-	for i, d := range agySessionDirs() {
-		fs := agyTranscripts(d)
-		if i > 0 {
-			prefix := cindyAgyPrefix(d)
+	for _, src := range agySources() {
+		fs := agyTranscripts(src.dir)
+		if src.prefix != "" {
 			for j := range fs {
-				fs[j].key = "agy:" + prefix + strings.TrimPrefix(fs[j].key, "agy:")
+				fs[j].key = "agy:" + src.prefix + strings.TrimPrefix(fs[j].key, "agy:")
 			}
 		}
 		out = append(out, fs...)

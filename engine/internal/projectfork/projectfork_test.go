@@ -485,3 +485,26 @@ func hasItemFrom(items []Item, kind, action, source string) bool {
 	}
 	return false
 }
+
+// TestNoSkillsOrSubagentsFromAnAgentWithoutProjectFolders: Claude Desktop
+// reads skills and subagents user-wide only, so a project of its has no
+// project skills or subagents folder; its top-level folders and files are
+// not skills and subagents, and must not be copied as such (node_modules and
+// package.json went to .agents/skills and .codex/agents before this held).
+func TestNoSkillsOrSubagentsFromAnAgentWithoutProjectFolders(t *testing.T) {
+	dir := t.TempDir()
+	mustWrite(t, filepath.Join(dir, "package.json"), "{}\n")
+	mustWrite(t, filepath.Join(dir, "README.md"), "# app\n")
+	mustWrite(t, filepath.Join(dir, "node_modules", ".bin", "cli"), "#!/bin/sh\n")
+	mustWrite(t, filepath.Join(dir, "deploy", "run.sh"), "#!/bin/sh\n")
+
+	p, err := Plan(Request{Dir: dir, From: "claude-desktop", To: "codex"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range p.Items {
+		if it.Kind == Skills || it.Kind == Subagents {
+			t.Fatalf("items = %+v, want none of its top-level folders or files as skills or subagents", it)
+		}
+	}
+}

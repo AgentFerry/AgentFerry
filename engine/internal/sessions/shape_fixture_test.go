@@ -68,6 +68,10 @@ func TestEachAgentHasAShapeFixture(t *testing.T) {
 	t.Setenv("DEVIN_SESSIONS_DIR", devin)
 	writeShape(t, filepath.Join(devin, "cli", "sessions", "empty-devin", "log.jsonl"), "")
 	writeShape(t, filepath.Join(devin, "cli", "sessions", "broken-devin", "log.jsonl"), "{")
+	mm := filepath.Join(home, ".minimax-data")
+	t.Setenv("MINIMAX_DATA_DIR", mm)
+	writeShape(t, filepath.Join(mm, "v2", "sessions", "2026", "01", "02", "00-00-00-000-session_"+id, "messages.jsonl"), "")
+	writeShape(t, filepath.Join(mm, "v2", "sessions", "2026", "01", "02", "00-00-01-000-session_"+bid, "messages.jsonl"), "{")
 	zpath := filepath.Join(home, ".zcode", "cli", "db", "db.sqlite")
 	if err := os.MkdirAll(filepath.Dir(zpath), 0o755); err != nil {
 		t.Fatal(err)

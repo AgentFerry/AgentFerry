@@ -60,6 +60,7 @@ type geminiTokens struct {
 }
 
 type geminiTool struct {
+	ID        string          `json:"id"`
 	Name      string          `json:"name"`
 	Args      json.RawMessage `json:"args"`
 	Result    json.RawMessage `json:"result"`
@@ -222,6 +223,7 @@ func geminiSaid(role string, m geminiMsg) []Part {
 			Text             string `json:"text"`
 			Thought          string `json:"thought"`
 			FunctionResponse *struct {
+				ID       string          `json:"id"`
 				Name     string          `json:"name"`
 				Response json.RawMessage `json:"response"`
 			} `json:"functionResponse"`
@@ -232,7 +234,7 @@ func geminiSaid(role string, m geminiMsg) []Part {
 		}
 		switch {
 		case b.FunctionResponse != nil:
-			parts = append(parts, Part{Role: "tool", Kind: "tool_result", Name: b.FunctionResponse.Name, Text: geminiArgs(b.FunctionResponse.Response), At: at})
+			parts = append(parts, Part{Role: "tool", Kind: "tool_result", Name: b.FunctionResponse.Name, Text: geminiArgs(b.FunctionResponse.Response), CallID: b.FunctionResponse.ID, At: at})
 		case strings.TrimSpace(b.Thought) != "":
 			parts = append(parts, Part{Role: role, Kind: "thinking", Text: b.Thought, At: at})
 		case strings.TrimSpace(b.Text) != "":
@@ -408,13 +410,13 @@ func geminiTranscript(path string, add func(bool, Part) bool) error {
 				add(false, p)
 			}
 			for _, t := range m.ToolCalls {
-				call := Part{Role: "assistant", Kind: "tool_use", Name: t.Name, Text: geminiArgs(t.Args), At: atTime(t.Timestamp)}
+				call := Part{Role: "assistant", Kind: "tool_use", Name: t.Name, Text: geminiArgs(t.Args), Args: string(t.Args), CallID: t.ID, At: atTime(t.Timestamp)}
 				if call.At == "" {
 					call.At = atTime(m.Timestamp)
 				}
 				add(false, call)
 				if body := geminiArgs(t.Result); strings.TrimSpace(body) != "" {
-					add(false, Part{Role: "tool", Kind: "tool_result", Name: t.Name, Text: body, At: atTime(t.Timestamp)})
+					add(false, Part{Role: "tool", Kind: "tool_result", Name: t.Name, Text: body, CallID: t.ID, At: atTime(t.Timestamp)})
 				}
 			}
 		}

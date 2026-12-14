@@ -65,7 +65,7 @@ func TestHubNamelessClientIsTheRoutersAgent(t *testing.T) {
 func TestArtifactPublishedThroughTheRouterGoesBackToItsAgent(t *testing.T) {
 	h := artifacts(t)
 	agentferryDir := t.TempDir() // where the router started `agentferry mcp artifacts`
-	proj := t.TempDir()      // where Pi works
+	proj := t.TempDir()          // where Pi works
 	publish := func(meta string) *artifact.Artifact {
 		t.Helper()
 		a, _ := json.Marshal(map[string]any{"html": "<!doctype html><title>Board</title><p>x"})

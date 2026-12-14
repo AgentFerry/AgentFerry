@@ -48,20 +48,27 @@ func retryStep(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 	}
 	var note string
 	var err error
+	var restart bool
 	switch r.Retry {
 	case "preview":
 		_, err = Plan(Request{Dir: r.Dir, From: r.From, To: r.To, Home: r.Home, Seed: r.Seed})
 	case "write", "stamp":
 		err = restamp(r)
 	case "list":
-		_, note, err = registerOfficial(r)
+		var official *Official
+		official, note, err = registerOfficial(r)
 		if err == nil {
 			err = confirmList(r)
+		}
+		if err == nil && r.To == "claude-desktop" && official != nil {
+			restart = true
 		}
 	case "readback":
 		err = confirmList(r)
 	case "sessions":
-		_, _, err = carrySessions(r, carry)
+		var carried []Session
+		carried, _, err = carrySessions(r, carry)
+		restart = err == nil && r.To == "claude-desktop" && len(carried) > 0
 	default:
 		return Applied{}, fmt.Errorf("unknown step %s", r.Retry)
 	}
@@ -80,7 +87,7 @@ func retryStep(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 		}
 	}
 	_ = saveSteps(r.Dir, steps)
-	out := Applied{Result: Result{Dir: r.Dir, From: r.From, To: r.To}, Steps: steps}
+	out := Applied{Result: Result{Dir: r.Dir, From: r.From, To: r.To}, Steps: steps, Restart: restart}
 	return out, err
 }
 

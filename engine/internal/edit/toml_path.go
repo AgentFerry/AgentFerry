@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/tidwall/gjson"
 	"github.com/agentferry/agentferry/engine/internal/lazyre"
+	"github.com/tidwall/gjson"
 )
 
 // A TOML file edited by key path, as SetJSON and SetYAML edit theirs: the

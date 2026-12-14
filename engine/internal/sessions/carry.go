@@ -44,17 +44,26 @@ var ompThere = func() bool {
 
 // carries are the other agents a session can be carried on in.
 func carries(s Session) []Carry {
-	if s.ReadOnly || s.WSL != "" || s.Path == "" || s.Cwd == "" {
+	if s.WSL != "" || s.Path == "" || s.Cwd == "" {
 		return nil
 	}
 	var out []Carry
-	// Raft's and Cindy's agents keep Pi's own files
-	if (s.Agent == "pi" || s.Agent == "raft" || s.Agent == "cindy") && ompThere() {
+	// Raft's and Cindy's agents keep Pi's own files; a session read from an
+	// app's live store has no file a command could open again, so it gets
+	// conversions only (below).
+	if !s.ReadOnly && (s.Agent == "pi" || s.Agent == "raft" || s.Agent == "cindy") && ompThere() {
 		out = append(out, Carry{Agent: "omp", Command: inFolder(s.Cwd, "omp --fork "+argQuote(s.Path))})
 	}
 	tos := convertsTo[s.Agent]
 	if tos == nil && HasTranscript(s.Agent) {
 		tos = genericCarryTargets(s.Agent)
+	}
+	// A read-only session — Hermes's and Alma's database rows, an app's own
+	// store — can still be converted: the copy is written as the target's
+	// own session and the source is only read. One with no readable
+	// conversation has nothing to carry.
+	if s.ReadOnly && !HasTranscript(s.Agent) {
+		tos = nil
 	}
 	for _, to := range tos {
 		if agentThere(to) {

@@ -154,9 +154,9 @@ func kimiParts(l kimiLine, names map[string]string) []Part {
 			}
 		case "tool.call":
 			names[e.ToolCallID] = e.Name
-			return []Part{{Role: "assistant", Kind: "tool_use", Name: e.Name, Text: pretty(e.Args)}}
+			return []Part{{Role: "assistant", Kind: "tool_use", Name: e.Name, Text: pretty(e.Args), Args: kimiArgs(e.Args), CallID: e.ToolCallID}}
 		case "tool.result":
-			p := Part{Role: "tool", Kind: "tool_result", Name: names[e.ToolCallID], Text: resultText(e.Result.Output)}
+			p := Part{Role: "tool", Kind: "tool_result", Name: names[e.ToolCallID], Text: resultText(e.Result.Output), CallID: e.ToolCallID}
 			p.Parent = jsonStringField(e.ParentUUID)
 			return []Part{p}
 		}
@@ -194,7 +194,7 @@ func kimiMessageParts(l kimiLine, names map[string]string) []Part {
 			if len(args) == 0 {
 				args = c.Function.Arguments
 			}
-			parts = append(parts, Part{Role: "assistant", Kind: "tool_use", Name: name, Text: kimiArgs(args)})
+			parts = append(parts, Part{Role: "assistant", Kind: "tool_use", Name: name, Text: kimiArgs(args), Args: kimiArgs(args), CallID: c.ID})
 		}
 	case "tool":
 		var text []byte
@@ -206,7 +206,7 @@ func kimiMessageParts(l kimiLine, names map[string]string) []Part {
 				text = append(text, c.Text...)
 			}
 		}
-		parts = append(parts, Part{Role: "tool", Kind: "tool_result", Name: names[m.ToolCallID], Text: string(text)})
+		parts = append(parts, Part{Role: "tool", Kind: "tool_result", Name: names[m.ToolCallID], Text: string(text), CallID: m.ToolCallID})
 	}
 	return parts
 }

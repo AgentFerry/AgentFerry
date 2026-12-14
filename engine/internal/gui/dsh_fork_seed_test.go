@@ -25,7 +25,7 @@ func TestDshForkWithoutAParentIsNamedByItsReply(t *testing.T) {
 		{"chatcmpl-fork", "agentferry-open", "fork"},    // the fork's own turn
 		{"", "agentferry-open", "source"},               // the source's, by its opening
 		{"chatcmpl-other", "agentferry-open", "source"}, // another conversation's reply id
-		{"chatcmpl-fork", "", "fork"},               // the reply alone
+		{"chatcmpl-fork", "", "fork"},                   // the reply alone
 	} {
 		if got := ownerOf("dsh", c.response, c.conv, of); got != c.want {
 			t.Errorf("reply %q, opening %q: %q, want %q", c.response, c.conv, got, c.want)

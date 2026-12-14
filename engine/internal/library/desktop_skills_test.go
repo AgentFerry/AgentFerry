@@ -435,10 +435,10 @@ func TestDesktopAccountSkillsUnlisted(t *testing.T) {
 
 func TestDesktopListsLocal(t *testing.T) {
 	for root, want := range map[string]bool{
-		filepath.Join("a", "Claude-3p", "local-agent-mode-sessions", "skills-plugin", "o", "a"):        true,
+		filepath.Join("a", "Claude-3p", "local-agent-mode-sessions", "skills-plugin", "o", "a"):            true,
 		filepath.Join("a", "Claude-AgentFerry-3p", "local-agent-mode-sessions", "skills-plugin", "o", "a"): true,
-		filepath.Join("a", "Claude", "local-agent-mode-sessions", "skills-plugin", "o", "a"):           false,
-		filepath.Join("a", "Claude", "local-agent-mode-sessions", "skills-plugin", "o", "a") + "/":     false,
+		filepath.Join("a", "Claude", "local-agent-mode-sessions", "skills-plugin", "o", "a"):               false,
+		filepath.Join("a", "Claude", "local-agent-mode-sessions", "skills-plugin", "o", "a") + "/":         false,
 	} {
 		if got := desktopListsLocal(root); got != want {
 			t.Errorf("desktopListsLocal(%s) = %v, want %v", root, got, want)

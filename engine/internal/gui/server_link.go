@@ -153,6 +153,20 @@ func serverLinkRoutes(mux *http.ServeMux, w Windows) {
 		}
 		writeJSON(rw, out)
 	})
+	mux.HandleFunc("GET /api/server-link/failures", func(rw http.ResponseWriter, r *http.Request) {
+		c, _, err := signedInClient()
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		out, err := c.PushFailures(r.Context(), limit)
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, map[string]any{"failures": out})
+	})
 	deviceAgentRoutes(mux)
 	mux.HandleFunc("GET /api/server-link", func(rw http.ResponseWriter, r *http.Request) {
 		writeJSON(rw, serverLinkState(r.Context()))
@@ -323,6 +337,25 @@ func serverLinkRoutes(mux *http.ServeMux, w Windows) {
 			return
 		}
 		writeJSON(rw, s)
+	})
+	mux.HandleFunc("GET /api/server-link/timeline", func(rw http.ResponseWriter, r *http.Request) {
+		c, _, err := signedInClient()
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		q := r.URL.Query()
+		agent, key := q.Get("agent"), q.Get("key")
+		if agent == "" || key == "" {
+			fail(rw, errors.New("a session is named by its agent and its key"))
+			return
+		}
+		t, err := c.Timeline(r.Context(), agent, key)
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, t)
 	})
 	mux.HandleFunc("POST /api/server-link/save", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct {

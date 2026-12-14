@@ -1,0 +1,170 @@
+package projectfork
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/agentferry/agentferry/engine/internal/desktopdir"
+	"github.com/agentferry/agentferry/engine/internal/sessions"
+)
+
+// A project in Codex ferried to Claude Desktop, as the Projects page does it:
+// the page finds the Codex conversation, the switch plan carries it with
+// sessions.CarryOver, and Apply writes it. The conversation's own words are
+// read back through Desktop's listing, and the Desktop record is the one
+// its Code tab takes — so a realistic ferry is one restart away from the
+// native app showing it.
+func TestCodexProjectFerriedToClaudeDesktopIsReadBack(t *testing.T) {
+	home := emptyHome(t)
+	old := desktopdir.OS
+	t.Cleanup(func() { desktopdir.OS = old })
+	desktopdir.OS = "linux"
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	seedDesktopAccount(t, home, "linux")
+	dir := filepath.Join(t.TempDir(), "招聘分析")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "AGENTS.md"), []byte("# rules\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	const codexID = "019b1001-aaaa-7bbb-8ccc-000000000042"
+	day := filepath.Join(home, ".codex", "sessions", "2026", "09", "22")
+	if err := os.MkdirAll(day, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	jsonLine := func(v any) string {
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b) + "\n"
+	}
+	var codex strings.Builder
+	codex.WriteString(jsonLine(map[string]any{
+		"timestamp": "2026-09-22T12:00:00.000Z", "type": "session_meta",
+		"payload": map[string]any{
+			"id": codexID, "timestamp": "2026-09-22T12:00:00.000Z", "cwd": dir,
+			"originator": "codex_cli_rs", "cli_version": "0.99.0", "source": "cli",
+		},
+	}))
+	codex.WriteString(jsonLine(map[string]any{
+		"timestamp": "2026-09-22T12:00:01.000Z", "type": "response_item",
+		"payload": map[string]any{"type": "message", "role": "user", "content": []any{map[string]any{"type": "input_text", "text": "分析招聘信息与技能需求"}}},
+	}))
+	codex.WriteString(jsonLine(map[string]any{
+		"timestamp": "2026-09-22T12:00:01.100Z", "type": "event_msg",
+		"payload": map[string]any{"type": "user_message", "message": "分析招聘信息与技能需求"},
+	}))
+	codex.WriteString(jsonLine(map[string]any{
+		"timestamp": "2026-09-22T12:00:02.000Z", "type": "response_item",
+		"payload": map[string]any{"type": "message", "role": "assistant", "content": []any{map[string]any{"type": "output_text", "text": "我会先拆解岗位描述。"}}},
+	}))
+	rollout := filepath.Join(day, "rollout-2026-09-22T12-00-00-"+codexID+".jsonl")
+	if err := os.WriteFile(rollout, []byte(codex.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	sessions.Reset()
+	t.Cleanup(sessions.Reset)
+	src, ok := sessions.Find("codex", codexID)
+	if !ok {
+		t.Fatal("the Codex session is not listed")
+	}
+	if src.Cwd != dir {
+		t.Fatalf("Codex cwd %q, want %q", src.Cwd, dir)
+	}
+
+	applied, err := Apply(Request{
+		Dir: dir, From: "codex", To: "claude-desktop", Home: home, Project: true, Full: true,
+		Sessions: []FerrySession{{Agent: "codex", ID: codexID, Title: "招聘分析", At: src.Last}},
+	}, func(rel Relay) (Session, error) {
+		s, ok := sessions.Find(rel.Agent, rel.ID)
+		if !ok {
+			return Session{}, fmt.Errorf("the conversation %s is no longer there", rel.ID)
+		}
+		c, err := sessions.CarryOver(s, "claude-desktop")
+		if err != nil {
+			return Session{}, err
+		}
+		return Session{Agent: c.Agent, ID: c.ID, Path: c.Path, Command: c.Command}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !applied.Project || applied.Official == nil {
+		t.Fatalf("official %+v", applied.Official)
+	}
+	if !applied.Restart {
+		t.Fatal("Desktop lists sessions only as it starts, so the answer must ask for a restart")
+	}
+	if len(applied.Sessions) != 1 {
+		t.Fatalf("carried %+v, want the one conversation", applied.Sessions)
+	}
+	carried := applied.Sessions[0]
+	// The copy is a Claude Code jsonl: Desktop's Code tab reads it as its
+	// own through the record written beside it, so the file names "claude".
+	if carried.Agent != "claude" || carried.ID == "" {
+		t.Fatalf("carried %+v", carried)
+	}
+
+	// Desktop's own listing reads the copy back, with its words.
+	sessions.Reset()
+	got, ok := sessions.Find("claude-desktop", carried.ID)
+	if !ok {
+		t.Fatalf("Desktop does not list %s", carried.ID)
+	}
+	tr, err := sessions.TranscriptOf(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var text []string
+	for _, p := range tr.Parts {
+		text = append(text, p.Text)
+	}
+	all := strings.Join(text, "\n")
+	if !strings.Contains(all, "分析招聘信息与技能需求") || !strings.Contains(all, "我会先拆解岗位描述。") {
+		t.Fatalf("transcript %q", all)
+	}
+
+	// The record is the Code tab's: its kind, the folder, the cli session,
+	// and a title from the ferry.
+	recordPath := filepath.Join(desktopAccountFor(t, home, "linux"), "local_"+carried.ID+".json")
+	b, err := os.ReadFile(recordPath)
+	if err != nil {
+		t.Fatalf("Desktop record %s: %v", recordPath, err)
+	}
+	var rec map[string]any
+	if err := json.Unmarshal(b, &rec); err != nil {
+		t.Fatal(err)
+	}
+	if rec["recordKind"] != "ccd" || rec["cliSessionId"] != carried.ID {
+		t.Fatalf("record %v", rec)
+	}
+	if cwd, _ := rec["cwd"].(string); filepath.Clean(cwd) != filepath.Clean(dir) {
+		t.Fatalf("record cwd %v, want %s", rec["cwd"], dir)
+	}
+	if title, _ := rec["title"].(string); !strings.HasPrefix(title, "From ") {
+		t.Fatalf("record title %q", title)
+	}
+	if _, ok := rec["titleSetAtMs"]; !ok {
+		t.Fatal("record has no titleSetAtMs, which Desktop's own writer sets")
+	}
+	if _, ok := rec["indexedAt"]; !ok {
+		t.Fatal("record has no indexedAt, which Desktop's own writer sets")
+	}
+
+	// The folder is in Desktop's project list, so a project ferry shows too.
+	listed, err := ReadOfficial(home, "claude-desktop")
+	if err != nil || !officialHas(listed, dir) {
+		t.Fatalf("Desktop list %+v %v", listed, err)
+	}
+	if _, err := os.Stat(carried.Path); err != nil {
+		t.Fatalf("carried jsonl %s: %v", carried.Path, err)
+	}
+}

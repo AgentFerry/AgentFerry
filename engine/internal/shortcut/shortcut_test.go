@@ -29,7 +29,7 @@ func TestStale(t *testing.T) {
 		target, dir string
 		stale       bool
 	}{
-		{"", "", true},                            // no shortcut yet
+		{"", "", true}, // no shortcut yet
 		{"/tools/agentferry.exe", "/tools", false},    // already this one
 		{"/TOOLS/AgentFerry.EXE", "/Tools/", false},   // the same, in another case
 		{"/downloads/agentferry.exe", "/tools", true}, // the exe was moved
@@ -58,13 +58,13 @@ func TestUninstallCommand(t *testing.T) {
 func TestOwnUninstall(t *testing.T) {
 	for cmd, want := range map[string]bool{
 		UninstallCommand(`C:\Users\Ann Lee\AppData\Local\Programs\agentferry\agentferry.exe`): true,
-		UninstallCommand(`D:\Tools\agentferry-windows-amd64.exe`):                         true,
-		`"C:\Users\ann\AppData\Local\agentferry\uninstall.exe"`:                           false,
-		`"C:\Users\ann\AppData\Local\agentferry\uninstall.exe" /S`:                        false,
-		`C:\Tools\agentferry.exe uninstall --window`:                                      false,
-		`"C:\a" "C:\b.exe" uninstall --window`:                                        false,
-		`" uninstall --window`:                                                        false,
-		"":                                                                            false,
+		UninstallCommand(`D:\Tools\agentferry-windows-amd64.exe`):                             true,
+		`"C:\Users\ann\AppData\Local\agentferry\uninstall.exe"`:                               false,
+		`"C:\Users\ann\AppData\Local\agentferry\uninstall.exe" /S`:                            false,
+		`C:\Tools\agentferry.exe uninstall --window`:                                          false,
+		`"C:\a" "C:\b.exe" uninstall --window`:                                                false,
+		`" uninstall --window`:                                                                false,
+		"":                                                                                    false,
 	} {
 		if got := OwnUninstall(cmd); got != want {
 			t.Errorf("OwnUninstall(%s) = %v, want %v", cmd, got, want)

@@ -53,7 +53,17 @@ type projectSessionJSON struct {
 }
 
 func projectSession(s sessions.Session) projectSessionJSON {
-	return projectSessionJSON{Agent: s.Agent, ID: s.ID, Title: s.Title, Last: sessions.RecordedAt(s), Carry: s.Carry, Transcript: s.Transcript}
+	return projectSessionJSON{Agent: sessionAgent(s), ID: s.ID, Title: s.Title, Last: sessions.RecordedAt(s), Carry: s.Carry, Transcript: s.Transcript}
+}
+
+// sessionAgent is the agent a session is shown as: the one whose files hold
+// it, unless another app ran it. A Claude Code session Claude Desktop's Code
+// tab ran is Desktop's, and its conversations go with the project as such.
+func sessionAgent(s sessions.Session) string {
+	if s.App != "" {
+		return s.App
+	}
+	return s.Agent
 }
 
 type projectJSON struct {
@@ -111,12 +121,13 @@ func projectFromSessions(ss []sessions.Session, looks map[string]agent.Look) (pr
 	at := map[string]int{}
 	for i, s := range convs {
 		j := projectSession(s)
-		k, ok := at[s.Agent]
+		agent := sessionAgent(s)
+		k, ok := at[agent]
 		if !ok {
 			k = len(p.Agents)
-			at[s.Agent] = k
-			a := projectAgentJSON{Agent: s.Agent, Name: s.Agent, Icon: "generic"}
-			if l, ok := looks[s.Agent]; ok {
+			at[agent] = k
+			a := projectAgentJSON{Agent: agent, Name: agent, Icon: "generic"}
+			if l, ok := looks[agent]; ok {
 				a.Name, a.Icon = l.Shared, l.Icon
 			}
 			p.Agents = append(p.Agents, a)
@@ -222,12 +233,13 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 			at := map[string]int{}
 			for i, s := range convs {
 				j := projectSession(s)
-				k, ok := at[s.Agent]
+				agent := sessionAgent(s)
+				k, ok := at[agent]
 				if !ok {
 					k = len(p.Agents)
-					at[s.Agent] = k
-					a := projectAgentJSON{Agent: s.Agent, Name: s.Agent, Icon: "generic"}
-					if l, ok := looks[s.Agent]; ok {
+					at[agent] = k
+					a := projectAgentJSON{Agent: agent, Name: agent, Icon: "generic"}
+					if l, ok := looks[agent]; ok {
 						a.Name, a.Icon = l.Shared, l.Icon
 					}
 					p.Agents = append(p.Agents, a)
@@ -249,7 +261,7 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 			// each agent's own newest few, for the page's by-agent view
 			byAgent := map[string][]sessions.Session{}
 			for _, s := range convs {
-				byAgent[s.Agent] = append(byAgent[s.Agent], s)
+				byAgent[sessionAgent(s)] = append(byAgent[sessionAgent(s)], s)
 			}
 			for k := range p.Agents {
 				mine := slices.Clone(byAgent[p.Agents[k].Agent])
@@ -387,7 +399,7 @@ func withConversationNote(plan projectfork.Result, cwd, from, to string) project
 	list := sessions.List(sessions.All)
 	var mine []sessions.Session
 	for _, s := range list {
-		if sameFolder(s.Cwd, cwd) && s.Agent == from {
+		if sameFolder(s.Cwd, cwd) && sessionAgent(s) == from {
 			mine = append(mine, s)
 		}
 	}
@@ -432,11 +444,13 @@ func switchAnswer(plan projectfork.Result, applied *projectfork.Applied) any {
 		Official *projectfork.Official `json:"official,omitempty"`
 		Delivery string                `json:"delivery,omitempty"`
 		Project  bool                  `json:"project,omitempty"`
+		Restart  bool                  `json:"restart,omitempty"`
 	}{Result: plan, FromName: name(plan.From), ToName: name(plan.To)}
 	if applied != nil {
 		out.Fork, out.Session = &applied.Fork, applied.Session
 		out.Tally, out.Steps, out.Official, out.Delivery = &applied.Tally, applied.Steps, applied.Official, applied.Delivery
 		out.Project = applied.Project
+		out.Restart = applied.Restart
 	}
 	return out
 }
@@ -459,7 +473,7 @@ func sameFolder(a, b string) bool {
 func projectSessions(list []sessions.Session, cwd, from string) []projectfork.FerrySession {
 	var mine []sessions.Session
 	for _, s := range list {
-		if sameFolder(s.Cwd, cwd) && s.Agent == from {
+		if sameFolder(s.Cwd, cwd) && sessionAgent(s) == from {
 			mine = append(mine, s)
 		}
 	}
@@ -486,7 +500,7 @@ func switchRequest(cwd, from, to string) (projectfork.Request, error) {
 	list := sessions.List(sessions.All)
 	mine := false
 	for _, s := range list {
-		if sameFolder(s.Cwd, cwd) && s.Agent == from {
+		if sameFolder(s.Cwd, cwd) && sessionAgent(s) == from {
 			mine = true
 			break
 		}
@@ -521,10 +535,11 @@ func projectSeed(cwd string, list []sessions.Session) string {
 			continue
 		}
 		mine = append(mine, s)
-		if !seenAgent[s.Agent] {
-			seenAgent[s.Agent] = true
-			n := s.Agent
-			if l, ok := looks[s.Agent]; ok {
+		agent := sessionAgent(s)
+		if !seenAgent[agent] {
+			seenAgent[agent] = true
+			n := agent
+			if l, ok := looks[agent]; ok {
 				n = l.Shared
 			}
 			agents = append(agents, n)
@@ -607,7 +622,7 @@ func switchTargets(projects []projectJSON) []projectLook {
 func newestRelay(list []sessions.Session, cwd, from, to string) *projectfork.Relay {
 	var mine []sessions.Session
 	for _, s := range list {
-		if sameFolder(s.Cwd, cwd) && s.Agent == from {
+		if sameFolder(s.Cwd, cwd) && sessionAgent(s) == from {
 			mine = append(mine, s)
 		}
 	}

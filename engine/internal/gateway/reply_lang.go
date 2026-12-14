@@ -4,8 +4,8 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/tidwall/gjson"
 	"github.com/agentferry/agentferry/engine/internal/provider"
+	"github.com/tidwall/gjson"
 )
 
 // A text the gateway answers with itself, as the tool loop's notice, is

@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tidwall/gjson"
 	"github.com/agentferry/agentferry/engine/internal/provider"
+	"github.com/tidwall/gjson"
 )
 
 // claudeCodeTurn is Claude Code 2.1.114's request as #1600 (justrun1983)

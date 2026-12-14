@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/coder/websocket"
 	"github.com/agentferry/agentferry/engine/internal/artifact"
+	"github.com/coder/websocket"
 )
 
 // livePage is one page's room socket, as runtime.js opens it: from its

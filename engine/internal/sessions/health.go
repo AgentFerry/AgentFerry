@@ -60,6 +60,7 @@ type Health struct {
 // failed: it is a session with nothing said in it.
 func ScanHealth() Health {
 	start := time.Now()
+	defer useDBs()()
 	out := Health{ScannedAt: start}
 	per := map[string]*AgentHealth{}
 	get := func(agent string) *AgentHealth {
@@ -112,7 +113,7 @@ func ScanHealth() Health {
 					}
 				}
 			}
-		case st.Title == "" && st.Cwd == "" && len(st.Models) == 0 && st.MsgUse.zero():
+		case st.Title == "" && st.Cwd == "" && len(st.Models) == 0 && st.lastMsg().MsgUse.zero():
 			h.Empty++
 			h.Incomplete++
 		default:

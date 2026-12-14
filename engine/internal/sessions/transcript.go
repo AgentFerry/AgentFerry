@@ -6,6 +6,7 @@ package sessions
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"math"
@@ -91,6 +92,13 @@ func transcriptOf(s Session, whole bool) (Transcript, error) {
 	if !Reads(s.Agent) {
 		return Transcript{Parts: []Part{}}, ErrNotRead
 	}
+	return readSessionTranscript(s, whole)
+}
+
+// readSessionTranscript is transcriptOf without the read gate: a carry
+// verifies the copy it just wrote through the same reader, and that copy is
+// agentferry's own file, not one of the user's sessions the gate protects.
+func readSessionTranscript(s Session, whole bool) (Transcript, error) {
 	out := Transcript{Parts: []Part{}, whole: whole, project: s.Cwd}
 	if !HasTranscript(s.Agent) || s.Path == "" {
 		return out, ErrNoTranscript
@@ -264,7 +272,18 @@ func readTranscriptOf(s Session, keep func([]byte) bool, add func(bool, Part) bo
 	case "cursor":
 		return cursorTranscript(s.Path, add)
 	case "codex":
-		return codexContentOf(whole, keep, add)
+		parts, err := codexHistoryParts(s.Path)
+		if err != nil {
+			return err
+		}
+		for _, part := range parts {
+			c := whole
+			c.File, c.From, c.To = part.file, 0, part.to
+			if err := codexContentOf(c, keep, add); err != nil {
+				return err
+			}
+		}
+		return nil
 	case "pi", "raft", "cindy", "stepcode", "omp":
 		return piTranscript(s.Path, add)
 	case "kimi":
@@ -285,6 +304,8 @@ func readTranscriptOf(s Session, keep func([]byte) bool, add func(bool, Part) bo
 		return liveagentTranscript(s.Path, add)
 	case "devin":
 		return devinTranscript(s.Path, add)
+	case "minimax-code":
+		return minimaxTranscript(s.Path, add)
 	case "workbuddy", "workbuddy-ai", "codebuddy":
 		return wbTranscript(s.Path, add)
 	case "grok":
@@ -295,8 +316,6 @@ func readTranscriptOf(s Session, keep func([]byte) bool, add func(bool, Part) bo
 		return geminiTranscript(s.Path, add)
 	case "qwen":
 		return qwenTranscript(s.Path, add)
-	case "minimax-code":
-		return minimaxTranscript(s.Path, add)
 	case "droid":
 		return droidTranscript(s.Path, add)
 	case "cline":
@@ -382,12 +401,16 @@ type piEntry struct {
 	ParentID  string          `json:"parentId"`
 	Summary   string          `json:"summary"` // compaction, branch_summary
 	Timestamp json.RawMessage `json:"timestamp"`
-	Message   *struct {
-		Role     string          `json:"role"`
-		ToolName string          `json:"toolName"`
-		Model    string          `json:"model"` // an assistant's: the one it was answered by (#2253)
-		Content  json.RawMessage `json:"content"`
-	} `json:"message"`
+	Message   *piEntryMessage `json:"message"`
+}
+
+// piEntryMessage is a Pi message entry's own fields.
+type piEntryMessage struct {
+	Role       string          `json:"role"`
+	ToolName   string          `json:"toolName"`
+	ToolCallID string          `json:"toolCallId"`
+	Model      string          `json:"model"` // an assistant's: the one it was answered by (#2253)
+	Content    json.RawMessage `json:"content"`
 }
 
 var piMessage = []byte(`"type":"message"`)
@@ -485,7 +508,7 @@ func piParts(e piEntry) []Part {
 	case "assistant":
 		role = "assistant"
 	case "toolResult":
-		return []Part{{Role: "tool", Kind: "tool_result", Name: m.ToolName, Text: resultText(m.Content)}}
+		return []Part{{Role: "tool", Kind: "tool_result", Name: m.ToolName, Text: resultText(m.Content), CallID: m.ToolCallID}}
 	default:
 		return nil
 	}
@@ -500,11 +523,13 @@ func piParts(e piEntry) []Part {
 	var parts []Part
 	for _, raw := range rawBlocks {
 		var b struct {
-			Type      string          `json:"type"`
-			Text      string          `json:"text"`
-			Thinking  string          `json:"thinking"`
-			Name      string          `json:"name"`
-			Arguments json.RawMessage `json:"arguments"`
+			Type       string          `json:"type"`
+			Text       string          `json:"text"`
+			Thinking   string          `json:"thinking"`
+			Name       string          `json:"name"`
+			ID         string          `json:"id"`
+			ToolCallID string          `json:"toolCallId"`
+			Arguments  json.RawMessage `json:"arguments"`
 		}
 		if json.Unmarshal(raw, &b) != nil {
 			parts = append(parts, Part{Role: role, Kind: "unknown", Extra: string(raw)})
@@ -516,7 +541,9 @@ func piParts(e piEntry) []Part {
 		case "thinking":
 			parts = append(parts, Part{Role: role, Kind: "thinking", Text: b.Thinking})
 		case "toolCall":
-			parts = append(parts, Part{Role: role, Kind: "tool_use", Name: b.Name, Text: pretty(b.Arguments)})
+			parts = append(parts, Part{Role: role, Kind: "tool_use", Name: b.Name, Text: pretty(b.Arguments), Args: string(b.Arguments), CallID: cmp.Or(b.ID, b.ToolCallID)})
+		case "toolResult":
+			parts = append(parts, Part{Role: "tool", Kind: "tool_result", Name: b.Name, Text: b.Text, CallID: cmp.Or(b.ID, b.ToolCallID)})
 		case "image":
 			parts = append(parts, Part{Role: role, Kind: "image", Name: b.Name, Text: "[image]", Extra: string(raw)})
 		default:

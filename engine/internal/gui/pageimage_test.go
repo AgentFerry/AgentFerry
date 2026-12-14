@@ -240,14 +240,14 @@ func TestWindowSharesAPicture(t *testing.T) {
 
 func TestPageImageName(t *testing.T) {
 	for in, want := range map[string]string{
-		"":                       "agentferry",
-		"  ":                     "agentferry",
-		"agentferry 2026-11-09.png":  "agentferry 2026-11-09",
-		"../../etc/passwd":       "etc-passwd",
-		`a:b*c?"d"<e>|f\g`:       "a-b-c--d--e--f-g",
-		"x\ny\x00":               "x-y",
-		"..":                     "agentferry",
-		strings.Repeat("长", 100): strings.Repeat("长", 80),
+		"":                          "agentferry",
+		"  ":                        "agentferry",
+		"agentferry 2026-11-09.png": "agentferry 2026-11-09",
+		"../../etc/passwd":          "etc-passwd",
+		`a:b*c?"d"<e>|f\g`:          "a-b-c--d--e--f-g",
+		"x\ny\x00":                  "x-y",
+		"..":                        "agentferry",
+		strings.Repeat("长", 100):    strings.Repeat("长", 80),
 	} {
 		if got := pageImageName(in); got != want {
 			t.Errorf("pageImageName(%q) = %q, want %q", in, got, want)

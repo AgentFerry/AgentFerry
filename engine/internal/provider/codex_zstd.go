@@ -7,8 +7,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/klauspost/compress/zstd"
 	"github.com/agentferry/agentferry/engine/internal/zstdidle"
+	"github.com/klauspost/compress/zstd"
 )
 
 // Codex's own client sends a ChatGPT account's turns to the backend

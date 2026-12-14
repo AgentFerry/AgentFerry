@@ -776,7 +776,7 @@ func (g googleAccount) needsProject(why string) error {
 	if g.own {
 		msg += " or GOOGLE_CLOUD_PROJECT in ~/.gemini/.env"
 	}
-	msg += ". A personal Google account is served to Antigravity instead: add it to Antigravity (local agy CLI), from agentferry's Plugins page or with `agentferry accounts add antigravity`"
+	msg += ". A personal Google account is served to Antigravity instead: add it to " + AgyTUIName + ", from agentferry's Plugins page or with `agentferry accounts add antigravity`"
 	if why != "" {
 		msg = why + " — " + msg
 	}

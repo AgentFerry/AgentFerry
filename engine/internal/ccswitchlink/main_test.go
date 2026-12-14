@@ -13,10 +13,10 @@ func TestMain(m *testing.M) { testenv.Main(m) }
 func TestIs(t *testing.T) {
 	for l, want := range map[string]bool{
 		"ccswitch://v1/import?resource=provider&app=claude&name=x": true,
-		"CCSwitch://v1/import":     true,
+		"CCSwitch://v1/import":         true,
 		"agentferry://import?preset=x": false,
-		"https://ccswitch.io":      false,
-		"":                         false,
+		"https://ccswitch.io":          false,
+		"":                             false,
 	} {
 		if Is(l) != want {
 			t.Errorf("Is(%q) = %v", l, !want)

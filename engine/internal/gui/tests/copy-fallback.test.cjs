@@ -25,7 +25,7 @@ function server(lang, agentferryCopies) {
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/groups") return json({ groups: [], pools: [] });
     if (url.pathname === "/api/gateway/trace") return json({ routes: [] });
-    const signing = { id: "s1", agent: "factory", state: "waiting", url: LINK, code: "WDJB-MJHT" };
+    const signing = { id: "s1", agent: "factory", state: "waiting", url: LINK, code: CODE };
     if (url.pathname === "/api/signin" || url.pathname.startsWith("/api/signin/")) return json(signing);
     if (url.pathname === "/api/copy") return route.fulfill({ status: agentferryCopies ? 204 : 501, body: "" });
     if (url.pathname.startsWith("/api/")) return json({});
@@ -45,11 +45,14 @@ const W = {
 
 // agentferry: /api/copy copies; api: the clipboard API copies; command: the
 // copy command copies; none: nothing does
+// copy, the device code copied on its own first (signin-code-autocopy),
+// which never takes the copy command
+const CODE = "WDJB-MJHT";
 const CASES = [
   { name: "agentferry copies", agentferry: true, api: true, command: true, want: "copied", writes: [], commands: [] },
-  { name: "agentferry refuses, the clipboard API copies", agentferry: false, api: true, command: true, want: "copied", writes: [LINK], commands: [] },
-  { name: "agentferry and the clipboard API refuse, the copy command copies", agentferry: false, api: false, command: true, want: "copied", writes: [LINK], commands: [LINK] },
-  { name: "nothing copies", agentferry: false, api: false, command: false, want: "failed", writes: [LINK], commands: [LINK] },
+  { name: "agentferry refuses, the clipboard API copies", agentferry: false, api: true, command: true, want: "copied", writes: [CODE, LINK], commands: [] },
+  { name: "agentferry and the clipboard API refuse, the copy command copies", agentferry: false, api: false, command: true, want: "copied", writes: [CODE, LINK], commands: [LINK] },
+  { name: "nothing copies", agentferry: false, api: false, command: false, want: "failed", writes: [CODE, LINK], commands: [LINK] },
 ];
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -87,6 +90,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await box.locator("button", { hasText: w.anyway }).click();
         const cp = box.locator(".signlink button.copy");
         await cp.waitFor();
+        // the code's own copy is through before the link's (a copy that
+        // took draws the card again)
+        if (c.agentferry || c.api) await box.locator(".devcode button.copy.done").waitFor();
+        else await page.waitForFunction(() => window.__writes.length === 1);
 
         await cp.click();
         const want = w[c.want];

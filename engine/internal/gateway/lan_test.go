@@ -572,9 +572,9 @@ func TestURLKind(t *testing.T) {
 		"http://[fd12:3456::1]:17625":    "local",
 		"http://203.0.113.9:17625":       "internet",
 		"http://[2001:4860::8888]:17625": "internet",
-		"https://agentferry.example.com":    "",
+		"https://agentferry.example.com": "",
 		"http://nas.local:17625":         "",
-		"":                              "",
+		"":                               "",
 	} {
 		if got := URLKind(u); got != want {
 			t.Errorf("URLKind(%q) = %q, want %q", u, got, want)
