@@ -366,7 +366,15 @@ func officialHas(list []Official, dir string) bool {
 // sameProjectPath reports one folder. Windows and macOS keep a path's case
 // as the program that wrote it did, so those two compare without case.
 func sameProjectPath(a, b string) bool {
-	return projectPathsEqual(runtime.GOOS, a, b)
+	// A Windows path can keep its extended-length prefix and drive letter
+	// in a project list read on another OS. Judge the paths by the flavor
+	// they were written in, not by the OS doing the reading; the explicit
+	// goos argument below is for the tests of that rule.
+	goos := runtime.GOOS
+	if isWindowsPath(a) || isWindowsPath(b) {
+		goos = "windows"
+	}
+	return projectPathsEqual(goos, a, b)
 }
 
 func projectPathsEqual(goos, a, b string) bool {
@@ -385,6 +393,16 @@ func projectPathsEqual(goos, a, b string) bool {
 		return strings.EqualFold(a, b)
 	}
 	return false
+}
+
+// isWindowsPath reports a path whose drive letter or UNC form only Windows
+// writes. A reader may see one in a project list made on Windows even when
+// it is running elsewhere.
+func isWindowsPath(p string) bool {
+	if strings.HasPrefix(p, `\\`) {
+		return true
+	}
+	return len(p) >= 2 && p[1] == ':' && (p[0] >= 'A' && p[0] <= 'Z' || p[0] >= 'a' && p[0] <= 'z')
 }
 
 func writeOfficial(home, agent, dir string) error {
