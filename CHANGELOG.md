@@ -5,7 +5,7 @@
 ### Changed
 
 - **Synced the engine to upstream Magpie's current `main`** as every
-  release does: the pin moves from `8e0b4906` to `56d88e9e` (105 commits,
+  release does: the pin moves from `8e0b4906` to `a26f8972` (107 commits,
   0.1.6460's build series). The typed-session search, plugin privacy kind,
   Claude Code download switch, pooled quota windows, incremental memory
   cursors, bigint middleware and their gateway, GUI and documentation work
