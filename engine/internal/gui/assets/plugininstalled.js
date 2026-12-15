@@ -2,7 +2,7 @@
 // kinds and the same Origin menu, over what is installed. Each plugin is
 // put where Discover puts it: its card's kind and origin (kindOf, srcOf),
 // and for one the market doesn't list, the same read from what it is: its
-// chips' kind, a git one on GitHub, a @magpie-community package the
+// chips' kind, a git one on GitHub, a @agentferry-community package the
 // community's, else another author's. plugins.js imports this when its
 // page is first drawn, so it weighs nothing on the core; until then the
 // list is drawn whole. st holds the picks; the strip and the menu show
@@ -13,8 +13,8 @@ window.pmInstalled = function ({ es, st, everything, entryOf, kindOf, srcOf, nam
   const sorted = es.map((e) => {
     const l = card.get(e);
     if (l) return { e, kind: kindOf(l), src: srcOf(l) };
-    const kind = e.middleware || e.isMiddleware || e.gateway || e.isGateway ? "mw" : e.agent || e.isAgent ? "ag" : e.tools?.length && !e.providers?.length ? "tl" : e.page && !e.providers?.length ? "pg" : "pv";
-    return { e, kind, src: isGit(e.spec) ? "gh" : name(e.spec).startsWith("@magpie-community/") ? "ours" : "third" };
+    const kind = e.middleware || e.isMiddleware || e.gateway || e.isGateway ? "mw" : e.isPrivacy ? "pm" : e.agent || e.isAgent ? "ag" : e.tools?.length && !e.providers?.length ? "tl" : e.page && !e.providers?.length ? "pg" : "pv";
+    return { e, kind, src: isGit(e.spec) ? "gh" : name(e.spec).startsWith("@agentferry-community/") ? "ours" : "third" };
   });
   const kinds = ORDER.filter((k) => sorted.some((x) => x.kind === k));
   const srcs = SOURCES.map(([v]) => v).filter((v) => v && sorted.some((x) => x.src === v));

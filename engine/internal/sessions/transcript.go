@@ -35,6 +35,7 @@ type Transcript struct {
 	size    int           // characters of Parts' text, kept up as they are added
 	whole   bool
 	project string
+	Tail    bool `json:"-"`
 }
 
 // Next is the number of the message a read of the rest starts at (as

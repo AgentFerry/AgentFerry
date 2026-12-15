@@ -20,6 +20,7 @@ import (
 const claudeCodeUsage = "usage: agentferry claude-code                  which Claude Code the Claude subscription runs\n" +
 	"       agentferry claude-code install [--yes]  download Anthropic's own build of Claude Code for agentferry (a server or container without one)\n" +
 	"       agentferry claude-code remove           delete the Claude Code agentferry downloaded\n" +
+	"       agentferry claude-code auto [on|off]    whether agentferry downloads Claude Code by itself when there is none (on by default)\n" +
 	"       agentferry claude-code runs [N|auto]    the Claude Code processes running for Claude subscriptions, and how many may run at once (auto: what this machine's memory holds)\n" +
 	"       agentferry claude-code screen [pid]     what each hidden Claude Code shows on its screen now, to see where a run is stuck"
 
@@ -54,6 +55,8 @@ func claudeCodeCmd(args []string) error {
 		}
 		fmt.Println(green.Render("✓"), "removed Claude Code", v, muted.Render("("+claudecode.Root()+")"))
 		return nil
+	case "auto":
+		return claudeCodeAuto(args[1:])
 	case "runs":
 		return claudeCodeRuns(args[1:])
 	case "screen":
@@ -296,9 +299,15 @@ func claudeCodeStatus() error {
 		if path != "" {
 			fmt.Println(muted.Render("  agentferry's download (" + v + ", " + path + ") isn't used while it is here · agentferry claude-code remove deletes it"))
 		}
+	case path != "" && claudecode.DownloadOff():
+		fmt.Println(amber.Render("○"), "no Claude Code of yours here: agentferry's download ("+v+") isn't run while downloading it is off")
+		fmt.Println(muted.Render("  install it with `" + claudecode.InstallCommand() + "` · agentferry claude-code remove deletes the download"))
 	case path != "":
 		fmt.Println(green.Render("●"), "Claude Code", v, muted.Render(path), muted.Render("· downloaded by agentferry"))
 		fmt.Println(muted.Render("  agentferry keeps it at the newest release while it runs (DISABLE_AUTOUPDATER=1 holds it) · agentferry claude-code remove deletes it"))
+	case claudecode.DownloadOff():
+		fmt.Println(amber.Render("○"), "no Claude Code here: a Claude subscription can't be signed in to or answered")
+		fmt.Println(muted.Render("  install it with `" + claudecode.InstallCommand() + "` (agentferry downloads none: agentferry claude-code auto on)"))
 	default:
 		fmt.Println(amber.Render("○"), "no Claude Code here: a Claude subscription can't be signed in to or answered")
 		fmt.Println(muted.Render("  install it (https://code.claude.com/docs), or agentferry claude-code install downloads Anthropic's own build for agentferry"))
@@ -306,9 +315,50 @@ func claudeCodeStatus() error {
 	return nil
 }
 
+// claudeCodeAuto: agentferry claude-code auto [on|off]. Download Claude Code
+// automatically, as in the Claude subscription's Advanced (Alex on
+// Discord): off, agentferry downloads none and runs only one the user
+// installed. Turning it off leaves a download already made; `agentferry
+// claude-code remove` deletes it.
+func claudeCodeAuto(args []string) error {
+	if len(args) > 1 {
+		return fmt.Errorf("agentferry claude-code auto: one of on or off\n%s", claudeCodeUsage)
+	}
+	if len(args) == 1 {
+		var off bool
+		switch args[0] {
+		case "on":
+		case "off":
+			off = true
+		default:
+			return fmt.Errorf("agentferry claude-code auto: unknown %q, on or off\n%s", args[0], claudeCodeUsage)
+		}
+		s, err := settings.LoadChecked()
+		if err != nil {
+			return err
+		}
+		s.ClaudeCodeNoDownload = off
+		if err := settings.Save(s); err != nil {
+			return err
+		}
+	}
+	if !claudecode.DownloadOff() {
+		fmt.Println(green.Render("●"), "agentferry downloads Claude Code by itself when this computer has none")
+		return nil
+	}
+	fmt.Println(amber.Render("○"), "agentferry downloads no Claude Code: it runs one you installed,", "`"+claudecode.InstallCommand()+"`")
+	if path, v := claudeCode.downloaded(); path != "" {
+		fmt.Println(muted.Render("  its download (" + v + ", " + path + ") isn't run · agentferry claude-code remove deletes it"))
+	}
+	return nil
+}
+
 // installClaudeCode downloads the newest Claude Code after saying what,
 // from where and to where, and asking (unless yes).
 func installClaudeCode(yes bool) error {
+	if claudecode.DownloadOff() {
+		return fmt.Errorf("%w; install Claude Code with `%s`, or turn it on with `agentferry claude-code auto on`", claudecode.ErrDownloadOff, claudecode.InstallCommand())
+	}
 	ctx, stop := interruptContext()
 	defer stop()
 	lctx, cancel := context.WithTimeout(ctx, 30*time.Second)

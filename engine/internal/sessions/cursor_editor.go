@@ -35,7 +35,13 @@ type cursorEditorMeta struct {
 
 // Share one read-only snapshot across all editor chats in a listing. Opening
 // the WAL-backed global database separately for every chat copies it N times.
+// dbs is shared by every reader (useDBs), so a listing and a scan health
+// read on different goroutines must not write its maps at once; dbsMu is
+// their lock, as openDB's. The listing already holds mu for all of
+// allFiles, so taking it here as well would deadlock.
 func openCursorEditorDB(path string) *sql.DB {
+	dbsMu.Lock()
+	defer dbsMu.Unlock()
 	if db := dbs[path]; db != nil {
 		return db
 	}

@@ -17,6 +17,11 @@ The `movers` map assembled in `internal/provider/migrate*.go` is the authoritati
 
 ## Ownership and runtime paths
 
+On Windows, concurrent reads of `plugins.json` in the same process yield
+to a pending replacement (`listIOMu` in [store.go](../../internal/plugin/store.go),
+#10207). A reader in another process can still hold the file open, so
+`steady` keeps its bounded retry.
+
 On installed Linux, downloaded Bun versions (out of `~/.cache`, which cleaners such as BleachBit empty, #8376), their update state, install cache and CA files live under `$XDG_CONFIG_HOME/agentferry/runtimes/bun` (by default `~/.config/agentferry/runtimes/bun`), through `appdir.Runtime` in [`runtime.go`](../../internal/appdir/runtime.go). These files follow `agentferry data move` with the config folder. First use migrates the old cache folder, with a rename or a complete staged copy across filesystems, preserving executable modes and links. An existing destination takes priority. A failed migration logs its error and keeps using the old copy until agentferry starts again; it isn't tried on every call. Portable copies and other operating systems keep their existing locations. `AGENTFERRY_BUN` continues to select the user's executable. `TestRuntimeMigration*` and `TestBunPersistentStorage` cover migration and cache cleaning.
 
 `provider.Moved(id)` identifies a subscription whose migration state in `migrations.json` is `plugin`. In `/api/providers`, its row exposes `move.state == "plugin"`; the GUI also receives its id in `onPlugins`.
@@ -586,7 +591,7 @@ A completed fetch still drains its queued response head before interpreting the 
 
 The GUI's plugin integration includes `subOf`, `pluginSubs`, and `startPluginSignIn`. A change to sign-in or provider presentation must follow these paths as well as the built-in paths it affects.
 
-A plugin provider's editor names its credential field Keys, with an Add another key row, only when the plugin has at least one saved account and every one has type `api` (`pluginSubJSON.Keys`, #7819, zwenooo). OAuth, mixed, untyped and empty account lists keep Accounts. The plugin's routing note says the gateway tries the ticked accounts that list the model first, in order, and moves on to the next when one is out of quota or fails, as `provider.AccountsFor` orders them. Switch-only, single-account and Routing notes keep their own words. `TestPluginSubscriptionsNameOnlyActualKeys` and `tests/plugin-account-words.test.cjs` cover the field and the note.
+A plugin provider's editor names its credential field Keys, with an Add another key row, only when the plugin offers a non-keyless (or `keyAsked`) `api` sign-in method (`plugin.Provider.TakesAPIKey`), has at least one saved account, and every one has type `api` (`pluginSubJSON.Keys`, #7819, zwenooo). OAuth-only and keyless-only plugins (whose callbacks may still store an OpenCode `api` record holding an opaque handle), as well as OAuth, mixed, untyped and empty account lists, keep Accounts, and unnamed accounts of OAuth-only or keyless-only plugins fall back to `Signed in` instead of `API key …xxxx` or `API key` (`pluginLabels`). The plugin's routing note says the gateway tries the ticked accounts that list the model first, in order, and moves on to the next when one is out of quota or fails, as `provider.AccountsFor` orders them. Switch-only, single-account and Routing notes keep their own words. `TestPluginSubscriptionsNameOnlyActualKeys`, `TestPluginLabelsSkipAPIKeyWordsForNonKeyPlugins`, and `tests/plugin-account-words.test.cjs` cover the field, labels, and note.
 
 ## Verification
 

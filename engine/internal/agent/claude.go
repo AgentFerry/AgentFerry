@@ -1306,7 +1306,9 @@ func claudeIn(at place) *Agent {
 				continue
 			}
 			if replace {
-				tierWords = append(tierWords, t)
+				if !provider.PickerTiersHidden("claude") {
+					tierWords = append(tierWords, t)
+				}
 			} else if _, e := tierAt(v); e != "" {
 				onTier = append(onTier, v)
 			}
@@ -3794,6 +3796,15 @@ func claudeStandInAt(at place, path, model string) string {
 	if main != "" && bare(main) == bare(model) {
 		return main
 	}
+	// so is a model of /model's own list, by the id the list gives it,
+	// that agentferry still serves: settings.json's "model" says only the
+	// last pick, and every Claude Code running beside it keeps the one
+	// it picked (clt00_1 on X: with several terminals open, a pick in
+	// one moved every other's turns onto it, their Claude ids sent to a
+	// tier that had followed that pick)
+	if claudePickerLists(path, model) && claudeServedAsAsked(model) {
+		return model
+	}
 	// a tier set to the very model asked for, which agentferry no longer
 	// serves (its provider deleted), has nothing to stand in with: the
 	// main model does, rather than the same id going on to a 404
@@ -3972,6 +3983,58 @@ func agentferrysPicker(path string) bool {
 	return true
 }
 
+// claudePickerLists says whether model, as Claude Code asks for it, is a
+// row of its /model list that names a model by id: one of modelPicker's
+// options, agentferry's or the user's, or the user's own custom row. A tier's
+// word (a row of "sonnet") names no model of its own.
+func claudePickerLists(path, model string) bool {
+	id := strings.TrimSuffix(model, "[1m]")
+	if id == "" || contains(claudeTiers, id) {
+		return false
+	}
+	same := func(v string) bool { return strings.TrimSuffix(v, "[1m]") == id }
+	if v, _ := edit.GetJSON(path, "env."+claudeCustomOptionEnv); v != "" && same(v) {
+		return true
+	}
+	raw, has := edit.GetJSON(path, "modelPicker")
+	if !has {
+		return false
+	}
+	var p struct {
+		Options []struct {
+			Model string `json:"model"`
+		} `json:"options"`
+	}
+	if json.Unmarshal([]byte(raw), &p) != nil {
+		return false
+	}
+	for _, o := range p.Options {
+		if same(o.Model) {
+			return true
+		}
+	}
+	return false
+}
+
+// claudeServedAsAsked says whether agentferry serves model as Claude Code
+// names it: a provider's model or a routing group, by its ref, its bare
+// id (the Claude subscription's, a group's) or the dashed spelling
+// Claude Code is given (provider.ClaudeSpelled).
+func claudeServedAsAsked(model string) bool {
+	m, _ := tierAt(claudeReadOwn(model))
+	ref := strings.TrimSuffix(m, "[1m]")
+	if ref == "" {
+		return false
+	}
+	if isAgentFerry(ref) || provider.IsGroupRef(ref) {
+		return true
+	}
+	if _, ok := provider.GroupFor(ref); ok {
+		return true
+	}
+	return slices.ContainsFunc(provider.Served(), func(e provider.Entry) bool { return e.ID == ref || e.Model == ref })
+}
+
 // claudeCustomOptionEnv is the one row a user adds to Claude Code's /model
 // themselves, beside its built-in lineup; replaceBuiltInOptions hides it
 // with the lineup.
@@ -3986,9 +4049,9 @@ func claudeNarrowed() bool {
 }
 
 // inAgentFerryWork: a line of Claude Code's history.jsonl is a prompt agentferry's
-// bridge gave it, in agentferry's own work folder (os.TempDir()'s
-// agentferry-claude-work, agentferry-claude-work-<uid> off Windows), whatever the
-// path to it (/private/var/… on a Mac, C:/… or a WSL mount on Windows).
+// bridge gave it, in agentferry's own work folder (os.TempDir()'s claude-work
+// or legacy agentferry-claude-work, with -<uid> off Windows), whatever the path
+// to it (/private/var/… on a Mac, C:/… or a WSL mount on Windows).
 func inAgentFerryWork(m map[string]json.RawMessage) bool {
 	var project string
 	if json.Unmarshal(m["project"], &project) != nil {
@@ -3996,7 +4059,8 @@ func inAgentFerryWork(m map[string]json.RawMessage) bool {
 	}
 	base := strings.TrimRight(project, `/\`)
 	base = base[strings.LastIndexAny(base, `/\`)+1:]
-	return base == "agentferry-claude-work" || strings.HasPrefix(base, "agentferry-claude-work-")
+	return base == "claude-work" || strings.HasPrefix(base, "claude-work-") ||
+		base == "agentferry-claude-work" || strings.HasPrefix(base, "agentferry-claude-work-")
 }
 
 // claudePermissionModes are the modes Claude Code's permissions.defaultMode

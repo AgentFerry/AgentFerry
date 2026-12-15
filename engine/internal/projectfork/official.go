@@ -114,8 +114,13 @@ func officialPath(home, agent string) (string, bool) {
 func ReadOfficial(home, agent string) ([]Official, error) {
 	if agent == "claude-desktop" {
 		var out []Official
+		names := sessions.DesktopProjectNames()
 		for _, p := range sessions.DesktopListedProjects() {
-			out = append(out, Official{Agent: agent, Path: p, Name: filepath.Base(p), How: "list"})
+			name := names[filepath.Clean(p)]
+			if name == "" {
+				name = filepath.Base(p)
+			}
+			out = append(out, Official{Agent: agent, Path: p, Name: name, How: "list"})
 		}
 		return out, nil
 	}

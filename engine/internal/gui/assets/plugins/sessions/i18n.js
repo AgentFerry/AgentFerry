@@ -162,6 +162,8 @@ agentferry.strings({
     "{n} unrecognized": "{n} 个未识别",
     "{n} subagent files": "{n} 个子代理文件",
     "Couldn't scan: {error}": "无法扫描：{error}",
+    "Search options": "搜索选项",
+    "Only what I typed": "只搜我输入的内容",
   },
   "zh-TW": {
     "Show older sessions": "顯示更早的會話",
@@ -309,6 +311,8 @@ agentferry.strings({
     "Attachment privacy on": "附件隱私已開啟",
     "Attachment privacy off": "附件隱私已關閉",
     "Couldn't scan: {error}": "無法掃描：{error}",
+    "Search options": "搜尋選項",
+    "Only what I typed": "只搜尋我輸入的內容",
   },
   ja: {
     "Star": "スター",
@@ -455,6 +459,8 @@ agentferry.strings({
     "Use the folders it finds": "自動で見つけたフォルダーを使う",
     "Session storage saved": "セッションの保存場所を保存しました",
     "This agent's folder is not one AgentFerry can point elsewhere.": "AgentFerry はこのエージェントのフォルダーを別の場所に指定できません。",
+    "Search options": "検索オプション",
+    "Only what I typed": "自分が入力した内容のみ",
   },
   de: {
     "Star": "Markieren",
@@ -601,5 +607,7 @@ agentferry.strings({
     "Use the folders it finds": "Die selbst gefundenen Ordner verwenden",
     "Session storage saved": "Sitzungsspeicherort gespeichert",
     "This agent's folder is not one AgentFerry can point elsewhere.": "Der Ordner dieses Agenten lässt sich von AgentFerry nicht anderswohin richten.",
+    "Search options": "Suchoptionen",
+    "Only what I typed": "Nur was ich eingegeben habe",
   },
 });

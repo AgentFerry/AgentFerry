@@ -7,12 +7,14 @@ import (
 
 func TestParseLink(t *testing.T) {
 	good := map[string]string{
-		"agentferry://plugin?name=%40magpie-community%2Fopencode-zed-auth": "@magpie-community/opencode-zed-auth",
-		"agentferry://plugin?name=@magpie-community/opencode-zed-auth":     "@magpie-community/opencode-zed-auth",
-		"AGENTFERRY://Plugin?name=opencode-foo":                            "opencode-foo",
-		"agentferry:plugin?name=opencode-foo":                              "opencode-foo",
-		"agentferry:///plugin?name=opencode-foo":                           "opencode-foo",
-		"  agentferry://plugin/?name=a.b_c~d-e  ":                          "a.b_c~d-e",
+		"agentferry://plugin?name=%40agentferry-community%2Fopencode-zed-auth":     "@agentferry-community/opencode-zed-auth",
+		"agentferry://plugin?name=@agentferry-community/opencode-zed-auth":         "@agentferry-community/opencode-zed-auth",
+		"AGENTFERRY://Plugin?name=opencode-foo":                                    "opencode-foo",
+		"agentferry:plugin?name=opencode-foo":                                      "opencode-foo",
+		"agentferry:///plugin?name=opencode-foo":                                   "opencode-foo",
+		"  agentferry://plugin/?name=a.b_c~d-e  ":                                  "a.b_c~d-e",
+		"agentferry://plugin?name=github%3Amiaocell%2Fagentferry-doubao-work-auth": "github:miaocell/agentferry-doubao-work-auth",
+		"agentferry://plugin?name=github:Owner/My.Plugin_1":                        "github:Owner/My.Plugin_1",
 	}
 	for link, want := range good {
 		got, err := ParseLink(link)
@@ -23,8 +25,9 @@ func TestParseLink(t *testing.T) {
 			t.Errorf("IsLink(%q) = false", link)
 		}
 	}
-	// a link names a package and nothing else: no version, path, git
-	// repository, URL, upper case or a name npm wouldn't take
+	// a link names an npm package or github:owner/repo and nothing else:
+	// no version, ref, path, other git host, URL, upper-case npm name or
+	// anything npm or GitHub wouldn't take
 	bad := []string{
 		"agentferry://plugin",
 		"agentferry://plugin?name=",
@@ -34,7 +37,16 @@ func TestParseLink(t *testing.T) {
 		"agentferry://plugin?name=%2Ftmp%2Fevil",
 		"agentferry://plugin?name=.%2Fevil",
 		"agentferry://plugin?name=C%3A%5Cevil",
-		"agentferry://plugin?name=github%3Aowner%2Frepo",
+		"agentferry://plugin?name=github%3Aowner%2Frepo%23main",
+		"agentferry://plugin?name=github%3Aowner%2Frepo%401.0.0",
+		"agentferry://plugin?name=github%3Aowner%2Frepo.git",
+		"agentferry://plugin?name=github%3Aowner%2Frepo%2Fsub",
+		"agentferry://plugin?name=github%3A..%2Frepo",
+		"agentferry://plugin?name=github%3Aowner%2F..",
+		"agentferry://plugin?name=github%3Aowner%2F.",
+		"agentferry://plugin?name=github%3Aowner",
+		"agentferry://plugin?name=GITHUB%3Aowner%2Frepo",
+		"agentferry://plugin?name=gitlab%3Aowner%2Frepo",
 		"agentferry://plugin?name=owner%2Frepo",
 		"agentferry://plugin?name=https%3A%2F%2Fevil.example%2Fx.tgz",
 		"agentferry://plugin?name=file%3A%2F%2F%2Ftmp%2Fx",
@@ -65,5 +77,11 @@ func TestParseLink(t *testing.T) {
 	}
 	if !NPMName(strings.Repeat("a", 214)) || NPMName(strings.Repeat("a", 215)) {
 		t.Error("npm's 214-character limit")
+	}
+	if !GitHubSpec("github:miaocell/agentferry-doubao-work-auth") || GitHubSpec("github:miaocell/agentferry-doubao-work-auth#main") {
+		t.Error("GitHubSpec check")
+	}
+	if !LinkName("@agentferry-community/opencode-zed-auth") || !LinkName("github:miaocell/agentferry-doubao-work-auth") || LinkName("gitlab:a/b") {
+		t.Error("LinkName check")
 	}
 }

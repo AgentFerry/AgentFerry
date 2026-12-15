@@ -260,12 +260,26 @@ var dbs = map[string]*sql.DB{}
 // what the first is still reading (#2776).
 var dbUsers int
 
-// useDBs counts a read, with mu held, as a user of dbs until the release it
-// returns is called, with mu held again; the last to go closes them.
+// dbsMu keeps the maps of open databases apart from the listing's own work.
+// A listing holds mu for all of allFiles, while a scan health read (or a
+// transcript read) can open the same shared store on another goroutine;
+// taking mu again there would deadlock, and an unguarded map write takes
+// the process down (concurrent map writes, Go's fatal error).
+var dbsMu sync.Mutex
+
+// useDBs counts a read as a user of dbs until the release it returns is
+// called; the last to go closes them. ScanHealth and a listing take their
+// useDBs scopes on different goroutines, so dbUsers has its own lock too.
 func useDBs() (release func()) {
+	dbsMu.Lock()
 	dbUsers++
+	dbsMu.Unlock()
 	return sync.OnceFunc(func() {
-		if dbUsers--; dbUsers == 0 {
+		dbsMu.Lock()
+		dbUsers--
+		last := dbUsers == 0
+		dbsMu.Unlock()
+		if last {
 			closeDBs()
 		}
 	})
@@ -275,6 +289,8 @@ func useDBs() (release func()) {
 var dbCleanup = map[string]func(){}
 
 func openDB(path string) *sql.DB {
+	dbsMu.Lock()
+	defer dbsMu.Unlock()
 	if db := dbs[path]; db != nil {
 		return db
 	}
@@ -288,6 +304,8 @@ func openDB(path string) *sql.DB {
 }
 
 func closeDBs() {
+	dbsMu.Lock()
+	defer dbsMu.Unlock()
 	for p, db := range dbs {
 		if done := dbCleanup[p]; done != nil {
 			done()

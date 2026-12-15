@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.1.7 — 2026-12-15
+
+### Changed
+
+- **Synced the engine to upstream Magpie's current `main`** as every
+  release does: the pin moves from `8e0b4906` to `56d88e9e` (105 commits,
+  0.1.6460's build series). The typed-session search, plugin privacy kind,
+  Claude Code download switch, pooled quota windows, incremental memory
+  cursors, bigint middleware and their gateway, GUI and documentation work
+  are merged; the AgentFerry brand, icons, default ports, plugin scope and
+  fork features (timeline, marks and time-range search) are kept.
+
+### Fixed
+
+- **Claude Desktop's projects are scanned again on macOS.** Desktop's
+  records can live in another data folder and store than the signed-in
+  account's `config.json` names; the readers now scan every account folder
+  holding `local_*.json`, take the folders the user picked from
+  `userSelectedFolders` with their `folderMountNames`, and leave out the
+  `outputs` / `host-cwd` sandboxes and `/private/var/empty` placeholder
+  cwd. `ReadOfficial` reports those names, so project ferries and the
+  Projects page agree with what Desktop lists.
+- **The first-launch "Import configuration from Magpie" dialog is offered
+  once again** when a Magpie folder is there but the install was not a
+  brand-new one (`magpie-import-asked` is now the once-only mark).
+- **Cursor's shared database no longer crashes a scan.** A separate
+  `dbsMu` guards the open-store maps: a listing already holds `mu`, so
+  reading the editor store from a concurrent health scan deadlocked or
+  hit Go's fatal concurrent-map-write error.
+
 ## 0.1.6 — 2026-12-14
 
 ### Changed

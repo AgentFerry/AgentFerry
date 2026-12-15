@@ -3473,10 +3473,12 @@ Its owner can let such a key be told the quotas of what it may use
 (#2216): the **Quotas** badge on the key's row (on hover; it reads
 *Quotas shown* while on), or `agentferry gateway-key quotas <id> on` (`off`
 again, or no argument to see which). The four quota routes then tell it
-the cards of the providers whose every model it may use — a key held to
-some of a provider's models is told nothing of that provider, since the
-models it may not use spend the same quota — and of those only the
-accounts and keys it may use, account names and balances included. A
+the cards of the accounts and keys that serve a model it may use, by
+the model's id or through a routing group it may use (a key held to one
+model is told the cards of the accounts that serve that model, and of no
+other provider; one held to a group, only those of the accounts the
+group sends it on), and of those only the accounts and keys it may use,
+account names and balances included. A
 card it isn't told is refused a refresh (403 `gateway_key_held`), and a
 refresh that names none reads again only the cards it is told. A key
 told none of the cards is answered `/v1/agentferry/quotas/cards` 403
@@ -4054,20 +4056,29 @@ asked this way; the update downloads as usual.
 
 ### Plugin links
 
-A plugin's author, or a page that lists plugins, can link to one:
+A plugin's author, a page that lists plugins, or the *Share* button on a
+plugin's detail sheet can link to one:
 
 ```
+https://useagentferry.ai/p/opencode-acme-auth
+https://useagentferry.ai/p/@agentferry-community/opencode-zed-auth
+https://useagentferry.ai/p/github/owner/repo
 agentferry://plugin?name=opencode-acme-auth
-agentferry://plugin?name=%40magpie-community%2Fopencode-zed-auth
+agentferry://plugin?name=%40agentferry-community%2Fopencode-zed-auth
+agentferry://plugin?name=github%3Aowner%2Frepo
 ```
 
-Opening one brings up agentferry's Plugins on the package's sheet: its README,
-publisher, license and *Install*. Nothing is installed until you press
-*Install*. A package agentferry's list doesn't have says that nobody at agentferry
-has reviewed it. Only an npm package's name is taken (no version, path,
-git repository or URL), and a link that comes within two seconds of the
-last is dropped. `agentferry import <link>` prints the package and the
-`agentferry plugin add` command for it, and installs nothing.
+Opening a `useagentferry.ai/p/…` share link in a browser automatically launches
+the matching `agentferry://plugin?name=…` link (with *Open in agentferry* and
+*Download* buttons if the browser needs a click or agentferry isn't installed).
+Opening the `agentferry://plugin` link brings up agentferry's Plugins on the
+plugin's sheet: its README, publisher, license and *Install*. Nothing is
+installed until you press *Install*. A plugin agentferry's list doesn't have
+says that nobody at agentferry has reviewed it. Only an npm package's name or
+`github:owner/repo` is taken (no version, ref, path, other git host or URL),
+and a link that comes within two seconds of the last is dropped.
+`agentferry import <link>` prints the plugin and the `agentferry plugin add` command
+for it, and installs nothing.
 
 A plugin's own page asks the same with `agentferry.openPlugin(name)`
 ([Pages in the window](https://github.com/agentferry/agentferry/docs/plugins#pages)).
@@ -5406,6 +5417,9 @@ The gateway and usage:
 - `quotas.json` — the last allowance each account reported
 - `quota-history.json`, `balance-history.json` — allowance and balance
   readings over time, for the Usage page's charts
+- `quota-misses.json` — each account's stretches with no new allowance
+  reading and why (a failed read, a cached reading that stood in), for the
+  Usage page's charts
 - `usage-alerts.json` — the usage alerts already shown, so a restart
   doesn't show them again
 - `client-shapes.json` — the headers the gateway last let through for each

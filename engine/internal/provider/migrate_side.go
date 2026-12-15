@@ -16,7 +16,7 @@ import (
 
 func init() {
 	movers["devin"] = &mover{
-		pkg:    "@magpie-community/opencode-devin-auth",
+		pkg:    "@agentferry-community/opencode-devin-auth",
 		min:    "0.1.52", // 0.1.52: an image-only tool result from OpenCode goes to Devin on its tool message, not as "(no output)" with the image in a user turn of its own (plugins#1979); the reasons for earlier mins are in this line's git history
 		agents: []string{"devin"},
 		out: func() ([]Moving, error) {
@@ -96,7 +96,7 @@ func init() {
 	// Grok's plugin reads the CLI's auth.json in the home its sign-in
 	// names, as the built-in does: the homes stay where they are.
 	movers["grok"] = &mover{
-		pkg:    "@magpie-community/opencode-grok-auth",
+		pkg:    "@agentferry-community/opencode-grok-auth",
 		min:    "0.2.16", // 0.2.16: a replayed custom_tool_call or tool search item without an id gets one made from its call_id, which Grok requires (plugins#2150); the reasons for earlier mins are in this line's git history
 		agents: []string{"grok"},
 		out: func() ([]Moving, error) {
@@ -138,8 +138,8 @@ func init() {
 	}
 
 	movers[CommandCodePlanID] = &mover{
-		pkg:    "@magpie-community/opencode-commandcode-auth",
-		min:    "0.1.27", // 0.1.27: the 12 models Command Code runs the web search tool for (#1590) say searchTool, so a client's web_search reaches them as sent (plugins#1836); the reasons for earlier mins are in this line's git history
+		pkg:    "@agentferry-community/opencode-commandcode-auth",
+		min:    "0.1.31", // 0.1.31: speak as command-code 1.96.1 with x-cli-surface: cli and /v1/* CLI routes so Go keys pass Command Code's >= 1.96.0 gate (plugins#2531); earlier mins in git history
 		agents: []string{CommandCodePlanID},
 		out: func() ([]Moving, error) {
 			var out []Moving
@@ -209,8 +209,8 @@ func init() {
 	// Cursor's one account is cursor-agent's own, which agentferry never keeps:
 	// the plugin reads cursor-agent's token as the built-in does.
 	movers["cursor"] = &mover{
-		pkg:    "@magpie-community/opencode-cursor-auth",
-		min:    "0.2.78", // 0.2.78: an image a tool returns stays on that tool's result, so Read's or a parallel batch's images no longer start a new Run (plugins#2200); the reasons for earlier mins are in this line's git history
+		pkg:    "@agentferry-community/opencode-cursor-auth",
+		min:    "0.2.85", // 0.2.85: don't shrink Cursor's model list to 4 Auto entries when GetUsableModels / scope:3 times out or fails, and honor { refresh: true } (kurobaRemu on X); the reasons for earlier mins are in this line's git history
 		agents: []string{"cursor"},
 		out: func() ([]Moving, error) {
 			if CursorExecutable() == "" || cursorSignedOut() {

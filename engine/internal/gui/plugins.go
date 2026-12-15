@@ -37,8 +37,11 @@ type pluginSubJSON struct {
 	Methods  []plugin.Method `json:"methods"`
 	SignedIn bool            `json:"signedIn"`
 	Single   bool            `json:"single,omitempty"`
-	// Keys says every saved account is an API key (#7819), so the editor
-	// names them Keys; OAuth, mixed and no accounts keep Accounts.
+	// Keys says the plugin takes API keys and every saved account is an
+	// API key (#7819), so the editor names them Keys; OAuth-only and
+	// keyless-only plugins (whose callbacks may still save an OpenCode
+	// "api" record holding a handle), OAuth, mixed and empty lists keep
+	// Accounts.
 	Keys   bool `json:"keys,omitempty"`
 	Models int  `json:"models"`
 	// Importable says its accounts can be brought in from a file
@@ -103,7 +106,7 @@ func pluginSubs() []pluginSubJSON {
 		risk, note := plugin.ProviderRisk(pp.Spec, pp.ID)
 		out = append(out, pluginSubJSON{
 			ID: provider.PluginID(pp.ID), PID: pp.ID, Name: pp.Name, Icon: pluginIcon(pp), Spec: pp.Spec,
-			Methods: pp.Methods, SignedIn: pp.SignedIn, Single: pp.Single, Keys: len(pp.Accounts) > 0 && !slices.ContainsFunc(pp.Accounts, func(a plugin.Account) bool { return a.Type != "api" }), Models: len(pp.Models), Options: opts,
+			Methods: pp.Methods, SignedIn: pp.SignedIn, Single: pp.Single, Keys: pp.TakesAPIKey() && len(pp.Accounts) > 0 && !slices.ContainsFunc(pp.Accounts, func(a plugin.Account) bool { return a.Type != "api" }), Models: len(pp.Models), Options: opts,
 			Importable: pp.Importable, ImportFrom: pp.ImportFrom, ImportFroms: pp.ImportFroms,
 			Risk: risk, RiskNote: note,
 		})
@@ -185,6 +188,9 @@ type pluginEntryJSON struct {
 	// (plugin.SaysPage): a page whose module of its own, if any, is its
 	// page's service, so its row is a page's and not a provider's
 	IsPage bool `json:"isPage,omitempty"`
+	// IsPrivacy is whether its package declares a local masking model
+	// launcher (agentferry.privacyModels), said of one switched off too (#10170)
+	IsPrivacy bool `json:"isPrivacy,omitempty"`
 	// Page is the page it adds to the window (agentferry.page), said of one
 	// switched off too: what the row shows before it is turned on, with
 	// what the page may read of agentferry's
@@ -411,6 +417,7 @@ func pluginsState(ctx context.Context, w Windows) pluginsJSON {
 		// background and the button would come and go with them
 		j.OptionsExample = plugin.OptionsExample(plugin.Target(e.Spec))
 		if p, _ := plugin.PrivacyModels(plugin.Target(e.Spec)); p != nil {
+			j.IsPrivacy = true
 			j.InAgentFerryOnly = plugin.InAgentFerryOnly(plugin.Target(e.Spec))
 			if j.InAgentFerryOnly {
 				j.Named = false

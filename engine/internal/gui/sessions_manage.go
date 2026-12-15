@@ -429,20 +429,26 @@ func sessionManageRoutes(mux *http.ServeMux, w Windows) {
 	}
 	mux.HandleFunc("PUT /api/sessions/marks", saveMark)
 	mux.HandleFunc("POST /api/sessions/marks", saveMark)
+	// With only=typed, only what the user typed in each turn is searched
+	// (choco9527 on Discord).
 	mux.HandleFunc("GET /api/sessions/search", func(rw http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		from, to := searchTime(q.Get("from")), searchTime(q.Get("to"))
-		writeJSON(rw, searchSessions(r.Context(), q.Get("agent"), q.Get("q"), from, to, searchBudget))
+		writeJSON(rw, searchSessions(r.Context(), q.Get("agent"), q.Get("q"), q.Get("only") == "typed", from, to, searchBudget))
 	})
 	// said is the sessions of every agent (or ?agent='s, or every agent
 	// but ?not='s) whose conversation says ?q=, from the index of what was
 	// said in them (sessions.SearchSaid): the Sessions page's hits in
 	// other agents, asked with not= the agent shown, so that its own hits
-	// don't fill the limit (cryingLiu on X).
+	// don't fill the limit (cryingLiu on X). only=typed as for search.
 	mux.HandleFunc("GET /api/sessions/said", func(rw http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		limit, _ := strconv.Atoi(q.Get("limit"))
-		found, err := sessions.SearchSaid(r.Context(), sessions.NeedleOf(q.Get("q")), q.Get("agent"), q.Get("not"), min(max(limit, 1), 100))
+		search := sessions.SearchSaid
+		if q.Get("only") == "typed" {
+			search = sessions.SearchSaidTyped
+		}
+		found, err := search(r.Context(), sessions.NeedleOf(q.Get("q")), q.Get("agent"), q.Get("not"), min(max(limit, 1), 100))
 		if err != nil && !errors.Is(err, sessions.ErrNoWords) {
 			fail(rw, err)
 			return
@@ -628,7 +634,9 @@ func searchTime(s string) time.Time {
 	return t
 }
 
-func searchSessions(ctx context.Context, agentID, query string, from, to time.Time, budget time.Duration) searchJSON {
+// from/to are the fork's time-range filters; typed is upstream's "only
+// what I typed" switch. Both searches keep the same page endpoint.
+func searchSessions(ctx context.Context, agentID, query string, typed bool, from, to time.Time, budget time.Duration) searchJSON {
 	out := searchJSON{Hits: []searchHitJSON{}}
 	needle := sessions.NeedleOf(query)
 	if agentID == "" || utf8.RuneCountInString(needle) < 2 {
@@ -697,9 +705,14 @@ func searchSessions(ctx context.Context, agentID, query string, from, to time.Ti
 				var f found
 				f.i = i
 				s := jobs[i].s
-				if s.Gateway {
+				switch {
+				case s.Gateway && typed:
+					f.hit, f.ok, _ = sessions.SearchGatewayTyped(ctx, s.Agent, s.ID, needle)
+				case s.Gateway:
 					f.hit, f.ok, _ = sessions.SearchGateway(ctx, s.Agent, s.ID, needle)
-				} else {
+				case typed:
+					f.hit, f.ok, _ = sessions.SearchSessionTyped(ctx, s, needle)
+				default:
 					f.hit, f.ok, _ = sessions.SearchSession(ctx, s, needle)
 				}
 				select {

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -257,4 +258,40 @@ func TestCursorComposersQueryUsesTheKeyIndex(t *testing.T) {
 	if strings.Join(got, ",") != "composerData:a,composerData:b:c" {
 		t.Fatalf("listed %v, want only the composerData: keys", got)
 	}
+}
+
+// A listing and a scan health read on different goroutines both open the
+// shared editor store. Their map of handles must not be written at once
+// (Go's fatal concurrent map writes), and a second lock of the listing's
+// own mutex must not deadlock the reader.
+func TestCursorEditorStoreSharedByConcurrentReads(t *testing.T) {
+	cursorSetup(t)
+	cursorTempDir(t)
+	minWas := cursorSnapMin
+	cursorSnapMin = 0
+	t.Cleanup(func() { cursorSnapMin = minWas })
+	_, _, at := cursorLiveEditor(t)
+
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 4 {
+				List(All)
+			}
+		}()
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 4 {
+				ScanHealth()
+			}
+		}()
+	}
+	wg.Wait()
+	if len(dbs) != 0 {
+		t.Fatalf("handles left open after the reads: %v", dbs)
+	}
+	_ = at
 }

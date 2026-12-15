@@ -36,11 +36,12 @@ func TestClaudeBridgeHandsOverAnUnloadedAgentFerryTool(t *testing.T) {
 	script := `#!/bin/sh
 while read -r line; do
   case "$line" in
-    *call-search*) name=mcp__agentferry__agentferry-web-search__web_search ;;
-    *call-browser*) name=mcp__agentferry__agentferry-browser__browser_click ;;
-    *call-fetch*) name=mcp__agentferry__WebFetch ;;
-    *call-linear*) name=mcp__agentferry__mcp__linear__get_issue ;;
-    *) name=mcp__agentferry__Read ;;
+    *call-tools-deferred*) name=mcp__tools__web-search__web_search ;;
+    *call-search*) name=mcp__tools__mcp__agentferry__agentferry-web-search__web_search ;;
+    *call-browser*) name=mcp__tools__mcp__agentferry__agentferry-browser__browser_click ;;
+    *call-fetch*) name=mcp__tools__WebFetch ;;
+    *call-linear*) name=mcp__tools__mcp__linear__get_issue ;;
+    *) name=mcp__tools__Read ;;
   esac
   echo '{"type":"stream_event","event":{"type":"message_start","message":{"id":"m","model":"claude-sonnet-5","usage":{"input_tokens":1}}}}'
   echo '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_'$$'","name":"'$name'"}}}'
@@ -84,6 +85,7 @@ done
 		return ""
 	}
 	for what, want := range map[string]string{
+		"call-tools-deferred: search the web":                "mcp__tools__web-search__web_search",
 		"call-search: search the web for agentferry":         "mcp__agentferry__agentferry-web-search__web_search",
 		"call-browser: click the button":                     "mcp__agentferry__agentferry-browser__browser_click",
 		"call-fetch: fetch github.com/agentferry/agentferry": "WebFetch",

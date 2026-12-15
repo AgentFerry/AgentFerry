@@ -141,8 +141,9 @@ func plainUnavailable(c candidate, status int, body []byte) bool {
 	default:
 		return false
 	}
+	_, refused := policyRefusal(body)
 	return failureOf(c, status, body) == failOther && !vendorOverloaded(status, body) &&
-		!modelRefused(status, body) && !codexReset(status, body) && !protectionRefused(status, body) &&
+		!modelRefused(status, body) && !codexReset(status, body) && !protectionRefused(status, body) && !refused &&
 		!bodyHas(body, didNotStream) && !unansweredWords.Match(body) && refusalWords(status, body) != ""
 }
 
@@ -550,12 +551,12 @@ var (
 	// died mid-call: the model wrote its tool call as text, the text
 	// stopped before the call was whole, and the plugin ends the turn as a
 	// failure "the gateway can retry or fail over" — its words, shared by
-	// the plugins that read text-form calls (magpie-community/plugins#38,
+	// the plugins that read text-form calls (agentferry-community/plugins#38,
 	// packages/trae and packages/qoder's CUT_SHORT; #2873). The Qoder
 	// plugin's NAMELESS is one too: qfmodel began a native tool call and
 	// never named it, twice, before anything of the reply was given — the
 	// model's glitch, not the account's, and asked again it mostly answers
-	// (magpie-community/plugins#579)
+	// (agentferry-community/plugins#579)
 	cutWords = lazyre.New(`(?i)tool call, written as text, was cut short|native tool call has no name; it is not sent on as a tool`)
 )
 
@@ -685,7 +686,7 @@ func wordsOf(body []byte) []byte {
 
 // pluginGloss is what the AutoClaw plugin says of its own after AutoClaw's
 // words, in a 401 or 403 whose sign-in it found good on the wallets route
-// (magpie-community/plugins packages/autoclaw, keptRefusal): how it
+// (agentferry-community/plugins packages/autoclaw, keptRefusal): how it
 // checked, not why AutoClaw refused. Its "credits" read as the account
 // out of credit (creditWords) whatever AutoClaw had said: "We're
 // experiencing high demand right now" rested each of 煮酒's three accounts
@@ -2074,11 +2075,10 @@ func (s *Server) restAfterMarked(c candidate, status int, header http.Header, bo
 		// none is set aside and the failure counts nowhere
 		return Rest{Why: why, Status: status, By: "off", Until: now}
 	}
-	if status == http.StatusBadRequest || status == http.StatusForbidden || status == http.StatusUnprocessableEntity {
-		// a 403 too: Factory's usage policy check refuses at 403
-		// (content_policy_rejected), which failureOf alone reads as the
-		// account's; and a 422, NVIDIA NIM's content safety screening
-		// (nimScreened)
+	if status >= http.StatusBadRequest {
+		// 400, 403 (Factory's content_policy_rejected), 422 (NVIDIA NIM's
+		// content safety screening), 451, or a 502 wrapping Anthropic's
+		// safeguards refusal (#10216): read from the vendor's error object
 		if _, ok := policyRefusal(body); ok {
 			// the safety filter refused the request's content (#3274:
 			// Codex's 400 cyber_policy), read from the vendor's error
@@ -3460,6 +3460,16 @@ type seatPrice struct {
 	peak           bool
 }
 
+func seatPriceOf(c candidate, set settings.Settings, at time.Time) (seatPrice, bool) {
+	pr, ok := c.p.PriceAt(set, c.model, at)
+	if !ok {
+		return seatPrice{}, false
+	}
+	peak := pr.Peak.At(at)
+	pr = pr.In(at)
+	return seatPrice{in: pr.Input, out: pr.Output, cache: pr.CacheRead, peak: peak}, true
+}
+
 type allowanceKey struct {
 	rest, model string
 }
@@ -3729,14 +3739,12 @@ func weighRouted(p provider.Provider, cs []candidate, model string, from provide
 		set, at := settings.Shared(), priceClock()
 		wg.price = map[string]seatPrice{}
 		for i, c := range cs {
-			pr, ok := c.p.PriceAt(set, c.model, at)
+			pr, ok := seatPriceOf(c, set, at)
 			if !ok {
 				continue
 			}
-			peak := pr.Peak.At(at)
-			pr = pr.In(at)
-			seats[i].Priced, seats[i].Cost, seats[i].CacheCost = true, pr.Input+pr.Output, pr.CacheRead
-			wg.price[c.restID()] = seatPrice{in: pr.Input, out: pr.Output, cache: pr.CacheRead, peak: peak}
+			seats[i].Priced, seats[i].Cost, seats[i].CacheCost = true, pr.in+pr.out, pr.cache
+			wg.price[c.restID()] = pr
 		}
 	}
 	if st.ByWindow {

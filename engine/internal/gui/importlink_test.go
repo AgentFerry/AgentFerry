@@ -101,8 +101,14 @@ func TestPluginLinkView(t *testing.T) {
 	if v, ok := pluginView("agentferry://plugin?name=other", now.Add(pluginLinkGap)); !ok || v != "plugins&plugin=other" {
 		t.Fatalf("a link after the gap: %q, %v", v, ok)
 	}
-	if _, ok := pluginView("agentferry://plugin?name=github%3Aowner%2Frepo", now.Add(time.Hour)); ok {
-		t.Fatal("a link naming no npm package opened Plugins")
+	if v, ok := pluginView("agentferry://plugin?name=github%3Amiaocell%2Fagentferry-doubao-work-auth", now.Add(2*pluginLinkGap)); !ok || v != "plugins&plugin=github%3Amiaocell%2Fagentferry-doubao-work-auth" {
+		t.Fatalf("a github plugin link: %q, %v", v, ok)
+	}
+	if _, ok := pluginView("agentferry://plugin?name=github%3Aowner%2Frepo%23main", now.Add(time.Hour)); ok {
+		t.Fatal("a link pinning a git ref opened Plugins")
+	}
+	if _, ok := pluginView("agentferry://plugin?name=gitlab%3Aowner%2Frepo", now.Add(time.Hour)); ok {
+		t.Fatal("a link naming a non-GitHub repository opened Plugins")
 	}
 	if _, ok := pluginView("agentferry://import?preset=deepseek", now.Add(time.Hour)); ok {
 		t.Fatal("an import link opened Plugins")

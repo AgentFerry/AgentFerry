@@ -142,7 +142,9 @@ func desktopSearchRoots() []string {
 func desktopAccountDir() (string, error) {
 	// The config names the account the running app reads, so it comes before
 	// a Code record: agentferry's own wrong landing in another install's
-	// store would otherwise keep choosing that store.
+	// store would otherwise keep choosing that store. A ferry writes here,
+	// even when the folder is still empty; readers of what Desktop lists
+	// use desktopReadAccountDirs instead.
 	if dir, ok := signedInDesktopCodeDir(); ok {
 		return dir, nil
 	}
@@ -153,6 +155,12 @@ func desktopAccountDir() (string, error) {
 		return dir, nil
 	}
 	return "", errors.New(desktopNoAccount)
+}
+
+// hasDesktopRecords says an account folder holds at least one local_*.json.
+func hasDesktopRecords(dir string) bool {
+	_, ok := newestLocalRecord(dir)
+	return ok
 }
 
 // newestDesktopAccount is the <root>/<kind>/<account>/<org> whose local_*.json
@@ -544,23 +552,106 @@ func stampLike(raw json.RawMessage, now time.Time) any {
 	return now.UnixMilli()
 }
 
-// DesktopListedProjects are the folders named as cwd in the signed-in
-// account folder a ferry writes into. Records in any other folder, including
-// one named agentferry, are not this list.
+// DesktopListedProjects are the folders Claude Desktop's Code tab lists as
+// projects: cwd (or originCwd) of a Code record, or a folder the user gave
+// a Cowork session in userSelectedFolders. Its transcript's cwd is the
+// session's sandbox under the store, not the folder the user picked; that
+// one is in the record. Records in a folder named agentferry are not this
+// list.
 func DesktopListedProjects() []string {
-	account, err := desktopAccountDir()
-	if err != nil {
-		return nil
+	return desktopProjects().paths()
+}
+
+// DesktopProjectNames are the names Desktop shows each of those folders
+// by (folderMountNames, else the folder's own name).
+func DesktopProjectNames() map[string]string { return desktopProjects().names }
+
+type desktopProjectList struct {
+	paths_ []string
+	names  map[string]string
+}
+
+func (l desktopProjectList) paths() []string { return l.paths_ }
+
+func desktopProjects() desktopProjectList {
+	out := desktopProjectList{names: map[string]string{}}
+	seen := map[string]bool{}
+	for _, dir := range desktopReadAccountDirs() {
+		list := desktopProjectsIn(dir)
+		for _, p := range list.paths() {
+			key := filepath.Clean(p)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			out.paths_ = append(out.paths_, p)
+			out.names[key] = list.names[key]
+		}
 	}
-	return projectsInAccount(account)
+	return out
+}
+
+// desktopReadAccountDirs are the account folders whose records Desktop's Code
+// tab and Cowork list: the signed-in one first, then every store with a
+// local_*.json record in the data folders on this computer. An older
+// install's store can hold the records while config.json names the new
+// one; a reader must not lose those projects.
+func desktopReadAccountDirs() []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(dir string) {
+		if dir == "" || seen[filepath.Clean(dir)] {
+			return
+		}
+		seen[filepath.Clean(dir)] = true
+		out = append(out, dir)
+	}
+	if dir, ok := signedInDesktopCodeDir(); ok && hasDesktopRecords(dir) {
+		add(dir)
+	}
+	if account, err := desktopAccountDir(); err == nil && hasDesktopRecords(account) {
+		add(account)
+	}
+	for _, root := range desktopSearchRoots() {
+		for _, kind := range desktopSessionKinds {
+			base := filepath.Join(root, kind)
+			accounts, err := os.ReadDir(base)
+			if err != nil {
+				continue
+			}
+			for _, acct := range accounts {
+				if !acct.IsDir() || acct.Name() == "agentferry" || strings.HasPrefix(acct.Name(), ".") {
+					continue
+				}
+				orgs, err := os.ReadDir(filepath.Join(base, acct.Name()))
+				if err != nil {
+					continue
+				}
+				for _, org := range orgs {
+					if !org.IsDir() || strings.HasPrefix(org.Name(), ".") {
+						continue
+					}
+					dir := filepath.Join(base, acct.Name(), org.Name())
+					if _, ok := newestLocalRecord(dir); ok {
+						add(dir)
+					}
+				}
+			}
+		}
+	}
+	return out
 }
 
 func projectsInAccount(dir string) []string {
+	return desktopProjectsIn(dir).paths()
+}
+
+func desktopProjectsIn(dir string) desktopProjectList {
+	out := desktopProjectList{names: map[string]string{}}
 	ents, err := os.ReadDir(dir)
 	if err != nil {
-		return nil
+		return out
 	}
-	var out []string
 	seen := map[string]bool{}
 	for _, e := range ents {
 		if !localSessionFile(e.Name(), e.IsDir()) {
@@ -571,21 +662,36 @@ func projectsInAccount(dir string) []string {
 			continue
 		}
 		var rec struct {
-			Cwd    string `json:"cwd"`
-			Origin string `json:"originCwd"`
+			Cwd     string            `json:"cwd"`
+			Origin  string            `json:"originCwd"`
+			Folders []string          `json:"userSelectedFolders"`
+			Mounts  map[string]string `json:"folderMountNames"`
 		}
 		if json.Unmarshal(b, &rec) != nil {
 			continue
+		}
+		add := func(folder, name string) {
+			if folder == "" || coworkSandbox(folder) || seen[filepath.Clean(folder)] {
+				return
+			}
+			seen[filepath.Clean(folder)] = true
+			out.paths_ = append(out.paths_, folder)
+			if name == "" {
+				name = rec.Mounts[folder]
+			}
+			if name == "" {
+				name = filepath.Base(folder)
+			}
+			out.names[filepath.Clean(folder)] = name
 		}
 		folder := rec.Cwd
 		if folder == "" {
 			folder = rec.Origin
 		}
-		if folder == "" || seen[filepath.Clean(folder)] {
-			continue
+		add(folder, rec.Mounts[folder])
+		for _, f := range rec.Folders {
+			add(f, rec.Mounts[f])
 		}
-		seen[filepath.Clean(folder)] = true
-		out = append(out, folder)
 	}
 	return out
 }
@@ -636,7 +742,20 @@ func coworkSandbox(p string) bool {
 		}
 	}
 	return inStore &&
-		(strings.HasSuffix(p, "/host-cwd") || strings.Contains(p, "/host-cwd/"))
+		(strings.HasSuffix(p, "/host-cwd") || strings.Contains(p, "/host-cwd/") ||
+			strings.HasSuffix(p, "/outputs") || strings.Contains(p, "/outputs/")) ||
+		desktopEmptyCwd(p)
+}
+
+// desktopEmptyCwd is the placeholder cwd Desktop 2.7032's Cowork
+// transcripts write when the sandbox remaps its working directory. It is
+// not a folder the user works in: the folder they picked is in the record.
+func desktopEmptyCwd(p string) bool {
+	if desktopdir.OS == "windows" {
+		return false
+	}
+	return filepath.Clean(strings.ReplaceAll(p, `\`, "/")) == "/private/var/empty" ||
+		filepath.Clean(strings.ReplaceAll(p, `\`, "/")) == "/var/empty"
 }
 
 // scanDesktopTitles rebuilds the names; the caller holds desktopTitles.

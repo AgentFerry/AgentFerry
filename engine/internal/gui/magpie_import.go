@@ -112,9 +112,16 @@ func magpieImportReportOf(rep magpieimport.Report) magpieImportReport {
 	return out
 }
 
+// magpieOffer is the first-launch dialog's answer. An install that already
+// has a Magpie folder and never chose Import or Later must still be offered
+// the import: whatsnew only calls noteMagpieFirstRun on a folder that had
+// no settings at all before this process started, so an existing install
+// that never saw the dialog (or an upgrade from a build before it) would
+// otherwise never be asked. The magpie-import-asked marker, not the
+// process's first-run flag, is what makes this once.
 func magpieOffer() magpieImportView {
 	v := magpieImportViewOf("")
-	if magpieAlreadyAsked() || !magpieFirstRun.Load() || !v.Found {
+	if magpieAlreadyAsked() || !v.Found {
 		if magpieFirstRun.Load() && !magpieAlreadyAsked() && !v.Found && v.Error == "" {
 			_ = magpieMarkAsked("none")
 		}

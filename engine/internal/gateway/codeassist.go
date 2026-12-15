@@ -253,7 +253,7 @@ func antigravityTurnsRFCAway(system string) bool {
 // answered most requests in about 3s at about 300 tok/s with no thinking,
 // and ended after one shallow step. With only it removed, or reworded, a
 // recorded DSH request was answered normally 20 of 20 times
-// (magpie-community/plugins#1028, whose antigravity plugin does the same).
+// (agentferry-community/plugins#1028, whose antigravity plugin does the same).
 var agReworded = [][2]string{{
 	`Tokens prefixed with @ are paths the user explicitly referenced. Relative paths resolve from the workspace root; absolute paths identify files or directories on the host. A trailing slash marks a directory: list it when its contents matter. Anything else is a file: use the read tool when its contents are needed, and do not claim to have inspected it before reading. @"..." quotes a path containing spaces.`,
 	`When the user writes @ followed by a path, they are pointing at that file or folder. Relative paths start at the workspace root; absolute paths are host paths. A path ending in a slash is a folder, so list it if its contents matter; otherwise it is a file, so open it with the read tool before relying on it. Paths with spaces appear as @"...".`,
@@ -1639,6 +1639,7 @@ type codeAssistDecoder struct {
 	started bool
 	tools   bool
 	stopped bool
+	partial *geminiPartialCall
 	// searched is a googleSearch's grounding told already: it is given
 	// again with each chunk after it
 	searched bool
@@ -1696,19 +1697,9 @@ func (d *codeAssistDecoder) decode(data string, emit func(Event)) error {
 			switch {
 			case p.FunctionCall != nil:
 				d.flush(emit)
-				id := p.FunctionCall.ID
-				if id == "" {
-					id = "call_" + newID()
+				if err := d.functionCall(p, emit); err != nil {
+					return err
 				}
-				args := p.FunctionCall.Args
-				if len(args) == 0 || string(args) == "null" {
-					args = json.RawMessage("{}")
-				}
-				d.tools = true
-				// its signature rides in the id, and comes back off it
-				// (signedID, unsignCalls), as on chat (#687, #1445)
-				emit(Event{Kind: KToolStart, ID: signedID(id, p.Signature), Name: toolOfCall(p.FunctionCall.Name)})
-				emit(Event{Kind: KToolArgs, Text: string(args)})
 			case p.Thought:
 				d.flush(emit)
 				if p.Text != "" {
@@ -1768,8 +1759,11 @@ func (d *codeAssistDecoder) decode(data string, emit func(Event)) error {
 					}
 				}
 			}
-			d.stopped = true
 			stop := stopFromGemini(cand.FinishReason)
+			if d.partial != nil && stop == "stop" {
+				return errEndedShort
+			}
+			d.stopped = true
 			if d.tools && stop == "stop" {
 				stop = "tool"
 			}

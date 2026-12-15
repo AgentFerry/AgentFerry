@@ -124,3 +124,51 @@ func TestMagpieOfferOnFirstLaunch(t *testing.T) {
 		t.Fatalf("asked again: %v", v)
 	}
 }
+
+// An install that already had settings when this process started is not a
+// fresh install to whatsnew, but a Magpie folder whose import was never
+// offered still gets one ask (and only one).
+func TestMagpieOfferOnAnExistingInstall(t *testing.T) {
+	h := sandboxHome(t)
+	magpieFirstRun.Store(false)
+	magpie := filepath.Join(h, ".config", "magpie")
+	if err := os.MkdirAll(magpie, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(magpie, "providers.json"), []byte(`[{"id":"p1","name":"Magpie"}]`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(settings.Dir(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(settings.Dir(), "settings.json"), []byte(`{}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	magpieImportRoutes(mux, pickFolder{})
+	call := func(method, path, body string) map[string]any {
+		t.Helper()
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))
+		if w.Code != 200 {
+			t.Fatalf("%s %s: %d %s", method, path, w.Code, w.Body)
+		}
+		var out map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if v := call("GET", "/api/import/magpie/offer", ""); v["ask"] != true || v["source"] != magpie {
+		t.Fatalf("existing install should still be asked once: %v", v)
+	}
+	if _, err := os.Stat(filepath.Join(settings.Dir(), "providers.json")); !os.IsNotExist(err) {
+		t.Fatal("the offer copied providers before the user confirmed")
+	}
+	if v := call("POST", "/api/import/magpie/asked", `{"choice":"import"}`); v["ok"] != true {
+		t.Fatalf("import: %v", v)
+	}
+	if v := call("GET", "/api/import/magpie/offer", ""); v["ask"] != false {
+		t.Fatalf("offered again after a choice: %v", v)
+	}
+}

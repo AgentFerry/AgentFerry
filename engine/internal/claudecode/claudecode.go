@@ -38,6 +38,7 @@ import (
 	"github.com/agentferry/agentferry/engine/internal/lazyre"
 	"github.com/agentferry/agentferry/engine/internal/libc"
 	"github.com/agentferry/agentferry/engine/internal/netproxy"
+	"github.com/agentferry/agentferry/engine/internal/settings"
 	"github.com/agentferry/agentferry/engine/internal/stall"
 )
 
@@ -110,10 +111,16 @@ func newer(a, b string) bool {
 
 // Find is the Claude Code to run on this machine: the user's own (on PATH
 // or where its installers put it, the newest of them: Own), else the one
-// agentferry downloaded; "" when there is neither.
+// agentferry downloaded; "" when there is neither. With agentferry's download
+// turned off (DownloadOff) only the user's own is run: one agentferry
+// downloaded before is left where it is, unrun and not kept current,
+// until the user deletes it (Remove).
 func Find() string {
 	if p := Own(); p != "" {
 		return p
+	}
+	if DownloadOff() {
+		return ""
 	}
 	p, _ := Downloaded()
 	return p
@@ -122,6 +129,37 @@ func Find() string {
 // InstallHint is what an error about a missing Claude Code adds: how to
 // have agentferry download it.
 const InstallHint = "or run `agentferry claude-code install` to download Anthropic's own build for agentferry"
+
+// DownloadOff is whether agentferry downloads no Claude Code of its own:
+// "Download Claude Code automatically" turned off in the Claude
+// subscription's Advanced (settings.ClaudeCodeNoDownload; Alex on
+// Discord). Then nothing here downloads one (install refuses with
+// ErrDownloadOff), KeepCurrent leaves the cache alone and Find runs only
+// the user's own. A var for tests.
+var DownloadOff = settings.ClaudeCodeDownloadOff
+
+// InstallCommand is Anthropic's own one-line installer for this system,
+// as Claude Code's docs give it: PowerShell's on Windows, the shell's
+// elsewhere.
+func InstallCommand() string {
+	if runtime.GOOS == "windows" {
+		return "irm https://claude.ai/install.ps1 | iex"
+	}
+	return "curl -fsSL https://claude.ai/install.sh | bash"
+}
+
+// Hint is what an error about a missing Claude Code ends with: InstallHint
+// while agentferry may download it, else the install command to run.
+func Hint() string {
+	if DownloadOff() {
+		return "install it with `" + InstallCommand() + "`"
+	}
+	return InstallHint
+}
+
+// ErrDownloadOff is a download refused because the user turned agentferry's
+// download of Claude Code off.
+var ErrDownloadOff = errors.New("agentferry downloads no Claude Code: \"Download Claude Code automatically\" is off")
 
 // Platform is the name Anthropic's manifest gives the build for goos/goarch
 // (musl: a Linux whose C library is musl, as Alpine's).
@@ -315,6 +353,9 @@ func install(ctx context.Context, r Release, progress func(done int64)) (string,
 	}
 	installing.Lock()
 	defer installing.Unlock()
+	if DownloadOff() {
+		return "", ErrDownloadOff
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
@@ -328,6 +369,12 @@ func install(ctx context.Context, r Release, progress func(done int64)) (string,
 	if err := download(ctx, r, tmp, progress); err != nil {
 		os.Remove(tmp)
 		return "", err
+	}
+	// turned off while it downloaded: nothing is kept
+	if DownloadOff() {
+		os.Remove(tmp)
+		os.Remove(dir)
+		return "", ErrDownloadOff
 	}
 	if err := os.Rename(tmp, exe); err != nil {
 		os.Remove(tmp)
@@ -438,5 +485,13 @@ func (f progressFunc) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// Remove deletes every Claude Code agentferry downloaded.
+// Remove deletes every Claude Code agentferry downloaded: its cache folder
+// (Root) and nothing else, never a Claude Code the user installed.
 func Remove() error { return os.RemoveAll(Root()) }
+
+// Kept is whether agentferry's cache holds anything of Claude Code's (a
+// download, one under way, its list of refused versions), for Remove.
+func Kept() bool {
+	ents, err := os.ReadDir(Root())
+	return err == nil && len(ents) > 0
+}

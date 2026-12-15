@@ -282,3 +282,75 @@ func writeDesktopTitle(t *testing.T, path, body string) {
 		t.Fatal(err)
 	}
 }
+
+// Desktop's config can name a fresh claude-code-sessions account with no
+// records yet while the records it lists are in another store (or an older
+// install's data folder). Reads of what Desktop lists must not lose them,
+// and Cowork's per-session outputs sandbox is not a project folder.
+func TestDesktopListedProjectsFromAnotherStore(t *testing.T) {
+	setup(t)
+	root := t.TempDir()
+	old, held := callDesktopDirs, desktopTitlesHeld
+	callDesktopDirs, desktopTitlesHeld = func() []string { return []string{root} }, 0
+	t.Cleanup(func() { callDesktopDirs, desktopTitlesHeld = old, held; Reset() })
+
+	account, org := "acct", "org"
+	writeDesktopTitle(t, filepath.Join(root, "config.json"),
+		fmt.Sprintf(`{"lastKnownAccountUuid":%q,"lastActiveOrgUuid":%q}`, account, org))
+	code := filepath.Join(root, desktopCodeStore, account, org)
+	if err := os.MkdirAll(code, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	store := filepath.Join(root, desktopOldStore, account, org)
+	id := "1cb3d6c7-530d-4fce-a10c-db78b45dbed2"
+	picked := filepath.Join(root, "Work", "AgentFerry")
+	sandbox := filepath.Join(store, "1cb3d6c7", "outputs")
+	rec := map[string]any{
+		"sessionId":           "local_" + id,
+		"cwd":                 sandbox,
+		"userSelectedFolders": []string{picked},
+		"folderMountNames":    map[string]string{picked: "My Ferry"},
+	}
+	b, _ := json.Marshal(rec)
+	writeDesktopTitle(t, filepath.Join(store, "local_"+id+".json"), string(b))
+
+	got := DesktopListedProjects()
+	if len(got) != 1 || filepath.Clean(got[0]) != filepath.Clean(picked) {
+		t.Fatalf("projects = %v; want only %s (no %s sandbox)", got, picked, sandbox)
+	}
+	if name := DesktopProjectNames()[filepath.Clean(picked)]; name != "My Ferry" {
+		t.Fatalf("name = %q; want My Ferry", name)
+	}
+}
+
+// Desktop 2.7032's Cowork transcripts record /private/var/empty as cwd:
+// the sandbox is remapped, so that path is the mark of "no folder" too, and
+// the folder the user picked in the Desktop record is the project.
+func TestDesktopCoworkProjectFromEmptyTranscriptCwd(t *testing.T) {
+	setup(t)
+	data := t.TempDir()
+	old, held := callDesktopDirs, desktopTitlesHeld
+	callDesktopDirs, desktopTitlesHeld = func() []string { return []string{data} }, 0
+	t.Cleanup(func() { callDesktopDirs, desktopTitlesHeld = old, held; Reset() })
+	const id = "16925cf7-5770-45fd-9a06-3f4fc7ee19e7"
+	folder := filepath.Join("D:", "work", "ai-chat-exporter")
+	root := filepath.Join(data, "local-agent-mode-sessions", "account", "org", "local_"+id)
+	line, _ := json.Marshal(map[string]any{
+		"parentUuid": nil, "isSidechain": false, "type": "user",
+		"message": map[string]any{"role": "user", "content": "hi"},
+		"uuid":    "u", "timestamp": "2026-09-20T10:00:00.000Z",
+		"cwd": "/private/var/empty", "sessionId": id,
+	})
+	writeDesktopTitle(t, filepath.Join(root, ".claude", "projects", "session", id+".jsonl"), string(line)+"\n")
+	meta, _ := json.Marshal(map[string]any{
+		"sessionId": "local_" + id, "cliSessionId": id, "title": "Exporter",
+		"userSelectedFolders": []string{folder},
+		"folderMountNames":    map[string]string{folder: "Chat Exporter"},
+	})
+	writeDesktopTitle(t, root+".json", string(meta))
+	Reset()
+	s, ok := Get("claude-desktop:" + id)
+	if !ok || s.Cwd != folder || s.CwdFrom != "desktop-folders" || s.ProjectName != "Chat Exporter" {
+		t.Fatalf("Cowork project: %+v, found %v; want %q named Chat Exporter", s, ok, folder)
+	}
+}

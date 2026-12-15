@@ -1047,3 +1047,51 @@ func TestProjectFerryRefusesAnAgentWithoutAList(t *testing.T) {
 		t.Fatal("a list was written for an agent that has none")
 	}
 }
+
+// Claude Desktop's Code tab lists the folders a Cowork session was given,
+// by the names Desktop shows them by, even when the signed-in account's
+// own claude-code-sessions folder has no records yet.
+func TestDesktopOfficialListsCoworkFolders(t *testing.T) {
+	home := emptyHome(t)
+	old := desktopdir.OS
+	t.Cleanup(func() { desktopdir.OS = old; sessions.Reset() })
+	desktopdir.OS = "linux"
+	seedDesktopAccount(t, home, "linux") // config.json names acct/org in the Code store
+	code := desktopAccountFor(t, home, "linux")
+	if err := os.Remove(filepath.Join(code, "local_existing.json")); err != nil {
+		t.Fatal(err)
+	}
+	data := filepath.Dir(filepath.Dir(filepath.Dir(code)))
+	oldStore := filepath.Join(data, "local-agent-mode-sessions", "acct", "org")
+	picked := filepath.Join(home, "Work", "ferry-app")
+	sandbox := filepath.Join(oldStore, "abcd1234", "outputs")
+	rec := map[string]any{
+		"sessionId":           "local_1cb3d6c7",
+		"cwd":                 sandbox,
+		"userSelectedFolders": []string{picked},
+		"folderMountNames":    map[string]string{picked: "My Ferry"},
+	}
+	b, _ := json.Marshal(rec)
+	if err := os.MkdirAll(oldStore, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(oldStore, "local_1cb3d6c7.json"), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(data, "config.json"),
+		[]byte(`{"lastKnownAccountUuid":"acct","lastActiveOrgUuid":"org"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sessions.Reset()
+
+	got, err := ReadOfficial(home, "claude-desktop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || filepath.Clean(got[0].Path) != filepath.Clean(picked) || got[0].Name != "My Ferry" || got[0].How != "list" {
+		t.Fatalf("official list = %+v; want %s named My Ferry, not %s", got, picked, sandbox)
+	}
+	if n, err := nativeVisible(home, "claude-desktop", picked, nil); err != nil || n.verdict != nativeConfirmed {
+		t.Fatalf("native visibility = %+v, %v; want confirmed", n, err)
+	}
+}

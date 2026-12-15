@@ -276,7 +276,10 @@ func TestLoadConcurrentWithSavesAndEdits(t *testing.T) {
 		defer wg.Done()
 		defer close(stop)
 		for i := range 60 {
-			_ = save(List{Plugins: []Entry{{Spec: fmt.Sprintf("p%d", i%2)}}})
+			if err := save(List{Plugins: []Entry{{Spec: fmt.Sprintf("p%d", i%2)}}}); err != nil {
+				t.Errorf("save: %v", err)
+				return
+			}
 			if _, err := Add(context.Background(), plug); err != nil {
 				t.Errorf("add: %v", err)
 				return
@@ -301,8 +304,8 @@ func TestLoadConcurrentWithSavesAndEdits(t *testing.T) {
 // is refreshed in the background: what is measured is the per-call read.
 func BenchmarkCachedWarm(b *testing.B) {
 	storeSandbox(b)
-	writeList(b, `{"plugins":[{"spec":"@magpie-community/opencode-zed-auth@latest","options":{"a":1}},{"spec":"@magpie-community/opencode-qoder-auth@latest","off":true}],"config":{"provider":{"zed":{"options":{"projectId":"p"}}}}}`)
-	UseCached([]Provider{{ID: "zed", Spec: "@magpie-community/opencode-zed-auth@latest", Name: "Zed", SignedIn: true}})
+	writeList(b, `{"plugins":[{"spec":"@agentferry-community/opencode-zed-auth@latest","options":{"a":1}},{"spec":"@agentferry-community/opencode-qoder-auth@latest","off":true}],"config":{"provider":{"zed":{"options":{"projectId":"p"}}}}}`)
+	UseCached([]Provider{{ID: "zed", Spec: "@agentferry-community/opencode-zed-auth@latest", Name: "Zed", SignedIn: true}})
 	b.ReportAllocs()
 	for b.Loop() {
 		Cached()
