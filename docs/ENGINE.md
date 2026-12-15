@@ -4,7 +4,7 @@ AgentFerry **is** the engine: a single Go program that lives in [`engine/`](../e
 
 ## Upstream and license
 
-`engine/` is pinned at Magpie commit `ab59c55622ba939fa907c5db8019c39a51116bff` (2026-12-15), recorded with the daily upstream check in [`engine/UPSTREAM`](../engine/UPSTREAM) and [UPSTREAM.md](UPSTREAM.md). Magpie is MIT-licensed. Its copyright and permission notice are kept in [`engine/LICENSE`](../engine/LICENSE); every third-party notice it carries is kept in [`engine/THIRD_PARTY_NOTICES`](../engine/THIRD_PARTY_NOTICES). Both must ship with every binary build. AgentFerry is not affiliated with the upstream project.
+`engine/` is pinned at Magpie commit `16a00bba60a0800de1ceca0990a1ca5008613fbf` (2026-12-15), recorded with the daily upstream check in [`engine/UPSTREAM`](../engine/UPSTREAM) and [UPSTREAM.md](UPSTREAM.md). Magpie is MIT-licensed. Its copyright and permission notice are kept in [`engine/LICENSE`](../engine/LICENSE); every third-party notice it carries is kept in [`engine/THIRD_PARTY_NOTICES`](../engine/THIRD_PARTY_NOTICES). Both must ship with every binary build. AgentFerry is not affiliated with the upstream project.
 
 ## What is in it
 
