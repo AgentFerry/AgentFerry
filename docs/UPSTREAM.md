@@ -16,7 +16,7 @@ was last brought level with:
 
 ```text
 repo=yetone/magpie
-commit=0c5b2188489c3df166ead47867484e801d6fa28a
+commit=ab59c55622ba939fa907c5db8019c39a51116bff
 date=2026-12-15
 version=0.1.6460
 ```
