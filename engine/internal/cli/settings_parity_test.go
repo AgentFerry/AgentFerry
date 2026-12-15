@@ -231,6 +231,7 @@ var cliForRoute = map[string]string{
 	"POST /api/settings/https":             "agentferry https on",
 	"POST /api/settings/lan":               "agentferry lan on",
 	"POST /api/settings/tunnels":           "agentferry lan tunnels on",
+	"POST /api/settings/localkey":          "agentferry lan localkey on",
 	"POST /api/settings/https/ca":          "agentferry https ca",
 	"POST /api/settings/https/import":      "agentferry https import",
 	"POST /api/settings/https/remove":      "agentferry https remove",

@@ -253,7 +253,7 @@ func openBotEntry(gw string) openBotProvider {
 			break
 		}
 	}
-	return openBotProvider{ID: agentferryID, Name: "agentferry", BaseURL: gateway.AgentURL(gw, "openbot") + "/v1", Models: ms, Secret: json.RawMessage("null")}
+	return openBotProvider{ID: agentferryID, Name: "agentferry", BaseURL: keyedAgentURL(gw, "openbot") + "/v1", Models: ms, Secret: json.RawMessage("null")}
 }
 
 // openBotEfforts are the levels of in that OpenBot offers, in its order,

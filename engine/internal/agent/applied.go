@@ -1260,7 +1260,7 @@ func whatsOff(name, file, k, v, want string) string {
 	case v == "":
 		return where + " is gone, so it no longer reaches agentferry"
 	case strings.Contains(strings.ToLower(k), "url"):
-		return where + " is " + v + ", not agentferry's gateway at " + want
+		return where + " is " + gateway.HideLocalKey(v) + ", not agentferry's gateway at " + gateway.HideLocalKey(want)
 	default:
 		return where + " was changed, so agentferry's gateway won't take its requests"
 	}

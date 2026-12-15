@@ -24,7 +24,6 @@ import (
 	"strings"
 
 	"github.com/agentferry/agentferry/engine/internal/edit"
-	"github.com/agentferry/agentferry/engine/internal/gateway"
 )
 
 // atomcodeAccount is the account table agentferry writes, and atomcodeModels the
@@ -294,7 +293,7 @@ func atomcodeIn(at place) *Agent {
 // No reasoning_effort is picked for the user — the vendor's default stands
 // until they choose one.
 func atomcodeTables(path string) []edit.Table {
-	return atomcodeTablesAt(path, gatewayV1(), gateway.TokenFor("atomcode"))
+	return atomcodeTablesAt(path, gatewayV1(), agentKey("atomcode"))
 }
 
 // atomcodeTablesAt is atomcodeTables for an AtomCode reaching the

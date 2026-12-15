@@ -254,7 +254,7 @@ func runSpan(d time.Duration) string {
 // no Claude Code of agentferry's either), or a agentferry too old to tell.
 func fetchClaudeRuns(base, query string) (gateway.ClaudeRuns, error) {
 	var out gateway.ClaudeRuns
-	c := &http.Client{Timeout: 10 * time.Second}
+	c := gateway.SelfClient(10 * time.Second)
 	res, err := c.Get(base + gateway.ClaudeRunsPath + query)
 	if err != nil {
 		return out, fmt.Errorf("no agentferry answers at %s, so none of its Claude Code is running", base)

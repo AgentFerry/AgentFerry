@@ -59,7 +59,7 @@ func syncCodexCatalogIn(dir string) error {
 	name := "agentferry-desktop-models.json"
 	switch cfg.Provider {
 	case "", "openai":
-		if strings.TrimSuffix(cfg.BaseURL, "/") != gateway.URL()+gateway.CodexPath {
+		if !codexAtGateway(cfg.BaseURL) {
 			return nil
 		}
 	case agentferryID:

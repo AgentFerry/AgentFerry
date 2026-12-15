@@ -23,7 +23,6 @@ import (
 	"github.com/agentferry/agentferry/engine/internal/agentplug"
 	"github.com/agentferry/agentferry/engine/internal/catalog"
 	"github.com/agentferry/agentferry/engine/internal/edit"
-	"github.com/agentferry/agentferry/engine/internal/gateway"
 	"github.com/agentferry/agentferry/engine/internal/plugin"
 	"github.com/agentferry/agentferry/engine/internal/provider"
 	"github.com/agentferry/agentferry/engine/internal/update"
@@ -287,7 +286,7 @@ func (f pluggedFile) wired(id string, st pluggedStash) bool {
 		return true
 	}
 	v, _ := f.get(st.Mark)
-	return v == st.Value || ourKey(v) || v == gateway.TokenFor(id) || st.picked(v)
+	return v == st.Value || givenKey(v, id) || st.picked(v)
 }
 
 // modelMark is the prefix agentferry writes before a model where st's mark
