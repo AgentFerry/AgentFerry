@@ -29,6 +29,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -47,7 +48,7 @@ type Putter interface {
 var ArchiveBucket func() (Putter, bool)
 
 // ArchiveHeader carries a call's archive id on its response.
-const ArchiveHeader = "X-AgentFerry-Archive-Id"
+const ArchiveHeader = "X-Agentferry-Archive-Id"
 
 // archiveQueue is how many calls wait for their upload at most: their
 // bodies wait in files, so only their headers are held, however fast calls
@@ -340,6 +341,13 @@ func scrubHeaders(h http.Header) map[string][]string {
 		s := make([]string, len(vs))
 		for i, v := range vs {
 			s[i] = redact.ScrubHeader(k, v)
+		}
+		// This fork's archive id header names a key ("AgentFerry-
+		// Archive-Id"), so SecretHeader would call it a credential and
+		// scrub the id; an archive without its own id can't be found
+		// again. It is an id of ours, never a secret.
+		if strings.EqualFold(k, ArchiveHeader) {
+			copy(s, vs)
 		}
 		out[k] = s
 	}

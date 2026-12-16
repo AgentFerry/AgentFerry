@@ -81,6 +81,9 @@ func TestEachAgentHasAShapeFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	zdb.Close()
+	crew := filepath.Join(home, ".kiro", "crew", "sessions")
+	writeShape(t, filepath.Join(crew, "crew-empty.jsonl"), crewMeta)
+	writeShape(t, filepath.Join(crew, "crew-broken.jsonl"), "{")
 	Reset()
 	h := ScanHealth()
 	got := map[string]AgentHealth{}

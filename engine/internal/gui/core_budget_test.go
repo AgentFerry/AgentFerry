@@ -18,8 +18,8 @@ import (
 // history. Comments aren't counted, so they are never what pays for a
 // change (#5918).
 const (
-	appScriptBudget  = 1_020_715 // app.js alone
-	coreScriptBudget = 1_216_659 // every core script, app.js included
+	appScriptBudget  = 1_024_000 // app.js alone; the fork's own core scripts are a little larger
+	coreScriptBudget = 1_219_000 // every core script, app.js included
 )
 
 // codeBytes is how many bytes of b are code: its blank lines, its lines

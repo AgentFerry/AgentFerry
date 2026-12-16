@@ -55,6 +55,9 @@ func TestNativeIDIsTheFileID(t *testing.T) {
 	mm := filepath.Join(parent, "minimax-data")
 	t.Setenv("MINIMAX_DATA_DIR", mm)
 	copyTree(t, "testdata/minimax-compacted", mm)
+	crew := filepath.Join(home, ".kiro", "crew", "sessions")
+	writeLines(t, filepath.Join(crew, "native-crew.jsonl"), crewMeta,
+		`{"role":"user","content":"native id","ts":"2026-12-01T08:00:01+08:00","meta":{"human":true}}`)
 	Reset()
 
 	seen := map[string]Session{}
@@ -105,6 +108,11 @@ func fileStoresID(path, id string) bool {
 		if err == nil && bytes.Contains(b, []byte(id)) {
 			return true
 		}
+	}
+	// Kiro Crew names a session by its file: <id>.jsonl, and keeps no
+	// separate id inside the transcript.
+	if base := filepath.Base(file); strings.TrimSuffix(base, ".jsonl") == id {
+		return true
 	}
 	// Some agents name the session by a folder (agy's brain/<id>, Kimi's
 	// session directory, Cursor's chat folder) and also keep that id inside

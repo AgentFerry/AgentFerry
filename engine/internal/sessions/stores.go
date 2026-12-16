@@ -105,6 +105,7 @@ func storeSpecs() []storeSpec {
 		{agent: "minimax-code", vars: []string{"MINIMAX_DATA_DIR", "MAVIS_DATA_DIR"}, defaults: []string{minimaxBaseDir()}},
 		{agent: "agy", defaults: []string{agyBaseDir()}},
 		{agent: "devin", vars: []string{"DEVIN_SESSIONS_DIR"}, several: true, defaults: devinCLIBaseDirs()},
+		{agent: "kirocrew", vars: []string{"KIROCREW_HOME"}, defaults: []string{kiroCrewSessions()}},
 	}
 	// The variable names come from docs/agents/agents.yaml. A name added
 	// there is one the scanner reads; the list above is only the fallback

@@ -54,11 +54,18 @@ func carries(s Session) []Carry {
 		if !s.crewHasPrompt {
 			return nil
 		}
-	} else if s.ReadOnly || s.Cwd == "" {
+	} else if s.Cwd == "" {
 		return nil
 	}
 	// plain claude's and claude-agentferry's the same file (carry_claude.go)
 	out := claudeCarry(s)
+	// A read-only row kept for its conversation (a Hermes or Alma
+	// database row, an app's live store) has no file a command could open
+	// again in place, but the conversation can still be converted. A
+	// read-only Claude session keeps only claudeCarry's own carry.
+	if s.Agent != "kirocrew" && s.ReadOnly {
+		out = claudeCarry(s)
+	}
 	// Raft's and Cindy's agents keep Pi's own files; a session read from an
 	// app's live store has no file a command could open again, so it gets
 	// conversions only (below).

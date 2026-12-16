@@ -159,6 +159,8 @@ func CanTakeConversation(agent string) bool {
 var agentThere = func(agent string) bool {
 	dir := ""
 	switch agent {
+	case "claude-desktop", "gemini", "qwen", "droid", "cline":
+		return true
 	case "claude":
 		dir = ClaudeDir()
 	case "codex":
@@ -238,22 +240,6 @@ type carryKey struct {
 // session when Crew's project is remote, absent or has moved.
 var ErrCarryFolder = errors.New("choose an existing project folder to continue this Kiro Crew session")
 
-// carryOverFresh is CarryOver without its in-process result cache. A carry
-// is a write: reusing a cached result would leave Codex's own lists without
-// the second copy's row.
-func carryOverFresh(s Session, to string) (CarryResult, error) {
-	ok := false
-	for _, c := range carries(s) {
-		if c.Agent == to && c.Convert {
-			ok = true
-		}
-	}
-	if !ok {
-		return CarryResult{}, fmt.Errorf("a %s session can't be carried over to %s", s.Agent, to)
-	}
-	return carryOverItems(s, to)
-}
-
 // CarryOver converts a session for the agent to (one carries offers it
 // with Convert), and says how to open the new one.
 func CarryOver(s Session, to string) (CarryResult, error) {
@@ -266,20 +252,6 @@ func CarryOverInFolder(s Session, to, folder string) (CarryResult, error) {
 	if !Reads(s.Agent) {
 		return CarryResult{}, ErrNotRead
 	}
-	if s.Agent == "kirocrew" && folder != "" {
-		s.Cwd = folder
-	}
-	if to == "codex" {
-		// Codex's app-server adds a thread when it opens a rollout, but
-		// two carries of one source can write different rollout ids.
-		// Skip the file-metadata shortcut here so the catalog writer
-		// sees each one and Undo can account for both.
-		return carryOverFresh(s, to)
-	}
-	return carryOverCached(s, to)
-}
-
-func carryOverCached(s Session, to string) (CarryResult, error) {
 	ok := false
 	for _, c := range carries(s) {
 		if c.Agent == to && c.Convert {
@@ -292,59 +264,102 @@ func carryOverCached(s Session, to string) (CarryResult, error) {
 	// an OpenCode session's path is its database's and #<id>: the session's
 	// own time stands for its file's
 	key := carryKey{path: s.Path, to: to, mod: s.Last}
-	// a row of an agent's live database (OpenCode's, Hermes's, Alma's) is
-	// db#row: the database's mtimes move with every write to any session,
-	// so the row's own last time keys the copy instead.
-	file := s.Path
-	if i := strings.IndexByte(file, '#'); i > 0 {
-		file = ""
+	var items []carryItem
+	var err error
+	if s.Agent == "kirocrew" {
+		h, turns, readErr := kiroCrewCarryItems(s.Path, &key)
+		if readErr != nil {
+			return CarryResult{}, readErr
+		}
+		items = turns
+		s.Cwd = h.LocalProject()
+		if folder != "" {
+			s.Cwd = folder
+		}
+		if !filepath.IsAbs(s.Cwd) || strings.ContainsAny(s.Cwd, "\x00\r\n") || !dirOK(s.Cwd) {
+			return CarryResult{}, ErrCarryFolder
+		}
+		// The same transcript can be opened in different chosen projects.
+		key.cwd = s.Cwd
+		key.mod = time.Time{} // keyed by content, independent of the listing's time
+	} else {
+		// a row of an agent's live database (OpenCode's, Hermes's, Alma's) is
+		// db#row: the database's mtimes move with every write to any session,
+		// so the row's own last time keys the copy instead.
+		file := s.Path
+		if i := strings.IndexByte(file, '#'); i > 0 {
+			file = ""
+		}
+		if file != "" {
+			if st, serr := os.Stat(file); serr == nil {
+				key.size, key.mod = st.Size(), st.ModTime()
+			} else if s.Agent != "opencode" {
+				return CarryResult{}, serr
+			}
+		}
 	}
-	if file != "" {
-		if st, err := os.Stat(file); err == nil {
-			key.size, key.mod = st.Size(), st.ModTime()
-		} else if s.Agent != "opencode" {
+	// Codex's app-server adds a thread when it opens a rollout, but two
+	// carries of one source can write different rollout ids. Only the
+	// fork's fork-only sources (a Crew transcript or a session read
+	// through its transcript) have no native index of their own to keep
+	// in step, so those skip the shortcut; the agents whose writes the
+	// catalog tracks keep it.
+	carriedMu.Lock()
+	defer carriedMu.Unlock()
+	if to != "codex" || s.Agent == "kirocrew" || s.Agent == "opencode" {
+		if r, found := carried[key]; found {
+			if _, serr := os.Stat(storePath(r.Path)); serr == nil {
+				return r, nil
+			}
+		}
+	}
+	if items == nil {
+		items, _, err = carryOverSource(s)
+		if err != nil {
 			return CarryResult{}, err
 		}
 	}
-	carriedMu.Lock()
-	defer carriedMu.Unlock()
-	if r, ok := carried[key]; ok {
-		if _, err := os.Stat(storePath(r.Path)); err == nil {
-			return r, nil
-		}
-	}
-	r, err := carryOverItems(s, to)
+	r, err := writeCarryItems(items, s.Cwd, s.Title, s.Agent, to)
 	if err != nil {
 		return CarryResult{}, err
 	}
-	carried[key] = r
+	if to != "codex" || s.Agent == "kirocrew" || s.Agent == "opencode" {
+		carried[key] = r
+	}
 	return r, nil
+}
+
+// carryOverSource reads a source's words for a carry. Fork readers reach
+// the conversation through its transcript (carryOverItems).
+func carryOverSource(s Session) ([]carryItem, bool, error) {
+	switch s.Agent {
+	case "claude", "claude-desktop", "qoder", "qoder-cn":
+		items, err := claudeCarryItems(s.Path)
+		return items, false, err
+	case "codex":
+		items, err := codexCarryItems(s.Path)
+		return items, false, err
+	case "opencode":
+		items, err := openCodeCarryItems(s)
+		return items, false, err
+	case "grok":
+		items, err := grokCarryItems(s.Path)
+		return items, false, err
+	case "pi", "omp", "raft", "cindy":
+		items, err := piCarryItems(s.Path)
+		return items, false, err
+	default:
+		if HasTranscript(s.Agent) {
+			return transcriptCarryItems(s)
+		}
+		return nil, false, fmt.Errorf("a %s session can't be read for a carry", s.Agent)
+	}
 }
 
 // carryOverItems reads the source's words and writes a session of to.
 
 func carryOverItems(s Session, to string) (CarryResult, error) {
-	var items []carryItem
-	var cut bool
-	var err error
-	switch s.Agent {
-	case "claude", "claude-desktop", "qoder", "qoder-cn":
-		items, err = claudeCarryItems(s.Path)
-	case "codex":
-		items, err = codexCarryItems(s.Path)
-	case "opencode":
-		items, err = openCodeCarryItems(s)
-	case "grok":
-		items, err = grokCarryItems(s.Path)
-	case "pi", "omp", "raft", "cindy":
-		items, err = piCarryItems(s.Path)
-	default:
-		if HasTranscript(s.Agent) {
-			items, cut, err = transcriptCarryItems(s)
-		} else {
-			err = fmt.Errorf("a %s session can't be read for a carry", s.Agent)
-		}
-	}
+	items, cut, err := carryOverSource(s)
 	if err != nil {
 		return CarryResult{}, err
 	}
@@ -730,13 +745,23 @@ type cxCarryPayload struct {
 // stands for what came before it: the history it kept, or the user's
 // words before it and its summary, as Codex rebuilds it.
 func codexCarryItems(path string) ([]carryItem, error) {
-	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		if _, err := os.Stat(rolloutTwin(path)); err == nil {
-			path = rolloutTwin(path)
-		}
+	parts, err := codexHistoryParts(path)
+	if err != nil {
+		return nil, err
 	}
 	var items []carryItem
-	err := eachLine(path, func(b []byte) {
+	for _, part := range parts {
+		if err := codexCarryItemsPart(part.file, part.to, &items); err != nil {
+			return nil, err
+		}
+	}
+	return items, nil
+}
+
+// codexCarryItemsPart reads one rollout of a paginated Codex thread, up to
+// the byte where its history ends, into items oldest first.
+func codexCarryItemsPart(path string, to int64, items *[]carryItem) error {
+	return eachLineTo(path, to, func(b []byte) {
 		var l struct {
 			Type      string          `json:"type"`
 			Timestamp string          `json:"timestamp"`
@@ -750,7 +775,7 @@ func codexCarryItems(path string) ([]carryItem, error) {
 		case "response_item":
 			var p cxCarryPayload
 			if json.Unmarshal(l.Payload, &p) == nil {
-				items = append(items, codexItem(p, at)...)
+				*items = append(*items, codexItem(p, at)...)
 			}
 		case "compacted":
 			var p cxCarryPayload
@@ -758,25 +783,24 @@ func codexCarryItems(path string) ([]carryItem, error) {
 				return
 			}
 			if p.ReplacementHistory != nil {
-				items = nil
+				*items = nil
 				for _, raw := range p.ReplacementHistory {
 					var q cxCarryPayload
 					if json.Unmarshal(raw, &q) == nil {
-						items = append(items, codexItem(q, at)...)
+						*items = append(*items, codexItem(q, at)...)
 					}
 				}
 			} else if p.Message != "" {
 				var kept []carryItem
-				for _, it := range items {
+				for _, it := range *items {
 					if it.Kind == "user" {
 						kept = append(kept, it)
 					}
 				}
-				items = append(kept, carryItem{Kind: "user", Text: codexsummary.Prefix + "\n" + p.Message, Time: at})
+				*items = append(kept, carryItem{Kind: "user", Text: codexsummary.Prefix + "\n" + p.Message, Time: at})
 			}
 		}
 	})
-	return items, err
 }
 
 func codexItem(p cxCarryPayload, at time.Time) []carryItem {

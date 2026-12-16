@@ -53,9 +53,6 @@ func Off() bool {
 			return true
 		}
 	}
-	if os.Getenv("AGENTFERRY_STATS_HOST") == "" {
-		return true
-	}
 	return settings.Shared().NoStats
 }
 
@@ -87,7 +84,9 @@ func Run(version, what string) {
 // Send sends the event for now's day, unless it went already or the user
 // turned it off.
 func Send(ctx context.Context, version, what string, now time.Time) error {
-	if Off() {
+	// AgentFerry has no telemetry endpoint: only a test that names its
+	// own host sends anything to it.
+	if Off() || os.Getenv("AGENTFERRY_STATS_HOST") == "" {
 		return nil
 	}
 	day := now.UTC().Format("2006-01-02")

@@ -1226,7 +1226,9 @@ func jsonEscapedLen(s string) int {
 		}
 		r, size := utf8.DecodeRuneInString(s[i:])
 		if r == utf8.RuneError && size == 1 {
-			n += 5 // \ufffd for 1 byte
+			// Go's encoding/json writes one U+FFFD replacement rune for an
+			// invalid byte (3 bytes of UTF-8), not the six-byte \ufffd escape.
+			n += 2 // the rune replaces 1 invalid byte
 		} else if r == '\u2028' || r == '\u2029' {
 			n += 6 - size
 		}
@@ -1565,7 +1567,7 @@ func writeJSONEscaped(b *bytes.Buffer, s string) {
 		r, size := utf8.DecodeRuneInString(s[i:])
 		if r == utf8.RuneError && size == 1 {
 			b.WriteString(s[start:i])
-			b.WriteString(`\ufffd`)
+			b.WriteString("\ufffd")
 			i++
 			start = i
 			continue

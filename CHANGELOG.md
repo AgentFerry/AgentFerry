@@ -5,8 +5,8 @@
 ### Changed
 
 - **Synced the engine to upstream Magpie's current `main`** as every
-  release does: the pin moves from `16a00bba` to `8dce9597` (226 commits,
-  0.1.6618's build series). Merged: the packed (Zstandard) chat page and its
+  release does: the pin moves from `16a00bba` to `baf6f86d` (236 commits,
+  0.1.6631's build series). Merged: the packed (Zstandard) chat page and its
   build step, the usage feed's stream of events and reported-call labels,
   gateway work on relay deltas, reasoning-only replies, model-refused
   handover, served-model checks, group request caps and a user's own provider
@@ -15,7 +15,11 @@
   library, sessions and settings work of the series. The AgentFerry brand,
   icons, default ports, plugin scope and fork features (projects, ferries,
   archive, server link, timeline, marks and time-range search) are kept.
-- `plugin.MagpieCompatVersion` is now `0.1.6618`, the release the pin names.
+  The last ten commits add named Codex usage purposes, the Routing plugin's
+  purpose catalog, a Library client entry, a local-model image reader with an
+  on/off switch, gateway response-delta and spool work, Cursor's OS secret
+  store sign-in, and the Update pill's release-notes ask before restart.
+- `plugin.MagpieCompatVersion` is now `0.1.6631`, the release the pin names.
 
 ### Fixed
 

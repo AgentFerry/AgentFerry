@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/agentferry/agentferry/engine/internal/agentdocs"
+	"github.com/agentferry/agentferry/engine/internal/kirocrew"
 )
 
 // AgentHealth is one agent's session store as a scan found it.
@@ -89,7 +90,39 @@ func ScanHealth() Health {
 			}
 		}
 	}
-	for _, f := range allFiles() {
+	files := allFiles()
+	known := map[string]bool{}
+	dirs := map[string]string{}
+	for _, f := range files {
+		known[filepath.Clean(f.path)] = true
+		dirs[filepath.Dir(f.path)] = f.agent
+	}
+	if Reads("kirocrew") {
+		// Crew names a session by its transcript file, so a cut-off one is
+		// unrecognizable to kiroCrewFiles instead of a broken file it read.
+		// Count those beside the files the listers did claim, like the
+		// other stores' siblings.
+		dir := filepath.Clean(kiroCrewSessions())
+		for _, e := range readDirectory(dir) {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".jsonl") {
+				continue
+			}
+			if _, ok := kirocrew.SessionID(e.Name()); !ok {
+				continue
+			}
+			path := filepath.Join(dir, e.Name())
+			if known[path] {
+				continue
+			}
+			h := get("kirocrew")
+			h.Failed++
+			h.Unrecognized++
+			// known and dirs keep siblingsUnclaimed from counting this twice.
+			known[path] = true
+			dirs[dir] = "kirocrew"
+		}
+	}
+	for _, f := range files {
 		h := get(f.agent)
 		if !f.main {
 			h.Subfiles++
@@ -120,12 +153,6 @@ func ScanHealth() Health {
 			h.Readable++
 			h.Parseable++
 		}
-	}
-	known := map[string]bool{}
-	dirs := map[string]string{}
-	for _, f := range allFiles() {
-		known[filepath.Clean(f.path)] = true
-		dirs[filepath.Dir(f.path)] = f.agent
 	}
 	for dir, agent := range dirs {
 		a, _ := agentdocs.ByID(agent)

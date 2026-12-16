@@ -146,6 +146,11 @@ agents:
     native_id: the session id in the file
     attribution: the working directory the session recorded
     vars: [DEVIN_SESSIONS_DIR]
+  - id: kirocrew
+    format: jsonl
+    native_id: the session id in the file name
+    attribution: the project on the metadata line
+    vars: [KIROCREW_HOME]
   - id: gemini
     format: session json snapshot, or append-only jsonl
     native_id: sessionId in the file
