@@ -267,8 +267,10 @@ func TestHubEntrySwap(t *testing.T) {
 	if u, _ := entries("claude")["agentferry"]["url"].(string); !strings.HasSuffix(u, gateway.HubMCPPath+"claude") {
 		t.Errorf("claude's agentferry entry: %v", entries("claude")["agentferry"])
 	}
-	// codex has a agentferry of its own: left as it is, its servers kept
-	if got := names("codex"); !slices.Equal(got, []string{"fs", "agentferry"}) || entries("codex")["agentferry"]["command"] != "their-own" {
+	// codex has a agentferry of its own: left as it is, its servers kept.
+	// The hub entry's name is agentferry here (magpie upstream), which sorts
+	// before fs; names() sorts the entries, so the order differs by brand.
+	if got := names("codex"); !slices.Equal(got, []string{"agentferry", "fs"}) || entries("codex")["agentferry"]["command"] != "their-own" {
 		t.Fatalf("codex with the hub on: %v\n%s", got, read(t, codex))
 	}
 	v, err := Read(nil)
@@ -298,7 +300,7 @@ func TestHubEntrySwap(t *testing.T) {
 	if !strings.Contains(read(t, claude), `"numStartups": 3`) {
 		t.Errorf("claude's own keys lost:\n%s", read(t, claude))
 	}
-	if got := names("codex"); !slices.Equal(got, []string{"fs", "agentferry"}) || entries("codex")["agentferry"]["command"] != "their-own" {
+	if got := names("codex"); !slices.Equal(got, []string{"agentferry", "fs"}) || entries("codex")["agentferry"]["command"] != "their-own" {
 		t.Fatalf("codex with the hub off: %v\n%s", got, read(t, codex))
 	}
 }
@@ -568,7 +570,7 @@ func TestHubDirectServer(t *testing.T) {
 	}
 
 	ok(t)(SetMCPHub(true))
-	for id, want := range map[string][]string{"claude": {"index", "agentferry", "mine"}, "codex": {"index", "agentferry"}} {
+	for id, want := range map[string][]string{"claude": {"agentferry", "index", "mine"}, "codex": {"agentferry", "index"}} {
 		if got := names(id); !slices.Equal(got, want) {
 			t.Fatalf("%s with the hub on: %v, want %v\n%s\n%s", id, got, want, read(t, claude), read(t, codex))
 		}

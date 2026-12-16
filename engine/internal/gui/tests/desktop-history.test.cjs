@@ -14,12 +14,12 @@ const { chromium, webkit } = require("playwright");
 
 const assets = path.resolve(__dirname, "../assets");
 
-const before = "Not connected · on agentferry, Claude Desktop opens a separate profile: chats and projects from your Anthropic sign-in stay, and are back when you turn it off";
+const before = "On agentferry, Claude Desktop opens a separate profile: chats and projects from your Anthropic sign-in stay, and are back when you turn it off";
 const once = "Chats and projects from your Anthropic sign-in stay in Desktop's own profile, not shown on agentferry; nothing is deleted, and turning this off brings them back.";
 // and how to go on with them on agentferry, in Desktop's own importer
 // (Jacky_yyyyyyyy on X)
 const resume = "To go on with them on agentferry, open Settings → Import in Desktop: it can copy in your Claude.ai chats and projects and this computer's earlier sessions, and leaves the originals as they are.";
-const plain = "Not connected · {agent} uses its own settings";
+const plain = "{agent} uses its own settings";
 
 function fixture(lang, wired) {
   const settings = { lang, theme: "light" };

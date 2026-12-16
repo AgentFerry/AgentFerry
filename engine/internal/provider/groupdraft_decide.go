@@ -163,7 +163,7 @@ var deciderMissingSay = map[string]string{
 	"zh-TW": "%s 還沒在 agentferry 裡裝好或登入，不能用作分類器",
 	"ja":    "%s は agentferry でまだ使える状態ではないため、分類器にできません",
 	"de":    "%s ist in agentferry nicht eingerichtet und kann daher nicht der Klassifikator sein",
-	"ko":    "%s은(는) agentferry에 아직 설정되지 않아 분류기로 쓸 수 없습니다",
+	"ko":    "%s provider는 agentferry에 아직 설정되지 않아서 분류기로 쓸 수 없어요",
 	"fr":    "%s n'est pas configuré dans agentferry et ne peut donc pas servir de classificateur",
 	"es":    "%s no está configurado en agentferry, así que no puede ser el clasificador",
 	"ru":    "%s не настроен в agentferry, поэтому не может быть классификатором",

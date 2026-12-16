@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.1.8 — 2026-12-16
+
+### Changed
+
+- **Synced the engine to upstream Magpie's current `main`** as every
+  release does: the pin moves from `16a00bba` to `8dce9597` (226 commits,
+  0.1.6618's build series). Merged: the packed (Zstandard) chat page and its
+  build step, the usage feed's stream of events and reported-call labels,
+  gateway work on relay deltas, reasoning-only replies, model-refused
+  handover, served-model checks, group request caps and a user's own provider
+  route; the Kiro Crew and DeepTutor session readers, the agents on other
+  computers, chat/page groups and Korean in the GUI; the provider, plugin,
+  library, sessions and settings work of the series. The AgentFerry brand,
+  icons, default ports, plugin scope and fork features (projects, ferries,
+  archive, server link, timeline, marks and time-range search) are kept.
+- `plugin.MagpieCompatVersion` is now `0.1.6618`, the release the pin names.
+
+### Fixed
+
+- **Release packaging makes the chat page's packed zip.** The incoming
+  `chatpage_packed.go` embeds `chatpage/chat-demo.packed.zip`, which
+  `build/chatpack` writes from the release's zip; `scripts/release.mjs`'s
+  `assetsPack()` now runs it beside `assetpack` and `datapack`, as the
+  Makefile's `assets-pack` does. Without it `-tags packedassets` failed
+  `//go:embed` on every platform.
+- **Tests brought in from upstream are adapted where the fork's semantics
+  differ.** The hub entry is named `agentferry` (`magpie` upstream), so its
+  sorted position beside `fs` and `index` changes; the fork's own first
+  featured server has no icon URL, so `TestOffered` no longer asserts one;
+  `rowSourceKey` is set to this build's key. The site's `docs-index.sums`
+  is regenerated from the fork's own pages.
+
 ## 0.1.7 — 2026-12-15
 
 ### Changed

@@ -65,8 +65,8 @@ function fixture(lang) {
 }
 
 const W = {
-  en: { before: "Not connected · Claude Code · Claude AgentFerry uses its own settings", after: "On agentferry through Claude AgentFerry" },
-  zh: { before: "未接入 · 用 Claude Code · Claude AgentFerry 自己的设置", after: "经 Claude AgentFerry 接入 agentferry" },
+  en: { before: "Claude Code · Claude AgentFerry uses its own settings", after: "On agentferry through Claude AgentFerry" },
+  zh: { before: "用 Claude Code · Claude AgentFerry 自己的设置", after: "经 Claude AgentFerry 接入 agentferry" },
   "zh-TW": { after: "經 Claude AgentFerry 接入 agentferry" },
   ja: { after: "Claude AgentFerry 経由で agentferry に接続" },
   de: { after: "Über Claude AgentFerry auf agentferry" },

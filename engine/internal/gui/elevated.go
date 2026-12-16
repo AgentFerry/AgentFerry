@@ -37,4 +37,8 @@ var elevatedWords = map[string][2]string{
 		"agentferry läuft bereits als Administrator, deshalb lässt Windows es von hier aus nicht öffnen.\r\n\r\n" +
 			"Klicke im Infobereich der Taskleiste mit der rechten Maustaste auf das agentferry-Symbol, wähle „%s“ und öffne agentferry dann erneut. " +
 			"agentferry muss nicht als Administrator laufen."},
+	"ko": {"agentferry가 관리자 권한으로 실행 중",
+		"agentferry가 이미 관리자 권한으로 실행 중이어서 Windows가 여기서 열 수 없게 막아요.\r\n\r\n" +
+			"작업 표시줄 알림 영역에 있는 agentferry 아이콘을 마우스 오른쪽 버튼으로 클릭하고 \"%s\" 항목을 선택한 다음 agentferry를 다시 열어 주세요. " +
+			"agentferry는 관리자 권한으로 실행할 필요가 없어요."},
 }

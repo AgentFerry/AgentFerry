@@ -10,7 +10,11 @@
 //                                 tokens.pane is see-through then (below)
 //   agentferry.onTheme(fn)            fn(theme) on each change of it
 //   await agentferry.options.get()    the plugin's own options (plugins.json)
-//   await agentferry.options.set(o)   sets them, and answers with them
+//   await agentferry.options.set(o)   sets them, and answers with them;
+//                                 1 MiB of JSON at most, refused over
+//                                 it with an error whose code is
+//                                 "options_too_large" (and a message
+//                                 in the reader's language to show)
 //   await agentferry.read(name, p)    a read its package.json's
 //                                 agentferry.permissions declares
 //   await agentferry.copy(text)       puts text on the clipboard, as
@@ -56,6 +60,11 @@
 //                                 10 minutes is let go, and loads again
 //                                 when next opened, unless package.json
 //                                 says agentferry.page.keepAlive
+//   agentferry.busy(on)              says the page is at work (the chat page
+//                                 while it answers): while it is, the
+//                                 window keeps its frame, and on its other
+//                                 pages shows a pill in the header that
+//                                 takes the reader back to it
 //
 // A panel (agentferry.panels) is as tall as what it draws: the window is told
 // its height as it changes.
@@ -159,7 +168,7 @@
     const w = waiting.get(m.id);
     if (!w) return;
     waiting.delete(m.id);
-    if (m.error) w.reject(new Error(m.error)); else w.resolve(m.result);
+    if (m.error) w.reject(Object.assign(new Error(m.error), typeof m.code === "string" ? { code: m.code } : {})); else w.resolve(m.result);
   });
   // What the page's own code did wrong is what breaks it. Two things that
   // reach its error handlers are not that: a script the browser put in
@@ -225,6 +234,9 @@
     read: (name, params) => call("read", { name, params }),
     openPlugin: (name) => call("plugin.open", { name }),
     copy: (text) => call("text.copy", { text }),
+    // nothing answers: an older agentferry, which has no pill, says it has no
+    // such call to an id no one waits on
+    busy: (on) => parent.postMessage({ agentferry: 1, method: "busy", params: { busy: !!on } }, "*"),
     image: {
       copy: (png) => call("image.copy", { png }),
       save: (png, name) => call("image.save", { png, name }),

@@ -81,7 +81,10 @@ func TestAppWorkerJS(t *testing.T) {
 		t.Fatalf("zh: %s", zh)
 	}
 	sys := string(AppWorkerJS("system"))
-	if !strings.Contains(sys, "agentferry isn't running") || !strings.Contains(sys, "navigator.language") || !strings.Contains(sys, "Öffne agentferry") {
+	if !strings.Contains(sys, "agentferry isn't running") || !strings.Contains(sys, "navigator.language") || !strings.Contains(sys, "Öffne agentferry") || !strings.Contains(sys, "agentferry가 실행 중이 아니에요") {
 		t.Fatalf("system: %s", sys)
+	}
+	if ko := string(AppWorkerJS("ko")); !strings.Contains(ko, `lang=\"ko\"`) || !strings.Contains(ko, "agentferry를 열면 이 앱도 함께 열려요.") || strings.Contains(ko, "navigator.language") {
+		t.Fatalf("ko: %s", ko)
 	}
 }

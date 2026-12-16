@@ -213,6 +213,7 @@ var offlineWords = map[string][2]string{
 	"zh-TW": {"agentferry 沒有在執行", "打開 agentferry，這個應用程式就會打開。"},
 	"ja":    {"agentferry が起動していません", "agentferry を開くと、このアプリも開きます。"},
 	"de":    {"agentferry läuft nicht", "Öffne agentferry, dann öffnet sich diese App."},
+	"ko":    {"agentferry가 실행 중이 아니에요", "agentferry를 열면 이 앱도 함께 열려요."},
 }
 
 // offlinePage is the page the app shows while agentferry can't be reached:

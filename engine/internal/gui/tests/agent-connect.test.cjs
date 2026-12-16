@@ -54,8 +54,8 @@ function server(lang, posts) {
 }
 
 const words = {
-  en: { off: "Not connected · Codex uses its own settings", on: "Connected · pick agentferry's models with /model in Codex", go: "Disconnect", done: /Codex is connected to agentferry/ },
-  zh: { off: "未接入 · 用 Codex 自己的设置", on: "已接入 · 在 Codex 里用 /model 选 agentferry 的模型", go: "断开", done: /Codex 已接入 agentferry/ },
+  en: { off: "Codex uses its own settings", on: "Pick agentferry's models with /model in Codex", go: "Disconnect", done: /Codex is connected to agentferry/ },
+  zh: { off: "用 Codex 自己的设置", on: "在 Codex 里用 /model 选 agentferry 的模型", go: "断开", done: /Codex 已接入 agentferry/ },
 };
 const row = (id) => `.row.agent[data-id="${id}"]`;
 
@@ -75,11 +75,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.goto("http://agentferry.test/?view=agents");
       await page.locator(`${row("codex")} .ag-conn`).waitFor();
       const missing = await page.evaluate(() => [
-        "Not connected · {agent} uses its own settings",
-        "Connected · pick agentferry's models with {cmd} in {agent}",
-        "Connected · agentferry's models are in {agent}'s model list",
+        "{agent} uses its own settings",
+        "Pick agentferry's models with {cmd} in {agent}",
+        "agentferry's models are in {agent}'s model list",
         "Connect {agent} to agentferry",
-        "Connected · switch off to put back what {agent} had before agentferry",
+        "Switch off to put back what {agent} had before agentferry",
         "Switch on and {agent}'s model list gets agentferry's models",
         "{agent} is connected to agentferry",
       ].filter((k) => !I18N.zh[k]));

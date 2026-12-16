@@ -21,7 +21,7 @@ const assets = path.resolve(process.env.AGENTFERRY_ASSETS || path.resolve(__dirn
 const entry = (name) => ({ spec: "/x/" + name, name, key: "plugin-" + name, title: name, reads: [], url: `/_agentferry/plugin/${"a".repeat(32)}/${name}.html` });
 const pages = [...["alpha", "beta", "gamma"].map(entry), { ...entry("dash"), replaces: "usage" }];
 const langs = process.env.LANGS ? process.env.LANGS.split(",") : ["en", "zh", "zh-TW", "ja", "de"];
-const word = { en: "Plugins", zh: "插件", "zh-TW": "外掛", ja: "プラグイン", de: "Erweiterungen" };
+const word = { en: "Plugins", zh: "插件", "zh-TW": "外掛", ja: "プラグイン", de: "Erweiterungen", ko: "플러그인" };
 
 // agentferry's side: settings.json's pluginPagesFolded, which boot.js lists in
 // navFolded, shared by every context

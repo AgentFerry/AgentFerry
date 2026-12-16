@@ -24,8 +24,8 @@ const assets = path.resolve(process.env.AGENTFERRY_ASSETS || path.join(__dirname
 const models = [{ value: "gpt-5.5", label: "GPT-5.5", ref: "openai/gpt-5.5" }];
 // as internal/agent/codex.go has them
 const ways = [
-  { value: "", label: "ChatGPT", note: "agentferry's models join Codex's own; Codex stays signed in to ChatGPT, and while the Codex app blocks its account (out of allowance, no credits left) agentferry is Codex's provider, so the app still sends" },
-  { value: "chatgpt", label: "Always ChatGPT", note: "as ChatGPT, and kept so while the Codex app blocks its account: agentferry never becomes Codex's provider. The Codex app may then send nothing till the account has room; Codex CLI goes on through agentferry" },
+  { value: "", label: "ChatGPT", note: "agentferry's models join Codex's own, and Codex stays signed in to ChatGPT, its allowance used up too: agentferry says so and never switches it. The Codex app may then send nothing till the account has room; Codex CLI goes on through agentferry" },
+  { value: "switch", label: "ChatGPT, agentferry at the limit", note: "as ChatGPT, but while the Codex app blocks its account (out of allowance, no credits left) agentferry is Codex's provider, so the app still sends; back on ChatGPT once the account has room" },
   { value: "api", label: "agentferry API", note: "agentferry is Codex's provider, with agentferry's models only; the Codex app keeps its ChatGPT account (its chats, projects and Chrome control) while the account has room" },
   { value: "gateway", label: "Always agentferry", note: "agentferry is Codex's provider for good, with agentferry's models only: nothing switches at the limit or the reset. The Codex app signs in through agentferry's gateway too, and ChatGPT accounts added in agentferry serve it through agentferry's models and routing groups. The app has none of its ChatGPT chats, projects or Chrome control" },
 ];

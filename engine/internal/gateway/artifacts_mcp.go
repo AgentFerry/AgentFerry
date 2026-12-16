@@ -189,7 +189,7 @@ func artifactsMCPTools() []any {
 					"id":          map[string]any{"type": "string", "description": "An artifact to update (its id or address); left out, a new one is made"},
 					"files": map[string]any{
 						"type":        "object",
-						"description": "Files beside the page, by the relative path the page references (e.g. \"app.js\", \"img/logo.png\"). Each is a local file's path, {\"text\": \"…\"} or {\"base64\": \"…\"} for content given here, or null to remove the file from an update. A file is at most " + artifactLimits + ".",
+						"description": "By the relative path the page uses (\"app.js\", \"img/logo.png\"): a local file's path, {\"text\": …} or {\"base64\": …}, or null to remove it from an update. A file is at most " + artifactLimits + ".",
 						"additionalProperties": map[string]any{"anyOf": []any{
 							map[string]any{"type": "string"},
 							map[string]any{"type": "object", "properties": map[string]any{"from": map[string]any{"type": "string"}, "text": map[string]any{"type": "string"}, "base64": map[string]any{"type": "string"}}},
@@ -210,7 +210,7 @@ func artifactsMCPTools() []any {
 							"dictation gives the page the viewer's words as they speak: {\"dictation\": {}}, then `(await claude.use(\"dictation\")).start()` on their click, with onPartial, onFinal and onState. " +
 							"mcp calls the tools of MCP servers in the Library as the viewer, once they allow each server: {\"mcp\": {\"servers\": [{\"server\": \"github\", \"tools\": [\"list_issues\"]}]}}, then `(await claude.use(\"mcp\")).watchTool(server, tool, input, handler)` for data to show and callTool for an action. " +
 							"files reads the files of the folder you publish from, once the viewer allows it: {\"files\": {}}, then `(await claude.use(\"files\")).list({path, recursive})`, read(path) for {bytes, size, revision}, download(path) and asSampleTools(). " +
-							"room reaches whoever has the page open right now, its visitors on the share server too: {\"room\": {}}, then `(await claude.use(\"room\"))` emit(topic, data), on(topic, fn), presence(patch), onPeers(fn) and join(name); nothing is kept, so state a late joiner needs goes in db, and {\"room\": {\"topics\": {\"move\": \"interact\"}}} lets signed-in visitors send on move. " +
+							"room reaches whoever has the page open right now, its visitors on github.com/agentferry/agentferry too: {\"room\": {}}, then `(await claude.use(\"room\"))` emit(topic, data), on(topic, fn), presence(patch), onPeers(fn) and join(name); nothing is kept, so state a late joiner needs goes in db, and {\"room\": {\"topics\": {\"move\": \"interact\"}}} lets signed-in visitors send on move. " +
 							"Any other capability resolves null on the page here, so a page lights it up only when it is there. Left out, an update keeps the version before's; {} clears them. " +
 							"Before writing a page that uses one, read its calls' shapes and answers with " + artifactGuideTool + ".",
 					},
@@ -234,8 +234,9 @@ func artifactsMCPTools() []any {
 					"capabilities": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "The ones the page uses, e.g. [\"db\", \"user\"]; left out, every one"},
 				},
 			},
+			// not always loaded: only a page that uses a capability needs it,
+			// and publish's capabilities name it for an agent's tool search
 			"annotations": map[string]any{"readOnlyHint": true, "openWorldHint": false},
-			"_meta":       hubAlwaysLoadMeta(),
 		},
 		map[string]any{
 			"name":        artifactReadTool,

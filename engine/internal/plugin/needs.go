@@ -18,7 +18,7 @@ var AgentFerryVersion = "dev"
 // Magpie's own 0.1.<build> numbers (">=0.1.5217"); AgentFerry's release
 // numbers are unrelated and smaller, so without this floor every plugin that
 // names one would be refused as needing a newer engine.
-const MagpieCompatVersion = "0.1.6460"
+const MagpieCompatVersion = "0.1.6618"
 
 // PluginVersion is v as the plugin gate should see it: v itself when it is a
 // build from source or at least MagpieCompatVersion, else that floor. The

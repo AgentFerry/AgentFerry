@@ -323,6 +323,7 @@ func Found() []string {
 	add("catpaw", catpawDB())
 	add("dim", dimDB())
 	add("liveagent", liveagentSessions())
+	add("kirocrew", kiroCrewSessions())
 	add("minimax-code", minimaxSessions())
 	kimi := []string{kimiSessions()}
 	for _, sh := range kimiWorkShares() {

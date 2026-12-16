@@ -64,11 +64,11 @@ function fixture(lang, offered = true, made = {}) {
 }
 
 const W = {
-  en: { st: "Not connected · connecting puts Claude AgentFerry on agentferry; your own Claude Desktop stays signed in with Anthropic", b: "Use Claude AgentFerry", tip: "A second Claude Desktop, on agentferry, in Applications. Your own Claude Desktop isn't changed. macOS only.", ok: "Open Claude AgentFerry from Applications" },
-  zh: { st: "未接入 · 接入的是 Claude AgentFerry，你自己的 Claude Desktop 保持 Anthropic 登录", b: "启用 Claude AgentFerry", tip: "在「应用程序」里加一个接入 agentferry 的 Claude Desktop 分身，你自己的 Claude Desktop 保持不变。仅限 macOS。", ok: "从「应用程序」打开 Claude AgentFerry" },
-  "zh-TW": { st: "未接入 · 接入的是 Claude AgentFerry，你自己的 Claude Desktop 維持 Anthropic 登入", b: "啟用 Claude AgentFerry", tip: "在「應用程式」裡加一個接入 agentferry 的 Claude Desktop 分身，你自己的 Claude Desktop 保持不變。僅限 macOS。", ok: "從「應用程式」打開 Claude AgentFerry" },
-  ja: { st: "未接続 · 接続するのは Claude AgentFerry です。ご自身の Claude Desktop は Anthropic にサインインしたままです", b: "Claude AgentFerry を使う", tip: "agentferry につながる 2 つ目の Claude Desktop を「アプリケーション」に追加します。ご自身の Claude Desktop は変わりません。macOS のみ。", ok: "「アプリケーション」から Claude AgentFerry を開いてください" },
-  de: { st: "Nicht verbunden · verbunden wird Claude AgentFerry; dein eigenes Claude Desktop bleibt bei Anthropic angemeldet", b: "Claude AgentFerry nutzen", tip: "Ein zweites Claude Desktop auf agentferry unter Programme. Dein eigenes Claude Desktop bleibt, wie es ist. Nur macOS.", ok: "Öffne Claude AgentFerry unter Programme" },
+  en: { st: "Connecting puts Claude AgentFerry on agentferry; your own Claude Desktop stays signed in with Anthropic", b: "Use Claude AgentFerry", tip: "A second Claude Desktop, on agentferry, in Applications. Your own Claude Desktop isn't changed. macOS only.", ok: "Open Claude AgentFerry from Applications" },
+  zh: { st: "接入的是 Claude AgentFerry，你自己的 Claude Desktop 保持 Anthropic 登录", b: "启用 Claude AgentFerry", tip: "在「应用程序」里加一个接入 agentferry 的 Claude Desktop 分身，你自己的 Claude Desktop 保持不变。仅限 macOS。", ok: "从「应用程序」打开 Claude AgentFerry" },
+  "zh-TW": { st: "接入的是 Claude AgentFerry，你自己的 Claude Desktop 維持 Anthropic 登入", b: "啟用 Claude AgentFerry", tip: "在「應用程式」裡加一個接入 agentferry 的 Claude Desktop 分身，你自己的 Claude Desktop 保持不變。僅限 macOS。", ok: "從「應用程式」打開 Claude AgentFerry" },
+  ja: { st: "接続するのは Claude AgentFerry です。ご自身の Claude Desktop は Anthropic にサインインしたままです", b: "Claude AgentFerry を使う", tip: "agentferry につながる 2 つ目の Claude Desktop を「アプリケーション」に追加します。ご自身の Claude Desktop は変わりません。macOS のみ。", ok: "「アプリケーション」から Claude AgentFerry を開いてください" },
+  de: { st: "Verbinden betrifft Claude AgentFerry; dein eigenes Claude Desktop bleibt bei Anthropic angemeldet", b: "Claude AgentFerry nutzen", tip: "Ein zweites Claude Desktop auf agentferry unter Programme. Dein eigenes Claude Desktop bleibt, wie es ist. Nur macOS.", ok: "Öffne Claude AgentFerry unter Programme" },
 };
 const cd = '.row.agent[data-id="claude-desktop"]';
 const twin = `${cd} .ag-twin`;

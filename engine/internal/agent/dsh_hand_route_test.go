@@ -11,8 +11,8 @@ import (
 // agentferry and pointed at the gateway, was rewritten in the desktop
 // profile's cordis.patch.yml: agentferry's round read it as its own route and
 // wrote its whole list and key name over the user's. A dsh agentferry never
-// set up is the user's: the round leaves its files as they are, and
-// writes the route once agentferry has set dsh up.
+// set up is the user's: the round leaves its files as they are. Once
+// agentferry sets dsh up, its route goes beside the user's.
 func TestDshHandAddedRouteIsTheUsers(t *testing.T) {
 	home, dir, _ := dshHandHome(t)
 	desk := filepath.Join(dir, "profiles", "desktop", "cordis.patch.yml")
@@ -41,10 +41,22 @@ func TestDshHandAddedRouteIsTheUsers(t *testing.T) {
 		t.Fatal("a dsh agentferry never set up reads as connected")
 	}
 
-	// set up by agentferry, the route is agentferry's to keep
+	// set up by agentferry since, the route is still the user's (chen on
+	// Discord: it is told by its key name, AGENTFERRY_API_KEY, not by whether
+	// agentferry set dsh up); agentferry's goes beside it under agentferry-gateway
 	record("dsh", "model", agentferryID+"/deepseek/flash")
 	dshWiredOnce()
-	if got := read(); !strings.Contains(got, "- id: deepseek/flash\n") || !strings.Contains(got, "apiKeyEnv: "+dshKeyRef+"\n") {
-		t.Fatalf("the route of a dsh agentferry set up is not written again:\n%s", got)
+	if got := read(); got != own {
+		t.Fatalf("the round of a dsh agentferry set up wrote over the user's route:\n%s", got)
+	}
+	if err := dsh(home).Pick("model", agentferryID+"/deepseek/flash"); err != nil {
+		t.Fatal(err)
+	}
+	got := read()
+	if !strings.Contains(got, own[strings.Index(own, "      agentferry:\n"):]) {
+		t.Fatalf("a pick wrote over the user's route:\n%s", got)
+	}
+	if !strings.Contains(got, "      "+dshAltRoute+":\n") || !strings.Contains(got, "apiKeyEnv: "+dshKeyRef+"\n") || !strings.Contains(got, "provider: "+dshAltRoute+"\n") {
+		t.Fatalf("agentferry's route isn't beside the user's:\n%s", got)
 	}
 }

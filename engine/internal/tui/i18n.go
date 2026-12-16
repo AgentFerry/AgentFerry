@@ -14,7 +14,8 @@ import (
 var lang = "en"
 
 // speak is the table lang reads: the TUI has Simplified Chinese only, so
-// Traditional Chinese reads it too, and Japanese and German read English.
+// Traditional Chinese reads it too, and Japanese, German and Korean read
+// English.
 func speak(l string) string {
 	if l == "zh" || l == "zh-TW" {
 		return "zh"
@@ -251,10 +252,10 @@ var zhWords = sync.OnceValue(func() map[string]string {
 		"签到 needs your action":                               "签到 需用户操作",
 		"签到 refused by Trae CN (9074) · check in in its app": "签到 被 Trae CN 拒绝（9074）· 请在它的 App 里签到",
 		"签到 only in %s's own app · check in there":           "签到 只能在 %s 自己的 App 里签 · 请到那里签到",
-		"签到 failed":     "签到 失败",
-		"c tries again": "c 重试",
-		"checking in…":  "正在签到…",
-		"no price":      "无价格",
+		"签到 failed":                                          "签到 失败",
+		"c tries again":                                      "c 重试",
+		"checking in…":                                       "正在签到…",
+		"no price":                                           "无价格",
 		"no calls in this time · route an agent through agentferry and its usage shows up here": "这段时间没有调用 · 让 Agent 通过 agentferry 路由，用量就会显示在这里",
 		"no calls through agentferry in this time":                                              "这段时间没有经过 agentferry 的调用",
 		"not through agentferry · the agents' own requests, read from their session files":      "不经过 agentferry · Agent 自己的请求，读自它们的会话文件",

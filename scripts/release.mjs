@@ -58,10 +58,13 @@ function go(args, env) {
 // packedassets file embeds as <name>.gz are gzipped beside their tree's
 // copy (engine/build/datapack). Neither is kept in git; every release
 // build makes both, as the Makefile's assets-pack does. A build with
-// -tags packedassets fails at //go:embed when either is missing.
+// -tags packedassets fails at //go:embed when either is missing. The chat
+// page's zip is packed as Zstandard too (chatpage_packed.go), as the
+// Makefile's assets-pack does.
 function assetsPack() {
   go(["run", "./build/assetpack", "internal/gui/assets", "internal/gui/assets.zip"]);
   go(["run", "./build/datapack"]);
+  go(["run", "./build/chatpack", "internal/gateway/chatpage/chat-demo-v0.1.1.zip", "internal/gateway/chatpage/chat-demo.packed.zip"]);
 }
 
 const APP_LDFLAGS = `-s -w -X main.version=${version}`;
@@ -225,6 +228,7 @@ try {
   else buildLinux();
 } finally {
   rmSync(path.join(engineDir, "internal", "gui", "assets.zip"), { force: true });
+  rmSync(path.join(engineDir, "internal", "gateway", "chatpage", "chat-demo.packed.zip"), { force: true });
   rmSync(path.join(engineDir, "rsrc_windows_amd64.syso"), { force: true });
   rmSync(path.join(engineDir, "rsrc_windows_arm64.syso"), { force: true });
   rmSync(path.join(engineDir, "internal", "update", "launcher", "rsrc_windows_amd64.syso"), { force: true });

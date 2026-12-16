@@ -87,7 +87,7 @@ func TestResponsesEventsOutsideTheEnumStayWithCodex(t *testing.T) {
 		says string
 	}{
 		{"", "agentferry", false, "a client with no User-Agent"},
-		{"xai-grok-shell/1.0.45", "agentferry", false, "Grok Build"},
+		{"xai-grok-shell/1.0.45", "agentferry", false, "Grok Build CLI"},
 		{"codex_cli_rs/0.166.0", "agentferry", true, "Codex CLI"},
 		{"xai-grok-shell/1.0.45", "agentferry-codex", true, "a key owned by the codex agent"},
 	} {
