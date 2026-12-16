@@ -29654,6 +29654,7 @@ const I18N = {
     "Restart {agent} to use it": "쓰려면 {agent} 재시작이 필요해요",
     "agentferry doesn't restart {agent} on this computer.": "이 컴퓨터에서는 agentferry가 {agent} 앱을 재시작하지 않아요.",
     "{agent} isn't running on the old settings any more.": "{agent} 앱은 이제 이전 설정으로 실행되고 있지 않아요.",
+    "{agent} isn't running, so there is nothing to restart; open it to see this ferry there.": "{agent} 앱이 실행 중이 아니므로 재시작할 것이 없어요. 열어서 이 페리를 확인하세요.",
     "agentferry couldn't ask {agent} to quit. Quit it yourself, then open it again.": "agentferry가 {agent} 앱에 종료하라고 전하지 못했어요. 직접 종료한 다음 다시 열어 주세요.",
     "{agent} is still open; it may be asking something in its window. Answer it there, or quit it, then open it again.": "{agent} 앱이 아직 열려 있어요. 창에서 무언가를 묻고 있을 수 있어요. 거기서 답하거나 앱을 종료한 다음 다시 열어 주세요.",
     "{agent} is still running. Quit it, then open it again.": "{agent} 앱이 아직 실행 중이에요. 종료한 다음 다시 열어 주세요.",
