@@ -1451,6 +1451,16 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 						listed = false
 					} else {
 						spaceAdded = created
+						if !created {
+							// A project an earlier ferry made was written
+							// without isStarred, which keeps it out of
+							// Desktop's Pinned sidebar; pin it now.
+							if prev, perr := find(r.Dir, ""); perr == nil && prev != nil && prev.DesktopSpaceMade && prev.DesktopSpaceID != "" && prev.DesktopSpaceFile != "" {
+								if pinned, _ := sessions.StarDesktopSpace(prev.DesktopSpaceFile, prev.DesktopSpaceID); pinned {
+									spaceAdded = true
+								}
+							}
+						}
 						got, err := ReadOfficial(r.Home, r.To)
 						listed = err == nil && officialHas(got, r.Dir)
 					}
@@ -1524,6 +1534,7 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 		return Applied{Result: plan, Official: official, Project: true, Delivery: "project",
 			Tally: Tally{Source: len(r.Sessions), Skipped: len(r.Sessions)}, Steps: ferryStepsWithNative(note, true, "project", read)}, nil
 	}
+	prevManifest, _ := find(r.Dir, "")
 	m := &manifest{ID: nextID(r.Dir), At: time.Now(), Dir: r.Dir, From: r.From, To: r.To}
 	desktopSpaceBefore := ""
 	if r.To == "claude-desktop" {
@@ -1745,6 +1756,10 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 			if id, file := sessions.DesktopSpaceOf(r.Dir); id != "" && id != desktopSpaceBefore {
 				m.DesktopSpaceID, m.DesktopSpaceFile = id, file
 				m.DesktopSpaceMade = desktopSpaceBefore == ""
+			} else if id != "" && prevManifest != nil && prevManifest.DesktopSpaceMade && prevManifest.DesktopSpaceID == id {
+				// An earlier ferry made this project before isStarred was
+				// written; Desktop pins starred projects under Pinned.
+				_, _ = sessions.StarDesktopSpace(file, id)
 			}
 		} else if p, ok := officialPath(r.Home, r.To); ok {
 			m.ListFile, m.ListDir = p, r.Dir

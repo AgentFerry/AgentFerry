@@ -181,6 +181,7 @@ func TestCodexProjectFerriedToClaudeDesktopIsReadBack(t *testing.T) {
 			ID        string `json:"id"`
 			Name      string `json:"name"`
 			CCD       string `json:"ccdFolderPath"`
+			IsStarred bool   `json:"isStarred"`
 			CreatedAt any    `json:"createdAt"`
 			UpdatedAt any    `json:"updatedAt"`
 			Folders   []struct {
@@ -206,6 +207,11 @@ func TestCodexProjectFerriedToClaudeDesktopIsReadBack(t *testing.T) {
 		if sp.CreatedAt == nil || sp.UpdatedAt == nil {
 			t.Fatalf("project timestamps missing: %+v", sp)
 		}
+		if !sp.IsStarred {
+			// Desktop's sidebar shows starred projects under Pinned;
+			// without isStarred the project appears only in Projects.
+			t.Fatalf("project is not starred, so Desktop's sidebar will not pin it: %+v", sp)
+		}
 	}
 	if !foundSpace {
 		t.Fatalf("spaces.json %s has no project %s", sb, spaceID)
@@ -227,5 +233,93 @@ func TestCodexProjectFerriedToClaudeDesktopIsReadBack(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(filepath.Dir(recordPath), "local_existing.json")); err != nil {
 		t.Fatal("undo removed a Desktop record this ferry did not create")
+	}
+}
+
+// A project an earlier ferry made was written without isStarred, which
+// keeps it out of Desktop's Pinned sidebar. A later incremental ferry adds
+// the pin and asks for a restart so Desktop loads it.
+func TestIncrementalFerryPinsAnOldDesktopProject(t *testing.T) {
+	home := emptyHome(t)
+	old := desktopdir.OS
+	t.Cleanup(func() { desktopdir.OS = old })
+	desktopdir.OS = "linux"
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	seedDesktopAccount(t, home, "linux")
+	dir := filepath.Join(t.TempDir(), "app")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "CLAUDE.md"), []byte("# rules\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sessions.Reset()
+	t.Cleanup(sessions.Reset)
+	req := Request{
+		Dir: dir, From: "claude", To: "claude-desktop", Home: home, Project: true,
+		Sessions: []FerrySession{{Agent: "claude", ID: "s-1", Title: "One"}},
+	}
+	carry := func(rel Relay) (Session, error) {
+		return Session{Agent: "claude", ID: "carried-" + rel.ID}, nil
+	}
+	if _, err := Apply(req, carry); err != nil {
+		t.Fatal(err)
+	}
+	id, file := sessions.DesktopSpaceOf(dir)
+	if id == "" || file == "" {
+		t.Fatal("the ferry made no Desktop project")
+	}
+	// Put the list back the way the earlier ferry wrote it: no isStarred.
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Spaces []map[string]any `json:"spaces"`
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	stripped := false
+	for _, sp := range doc.Spaces {
+		if sp["id"] == id {
+			delete(sp, "isStarred")
+			stripped = true
+		}
+	}
+	if !stripped {
+		t.Fatalf("project %s is not in %s", id, b)
+	}
+	raw, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, append(raw, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	req.Incremental = true
+	again, err := Apply(req, carry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !again.Restart {
+		t.Fatal("pinning an existing project must ask for a Desktop restart")
+	}
+	b, err = os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc.Spaces = nil
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	starred := false
+	for _, sp := range doc.Spaces {
+		if sp["id"] == id {
+			starred, _ = sp["isStarred"].(bool)
+		}
+	}
+	if !starred {
+		t.Fatalf("incremental ferry left the project unpinned: %s", b)
 	}
 }

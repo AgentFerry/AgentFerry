@@ -252,10 +252,12 @@ func DesktopSpaceID(dir string) string {
 }
 
 // EnsureDesktopSpace registers dir as a project in Claude Desktop's
-// Projects list, with the folder and its Code folder set to dir. A project
-// already holding the folder is reused and left as the user made it. It
-// returns the space id, whether this call created it, and the spaces.json
-// written; the list is read back before it succeeds.
+// Projects list, with the folder and its Code folder set to dir. The
+// project is written starred, as Desktop's own Projects page makes one, so
+// Desktop pins it under Pinned in the sidebar; Desktop reads it on start.
+// A project already holding the folder is reused and left as the user made
+// it. It returns the space id, whether this call created it, and the
+// spaces.json written; the list is read back before it succeeds.
 func EnsureDesktopSpace(dir, name string) (id string, created bool, err error) {
 	dir = filepath.Clean(strings.TrimSpace(dir))
 	if strings.TrimSpace(dir) == "" || dir == "." {
@@ -289,8 +291,13 @@ func EnsureDesktopSpace(dir, name string) (id string, created bool, err error) {
 		"links":         []any{},
 		"ccdFolderPath": dir,
 		"origin":        "user",
-		"createdAt":     now,
-		"updatedAt":     now,
+		// Desktop pins a project in the sidebar by its isStarred flag:
+		// a project made in Desktop's own Projects page is starred there,
+		// and one written here without it lands only in the Projects page,
+		// not under Pinned where the user looks for their projects.
+		"isStarred": true,
+		"createdAt": now,
+		"updatedAt": now,
 	}
 	b, err := json.Marshal(entry)
 	if err != nil {
@@ -314,6 +321,53 @@ func EnsureDesktopSpace(dir, name string) (id string, created bool, err error) {
 		}
 	}
 	return "", false, errors.New("Claude Desktop's project list does not show the project just added")
+}
+
+// StarDesktopSpace marks one Desktop project as starred in spaces.json, so
+// Desktop lists it under Pinned in the sidebar as well as in Projects.
+// Desktop reads isStarred when it loads spaces.json, and syncs it into its
+// own starred list, so the pin shows on the next start. A project that is
+// already starred, or an id that is not in the file, is left alone and
+// changed is false.
+func StarDesktopSpace(file, id string) (changed bool, err error) {
+	if file == "" || id == "" {
+		return false, nil
+	}
+	root, spaces, err := readDesktopSpaces(file)
+	if err != nil {
+		return false, err
+	}
+	found := false
+	for _, raw := range spaces {
+		if desktopSpaceEntryOf(raw).ID != id {
+			continue
+		}
+		found = true
+		var starred bool
+		if b, ok := raw["isStarred"]; ok && json.Unmarshal(b, &starred) == nil && starred {
+			return false, nil
+		}
+		raw["isStarred"] = json.RawMessage("true")
+		break
+	}
+	if !found {
+		return false, nil
+	}
+	if err := writeDesktopSpaces(file, root, spaces); err != nil {
+		return false, err
+	}
+	_, check, err := readDesktopSpaces(file)
+	if err != nil {
+		return false, err
+	}
+	for _, raw := range check {
+		if desktopSpaceEntryOf(raw).ID != id {
+			continue
+		}
+		var starred bool
+		return raw["isStarred"] != nil && json.Unmarshal(raw["isStarred"], &starred) == nil && starred, nil
+	}
+	return false, nil
 }
 
 // RemoveDesktopSpace takes one project back out of a Desktop project

@@ -49,15 +49,16 @@ func TestEnsureDesktopSpaceRegistersProject(t *testing.T) {
 	var doc struct {
 		Note   string `json:"note"`
 		Spaces []struct {
-			ID            string `json:"id"`
-			Name          string `json:"name"`
-			CCDFolder     string `json:"ccdFolderPath"`
-			Origin        string `json:"origin"`
-			CreatedAt     any    `json:"createdAt"`
-			UpdatedAt     any    `json:"updatedAt"`
-			Projects      []any  `json:"projects"`
-			Links         []any  `json:"links"`
-			Folders       []struct {
+			ID        string `json:"id"`
+			Name      string `json:"name"`
+			CCDFolder string `json:"ccdFolderPath"`
+			Origin    string `json:"origin"`
+			IsStarred bool   `json:"isStarred"`
+			CreatedAt any    `json:"createdAt"`
+			UpdatedAt any    `json:"updatedAt"`
+			Projects  []any  `json:"projects"`
+			Links     []any  `json:"links"`
+			Folders   []struct {
 				Path string `json:"path"`
 				MAC  string `json:"mac"`
 			} `json:"folders"`
@@ -75,6 +76,11 @@ func TestEnsureDesktopSpaceRegistersProject(t *testing.T) {
 	got := doc.Spaces[1]
 	if got.ID != id || got.Name != "toolbox" || got.Origin != "user" {
 		t.Fatalf("new space = %+v", got)
+	}
+	// Desktop's sidebar lists starred projects under Pinned; a project it
+	// made itself is starred, so the ferry's must be too.
+	if !got.IsStarred {
+		t.Fatalf("new space is not starred: %s", b)
 	}
 	if filepath.Clean(got.CCDFolder) != filepath.Clean(dir) {
 		t.Fatalf("ccdFolderPath = %q; want %q", got.CCDFolder, dir)
@@ -203,5 +209,69 @@ func TestEnsureDesktopSpaceNeedsAccount(t *testing.T) {
 	}
 	if _, _, err := EnsureDesktopSpace(dir, "app"); err == nil || !strings.Contains(err.Error(), "signed-in account") {
 		t.Fatalf("EnsureDesktopSpace error = %v; want the no-account reason", err)
+	}
+}
+
+// A project an earlier ferry made has no isStarred; StarDesktopSpace adds
+// it so Desktop pins the project under Pinned in its sidebar, leaves the
+// user's own projects and other keys alone, and writes only once.
+func TestStarDesktopSpacePinsOnlyThatProject(t *testing.T) {
+	setup(t)
+	data := t.TempDir()
+	old := callDesktopDirs
+	callDesktopDirs = func() []string { return []string{data} }
+	t.Cleanup(func() { callDesktopDirs = old; Reset() })
+	writeDesktopTitle(t, filepath.Join(data, "config.json"), `{"lastKnownAccountUuid":"acct","lastActiveOrgUuid":"org"}`)
+	store := filepath.Join(data, desktopOldStore, "acct", "org")
+	dir := filepath.Join(t.TempDir(), "app")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(store, "spaces.json")
+	body := `{"spaces":[` +
+		`{"id":"mine","name":"My App","folders":[{"path":"/tmp/mine","mac":"signed"}],"projects":[],"links":[],"origin":"user","createdAt":1,"updatedAt":1},` +
+		`{"id":"ferried","name":"app","folders":[{"path":` + quoteJSON(dir) + `}],"projects":[],"links":[],"ccdFolderPath":` + quoteJSON(dir) + `,"origin":"user","createdAt":2,"updatedAt":2}],` +
+		`"note":"kept"}`
+	writeDesktopTitle(t, file, body)
+
+	changed, err := StarDesktopSpace(file, "ferried")
+	if err != nil || !changed {
+		t.Fatalf("StarDesktopSpace = %v, %v; want the project pinned", changed, err)
+	}
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Note   string `json:"note"`
+		Spaces []struct {
+			ID        string `json:"id"`
+			IsStarred bool   `json:"isStarred"`
+			Origin    string `json:"origin"`
+			Folders   []struct {
+				Path string `json:"path"`
+			} `json:"folders"`
+		} `json:"spaces"`
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatalf("spaces.json %s: %v", b, err)
+	}
+	if doc.Note != "kept" || len(doc.Spaces) != 2 || doc.Spaces[0].IsStarred {
+		t.Fatalf("spaces.json changed beyond the one project: %s", b)
+	}
+	if doc.Spaces[1].ID != "ferried" || !doc.Spaces[1].IsStarred || doc.Spaces[1].Origin != "user" {
+		t.Fatalf("ferried project = %+v; want isStarred with the other fields kept", doc.Spaces[1])
+	}
+	if !strings.Contains(string(b), `"mac": "signed"`) && !strings.Contains(string(b), `"mac":"signed"`) {
+		t.Fatalf("the user's folder signature was dropped: %s", b)
+	}
+
+	changed, err = StarDesktopSpace(file, "ferried")
+	if err != nil || changed {
+		t.Fatalf("second StarDesktopSpace = %v, %v; want no write", changed, err)
+	}
+	changed, err = StarDesktopSpace(file, "missing")
+	if err != nil || changed {
+		t.Fatalf("StarDesktopSpace(missing) = %v, %v; want no write", changed, err)
 	}
 }
