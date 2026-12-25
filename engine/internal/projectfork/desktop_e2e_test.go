@@ -164,7 +164,68 @@ func TestCodexProjectFerriedToClaudeDesktopIsReadBack(t *testing.T) {
 	if err != nil || !officialHas(listed, dir) {
 		t.Fatalf("Desktop list %+v %v", listed, err)
 	}
+	// Desktop's Projects sidebar reads the account's spaces.json: the
+	// folder must be a project there, with its folder and Code folder set,
+	// or the app shows no project even though the Code tab loaded the
+	// session record.
+	spaceID, spaceFile := sessions.DesktopSpaceOf(dir)
+	if spaceID == "" || spaceFile == "" {
+		t.Fatalf("Desktop's Projects list has no project for %s", dir)
+	}
+	sb, err := os.ReadFile(spaceFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spaces struct {
+		Spaces []struct {
+			ID        string `json:"id"`
+			Name      string `json:"name"`
+			CCD       string `json:"ccdFolderPath"`
+			CreatedAt any    `json:"createdAt"`
+			UpdatedAt any    `json:"updatedAt"`
+			Folders   []struct {
+				Path string `json:"path"`
+			} `json:"folders"`
+		} `json:"spaces"`
+	}
+	if err := json.Unmarshal(sb, &spaces); err != nil {
+		t.Fatalf("spaces.json %s: %v", sb, err)
+	}
+	foundSpace := false
+	for _, sp := range spaces.Spaces {
+		if sp.ID != spaceID {
+			continue
+		}
+		foundSpace = true
+		if sp.Name != filepath.Base(dir) || filepath.Clean(sp.CCD) != filepath.Clean(dir) {
+			t.Fatalf("project %+v; want name %q and Code folder %q", sp, filepath.Base(dir), dir)
+		}
+		if len(sp.Folders) != 1 || filepath.Clean(sp.Folders[0].Path) != filepath.Clean(dir) {
+			t.Fatalf("project folders %+v; want %q", sp.Folders, dir)
+		}
+		if sp.CreatedAt == nil || sp.UpdatedAt == nil {
+			t.Fatalf("project timestamps missing: %+v", sp)
+		}
+	}
+	if !foundSpace {
+		t.Fatalf("spaces.json %s has no project %s", sb, spaceID)
+	}
 	if _, err := os.Stat(carried.Path); err != nil {
 		t.Fatalf("carried jsonl %s: %v", carried.Path, err)
+	}
+
+	// Undo takes back the project and the session record this ferry made,
+	// leaving other projects and records alone.
+	if _, err := Undo(dir, ""); err != nil {
+		t.Fatal(err)
+	}
+	if sessions.DesktopSpaceID(dir) != "" {
+		t.Fatal("undo left the Desktop project behind")
+	}
+	if _, err := os.Stat(recordPath); !os.IsNotExist(err) {
+		t.Fatalf("undo left the Desktop session record %s: %v", recordPath, err)
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(recordPath), "local_existing.json")); err != nil {
+		t.Fatal("undo removed a Desktop record this ferry did not create")
 	}
 }

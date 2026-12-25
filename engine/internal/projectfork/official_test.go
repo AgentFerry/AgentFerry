@@ -1091,6 +1091,15 @@ func TestDesktopOfficialListsCoworkFolders(t *testing.T) {
 	if len(got) != 1 || filepath.Clean(got[0].Path) != filepath.Clean(picked) || got[0].Name != "My Ferry" || got[0].How != "list" {
 		t.Fatalf("official list = %+v; want %s named My Ferry, not %s", got, picked, sandbox)
 	}
+	// A Cowork session naming the folder lists it in the Code tab's
+	// projects, but Desktop's own Projects sidebar reads spaces.json: the
+	// independent read says partial until the project is registered there.
+	if n, err := nativeVisible(home, "claude-desktop", picked, nil); err != nil || n.verdict != nativePartial {
+		t.Fatalf("native visibility without a project = %+v, %v; want partial", n, err)
+	}
+	if _, created, err := sessions.EnsureDesktopSpace(picked, "My Ferry"); err != nil || !created {
+		t.Fatalf("EnsureDesktopSpace = %v, %v", created, err)
+	}
 	if n, err := nativeVisible(home, "claude-desktop", picked, nil); err != nil || n.verdict != nativeConfirmed {
 		t.Fatalf("native visibility = %+v, %v; want confirmed", n, err)
 	}

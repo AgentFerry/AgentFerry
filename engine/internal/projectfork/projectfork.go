@@ -1323,6 +1323,12 @@ type manifest struct {
 	// DesktopFiles are the Claude Desktop records this ferry created.
 	// Undo removes these and leaves every other record in the account folder.
 	DesktopFiles []string `json:"desktopFiles,omitempty"`
+	// DesktopSpaceFile, DesktopSpaceID and DesktopSpaceMade are the Claude
+	// Desktop project (a Space in spaces.json) this ferry added. Undo
+	// removes it only when this ferry made it, never one the user has.
+	DesktopSpaceFile string `json:"desktopSpaceFile,omitempty"`
+	DesktopSpaceID   string `json:"desktopSpaceId,omitempty"`
+	DesktopSpaceMade bool   `json:"desktopSpaceMade,omitempty"`
 	// Batch is the source conversations this ferry wrote into the target's
 	// store. Undo takes them back out of the ferry batch, so they are carried
 	// again.
@@ -1435,12 +1441,22 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 	if r.Incremental {
 		if link, ok := readLink(r.Dir); ok && link.Source.Hash == sum.Hash && (!r.Bidirectional || link.Target.Hash == other.Hash) {
 			listed := false
+			spaceAdded := false
 			if r.Project {
-				got, err := ReadOfficial(r.Home, r.To)
-				if err != nil || !officialHas(got, r.Dir) {
-					listed = false
+				if r.To == "claude-desktop" {
+					// A ferry from before Desktop's projects were
+					// registered wrote only Code records: add the missing
+					// project here instead of reporting nothing to do.
+					if _, created, err := sessions.EnsureDesktopSpace(r.Dir, filepath.Base(r.Dir)); err != nil {
+						listed = false
+					} else {
+						spaceAdded = created
+						got, err := ReadOfficial(r.Home, r.To)
+						listed = err == nil && officialHas(got, r.Dir)
+					}
 				} else {
-					listed = true
+					got, err := ReadOfficial(r.Home, r.To)
+					listed = err == nil && officialHas(got, r.Dir)
 				}
 			}
 			if !r.Project || listed {
@@ -1452,7 +1468,7 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 				if r.Project {
 					delivery = "project"
 				}
-				out := Applied{Result: plan, Tally: tally, Delivery: delivery, Project: r.Project, Steps: ferrySteps("summary unchanged", listed, delivery)}
+				out := Applied{Result: plan, Tally: tally, Delivery: delivery, Project: r.Project, Steps: ferrySteps("summary unchanged", listed, delivery), Restart: spaceAdded}
 				if prev, err := latest(r.Dir); err == nil && prev != nil {
 					out.Fork = *prev
 				}
@@ -1509,6 +1525,10 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 			Tally: Tally{Source: len(r.Sessions), Skipped: len(r.Sessions)}, Steps: ferryStepsWithNative(note, true, "project", read)}, nil
 	}
 	m := &manifest{ID: nextID(r.Dir), At: time.Now(), Dir: r.Dir, From: r.From, To: r.To}
+	desktopSpaceBefore := ""
+	if r.To == "claude-desktop" {
+		desktopSpaceBefore = sessions.DesktopSpaceID(r.Dir)
+	}
 	written := map[string]bool{}
 	snapshot := func(rel string) (fileRec, error) {
 		p := filepath.Join(r.Dir, filepath.FromSlash(rel))
@@ -1533,6 +1553,11 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 	}
 	fail := func(err error) (Applied, error) {
 		_ = rollback(r.Dir, m)
+		if r.To == "claude-desktop" && desktopSpaceBefore == "" {
+			if id, file := sessions.DesktopSpaceOf(r.Dir); id != "" {
+				_ = sessions.RemoveDesktopSpace(file, id)
+			}
+		}
 		return Applied{}, err
 	}
 	var text string
@@ -1717,6 +1742,10 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 		if r.To == "claude-desktop" {
 			m.DesktopFiles = sessions.DesktopFerryFiles(r.Dir, carriedIDs)
 			m.ListDir = r.Dir
+			if id, file := sessions.DesktopSpaceOf(r.Dir); id != "" && id != desktopSpaceBefore {
+				m.DesktopSpaceID, m.DesktopSpaceFile = id, file
+				m.DesktopSpaceMade = desktopSpaceBefore == ""
+			}
 		} else if p, ok := officialPath(r.Home, r.To); ok {
 			m.ListFile, m.ListDir = p, r.Dir
 		}
@@ -2172,15 +2201,22 @@ func Undo(dir, id string) (UndoResult, error) {
 }
 
 // dropFerryList removes the project-list entry this ferry wrote, or, for
-// Claude Desktop, only the session records this ferry created.
+// Claude Desktop, only the project and session records this ferry created.
 func dropFerryList(m *manifest) error {
-	if m.To == "claude-desktop" && len(m.DesktopFiles) > 0 {
-		for _, p := range m.DesktopFiles {
-			if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if m.To == "claude-desktop" {
+		if m.DesktopSpaceMade && m.DesktopSpaceID != "" && m.DesktopSpaceFile != "" {
+			if err := sessions.RemoveDesktopSpace(m.DesktopSpaceFile, m.DesktopSpaceID); err != nil {
 				return err
 			}
 		}
-		return nil
+		if len(m.DesktopFiles) > 0 {
+			for _, p := range m.DesktopFiles {
+				if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+					return err
+				}
+			}
+			return nil
+		}
 	}
 	if m.ListFile != "" && m.ListDir != "" {
 		if err := dropOfficial(m.To, m.ListFile, m.ListDir); err != nil {

@@ -148,11 +148,13 @@ func desktopAccountDir() (string, error) {
 	if dir, ok := signedInDesktopCodeDir(); ok {
 		return dir, nil
 	}
-	if dir, ok := newestDesktopAccount(desktopCodeStore); ok {
-		return dir, nil
+	if a, ok := newestDesktopAuth(desktopCodeStore); ok {
+		return a.codeDir(), nil
 	}
-	if dir, ok := newestDesktopAccount(desktopOldStore); ok {
-		return dir, nil
+	if a, ok := newestDesktopAuth(desktopOldStore); ok {
+		// A build from before claude-code-sessions kept its Code records
+		// in the old store itself; that is the folder it lists from.
+		return filepath.Join(a.Root, desktopOldStore, a.Account, a.Org), nil
 	}
 	return "", errors.New(desktopNoAccount)
 }
@@ -163,10 +165,22 @@ func hasDesktopRecords(dir string) bool {
 	return ok
 }
 
-// newestDesktopAccount is the <root>/<kind>/<account>/<org> whose local_*.json
+// desktopAuth is Desktop's signed-in account, or the account folder its
+// records belong to, with the data folder it lives in.
+type desktopAuth struct {
+	Root    string
+	Account string
+	Org     string
+}
+
+func (a desktopAuth) codeDir() string {
+	return filepath.Join(a.Root, desktopCodeStore, a.Account, a.Org)
+}
+
+// newestDesktopAuth is the <root>/<kind>/<account>/<org> whose local_*.json
 // was modified most recently.
-func newestDesktopAccount(kind string) (string, bool) {
-	var best string
+func newestDesktopAuth(kind string) (desktopAuth, bool) {
+	var best desktopAuth
 	var bestAt time.Time
 	found := false
 	for _, root := range desktopSearchRoots() {
@@ -194,7 +208,8 @@ func newestDesktopAccount(kind string) (string, bool) {
 				}
 				if !found || at.After(bestAt) {
 					found = true
-					best, bestAt = dir, at
+					bestAt = at
+					best = desktopAuth{Root: root, Account: acct.Name(), Org: org.Name()}
 				}
 			}
 		}
@@ -202,15 +217,12 @@ func newestDesktopAccount(kind string) (string, bool) {
 	return best, found
 }
 
-// signedInDesktopCodeDir is <root>/claude-code-sessions/<account>/<org> for
-// the account Desktop's config.json keeps as its signed-in one, in the data
-// folder Desktop last wrote in. That is the folder its Code tab reads, made
-// the first time the tab runs a session there; a folder with no records yet
-// is still the right place for a ferry to leave one. A computer can keep the
-// data folder of an older install beside the running one's, so the newest
-// activity picks the app that is using it. Nothing is created here.
-func signedInDesktopCodeDir() (string, bool) {
-	var best string
+// signedInDesktopAuth is the account Desktop's config.json keeps as its
+// signed-in one, in the data folder Desktop last wrote in: its Code tab
+// makes that folder the first time it runs a session there, so it may not
+// exist yet.
+func signedInDesktopAuth() (desktopAuth, bool) {
+	var best desktopAuth
 	var bestAt time.Time
 	found := false
 	for _, root := range desktopSearchRoots() {
@@ -233,10 +245,24 @@ func signedInDesktopCodeDir() (string, bool) {
 		if !found || at.After(bestAt) {
 			found = true
 			bestAt = at
-			best = filepath.Join(root, desktopCodeStore, cfg.Account, org)
+			best = desktopAuth{Root: root, Account: strings.TrimSpace(cfg.Account), Org: org}
 		}
 	}
 	return best, found
+}
+
+// signedInDesktopCodeDir is <root>/claude-code-sessions/<account>/<org> for
+// the account Desktop's config.json keeps as its signed-in one, in the data
+// folder Desktop last wrote in. That is the folder its Code tab reads, made
+// the first time the tab runs a session there; a folder with no records yet
+// is still the right place for a ferry to leave one. A computer can keep the
+// data folder of an older install beside the running one's, so the newest
+// activity picks the app that is using it. Nothing is created here.
+func signedInDesktopCodeDir() (string, bool) {
+	if a, ok := signedInDesktopAuth(); ok {
+		return a.codeDir(), true
+	}
+	return "", false
 }
 
 // rootActivity is when Desktop last wrote in a data folder: its config, or a
@@ -576,16 +602,42 @@ func (l desktopProjectList) paths() []string { return l.paths_ }
 func desktopProjects() desktopProjectList {
 	out := desktopProjectList{names: map[string]string{}}
 	seen := map[string]bool{}
+	add := func(folder, name string) {
+		if folder == "" || coworkSandbox(folder) {
+			return
+		}
+		key := filepath.Clean(folder)
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		out.paths_ = append(out.paths_, folder)
+		if name == "" {
+			name = filepath.Base(folder)
+		}
+		out.names[key] = name
+	}
 	for _, dir := range desktopReadAccountDirs() {
 		list := desktopProjectsIn(dir)
 		for _, p := range list.paths() {
-			key := filepath.Clean(p)
-			if seen[key] {
-				continue
+			add(p, list.names[filepath.Clean(p)])
+		}
+	}
+	// Desktop's Projects sidebar reads its spaces, not the session records:
+	// a folder registered as a project is listed even with no session yet.
+	for _, file := range desktopSpaceFiles() {
+		_, spaces, err := readDesktopSpaces(file)
+		if err != nil {
+			continue
+		}
+		for _, raw := range spaces {
+			e := desktopSpaceEntryOf(raw)
+			if e.CCD != "" {
+				add(e.CCD, e.Name)
 			}
-			seen[key] = true
-			out.paths_ = append(out.paths_, p)
-			out.names[key] = list.names[key]
+			for _, f := range e.Folders {
+				add(f.Path, e.Name)
+			}
 		}
 	}
 	return out

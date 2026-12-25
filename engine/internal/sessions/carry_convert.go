@@ -394,6 +394,11 @@ func writeCarryItems(items []carryItem, cwd, title, from, to string) (CarryResul
 		if err == nil && to == "claude-desktop" {
 			if _, werr := WriteDesktopProject(cwd, title, r.ID); werr != nil {
 				err = werr
+			} else if _, _, serr := EnsureDesktopSpace(cwd, filepath.Base(cwd)); serr != nil {
+				// The Code record alone lists the session, not the project
+				// in Desktop's Projects sidebar; a conversation carried
+				// without its folder registered would stay out of sight.
+				err = serr
 			} else {
 				// Desktop reads claude-code-sessions once, at start: the
 				// record is there, the app lists it on its next start.

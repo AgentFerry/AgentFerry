@@ -21,7 +21,8 @@ import (
 // Codex's catalog. Three of them are the ones a ferry between Claude
 // Desktop, Claude Code and Codex needs most:
 //
-//   claude-desktop — local_*.json records in the signed-in account folder;
+//   claude-desktop — the signed-in account's Projects (spaces.json) and the
+//                    Code tab's local_*.json records;
 //   claude         — the projects map of ~/.claude.json, and the jsonl the
 //                    carried conversation lives in;
 //   codex          — the app's local_thread_catalog and the app-server's
@@ -69,6 +70,12 @@ func desktopNative(dir string, ids []string) (nativeRead, error) {
 	}
 	if !found {
 		return nativeRead{verdict: nativeNone, notes: []string{"Claude Desktop's signed-in account folder does not list this folder"}}, nil
+	}
+	// Desktop's Projects sidebar draws from the account's projects
+	// (spaces.json); Code session records alone only show it in the Code
+	// tab, never as a project in the app itself.
+	if sessions.DesktopSpaceID(dir) == "" {
+		return nativeRead{verdict: nativePartial, notes: []string{"Claude Desktop's Projects list has no project for this folder; only its Code tab sessions name it"}}, nil
 	}
 	linked := sessions.DesktopLinkedIDs(dir)
 	if len(ids) == 0 {

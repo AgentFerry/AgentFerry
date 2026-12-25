@@ -190,7 +190,23 @@ func registerOfficial(r Request) (*Official, string, error) {
 		prevPath = sessions.DesktopProjectFile(r.Dir)
 	}
 	prev, _ := os.ReadFile(prevPath)
+	spaceBefore := ""
+	if r.To == "claude-desktop" {
+		spaceBefore = sessions.DesktopSpaceID(r.Dir)
+	}
+	restoreDesktopSpace := func() {
+		if r.To != "claude-desktop" || spaceBefore != "" {
+			return
+		}
+		if id, file := sessions.DesktopSpaceOf(r.Dir); id != "" {
+			_ = sessions.RemoveDesktopSpace(file, id)
+		}
+	}
 	if err := writeOfficial(r.Home, r.To, r.Dir); err != nil {
+		if len(prev) > 0 {
+			_ = os.WriteFile(prevPath, prev, 0o600)
+		}
+		restoreDesktopSpace()
 		return nil, "", err
 	}
 	listed, err := ReadOfficial(r.Home, r.To)
@@ -200,6 +216,7 @@ func registerOfficial(r Request) (*Official, string, error) {
 		} else {
 			_ = os.WriteFile(prevPath, prev, 0o600)
 		}
+		restoreDesktopSpace()
 		if err != nil {
 			return nil, "", err
 		}
@@ -414,10 +431,15 @@ func writeOfficial(home, agent, dir string) error {
 	if agent == "claude-desktop" {
 		// Conversations already wrote one record each. A folder record
 		// would reuse one filename and drop their cliSessionId.
-		if len(sessions.DesktopLinkedIDs(dir)) > 0 {
-			return nil
+		if len(sessions.DesktopLinkedIDs(dir)) == 0 {
+			if _, err := sessions.WriteDesktopProject(dir, filepath.Base(dir), ""); err != nil {
+				return err
+			}
 		}
-		_, err := sessions.WriteDesktopProject(dir, filepath.Base(dir), "")
+		// The Code tab's records list sessions; the app's Projects sidebar
+		// reads the account's spaces.json, so the folder itself is added as
+		// a project there too. A project the user already made is reused.
+		_, _, err := sessions.EnsureDesktopSpace(dir, filepath.Base(dir))
 		return err
 	}
 	path, ok := officialPath(home, agent)
