@@ -231,7 +231,18 @@ func nativeVerdictOf(o *Official, read nativeRead) {
 		return
 	}
 	o.Native = read.verdict
-	o.Notes = append(o.Notes, read.notes...)
+	for _, n := range read.notes {
+		seen := false
+		for _, had := range o.Notes {
+			if had == n {
+				seen = true
+				break
+			}
+		}
+		if !seen {
+			o.Notes = append(o.Notes, n)
+		}
+	}
 }
 
 // nativeNotes is the sentence a step or a result shows when an independent

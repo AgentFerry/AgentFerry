@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/agentferry/agentferry/engine/internal/library"
 )
@@ -67,7 +68,11 @@ func retryStep(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 		err = confirmList(r)
 	case "sessions":
 		var carried []Session
-		carried, _, err = carrySessions(r, carry)
+		var tally Tally
+		carried, tally, err = carrySessions(r, carry)
+		if err == nil && tally.Failed > 0 {
+			err = errors.New(strings.Join(tally.Reasons, "; "))
+		}
 		restart = err == nil && r.To == "claude-desktop" && len(carried) > 0
 	default:
 		return Applied{}, fmt.Errorf("unknown step %s", r.Retry)

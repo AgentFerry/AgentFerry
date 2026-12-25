@@ -138,6 +138,11 @@ type FerrySession struct {
 	// Rev is a fingerprint of the conversation body. A title change with
 	// the same Rev is metadata. A Rev change on both sides is a fork.
 	Rev string `json:"rev,omitempty"`
+	// Messages and LastID are the other two parts of the summary an
+	// incremental ferry exchanges: the message count and an id for the last
+	// message (F-304).
+	Messages int    `json:"messages,omitempty"`
+	LastID   string `json:"lastId,omitempty"`
 }
 
 // ForkInfo names a switch recorded in a folder, for the plan and the
@@ -153,6 +158,31 @@ type ForkInfo struct {
 	Native string `json:"native,omitempty"`
 	// Sessions is how many conversations that ferry carried.
 	Sessions int `json:"sessions,omitempty"`
+	// Failed is how many source conversations that ferry could not write.
+	Failed int `json:"failed,omitempty"`
+}
+
+// FerryStats is what a project ferry would carry, before anything is
+// written: how many conversations the source agent has in this folder, how
+// many the target can take, their total size and the time they span.
+type FerryStats struct {
+	Sessions   int       `json:"sessions"`
+	Importable int       `json:"importable"`
+	Bytes      int64     `json:"bytes,omitempty"`
+	First      time.Time `json:"first,omitzero"`
+	Last       time.Time `json:"last,omitzero"`
+}
+
+// Reconcile is a ferry counted back from the target: what was written and
+// how many the target's own store lists in this folder now. A difference
+// from the source is named, never rounded away.
+type Reconcile struct {
+	Source     int      `json:"source"`
+	Importable int      `json:"importable"`
+	Target     int      `json:"target"`
+	Missing    []string `json:"missing,omitempty"`
+	Ok         bool     `json:"ok"`
+	Note       string   `json:"note,omitempty"`
 }
 
 // Result is a switch's plan: everything it would do, and the last switch
@@ -166,6 +196,9 @@ type Result struct {
 	Relay *Relay `json:"relay,omitempty"`
 	// Undo is the folder's newest recorded switch, if any.
 	Undo *ForkInfo `json:"undo,omitempty"`
+	// Stats is the project's conversations as a prepage counts them, set by
+	// the caller that has the listing (gui).
+	Stats *FerryStats `json:"stats,omitempty"`
 }
 
 // Session is a conversation carried over, as the caller's writers say it.
@@ -180,6 +213,18 @@ type Session struct {
 	Command  string    `json:"command"`
 	Original time.Time `json:"original,omitzero"`
 	Imported time.Time `json:"imported,omitzero"`
+	// OriginLinkID, OriginSessionID and WrittenBy tag a conversation this
+	// program wrote, so a later scan knows it came from a ferry and never
+	// ferries it back as new (F-307).
+	OriginLinkID    string `json:"originLinkId,omitempty"`
+	OriginSessionID string `json:"originSessionId,omitempty"`
+	WrittenBy       string `json:"writtenBy,omitempty"`
+	// SourceAgent, SourceProject and BatchID are the lineage a carried
+	// conversation records so a project page can filter by ferry batch
+	// (F-280).
+	SourceAgent   string `json:"sourceAgent,omitempty"`
+	SourceProject string `json:"sourceProject,omitempty"`
+	BatchID       string `json:"batchId,omitempty"`
 	// Native are the target's own list rows this conversation was put in.
 	// Only Codex's app has them; Undo takes exactly these rows out.
 	Native []sessions.CodexCatalogRow `json:"native,omitempty"`
@@ -204,6 +249,9 @@ type Applied struct {
 	// lists only as it starts, so what was written shows there once the
 	// app is quit and opened again. Claude Desktop is one.
 	Restart bool `json:"restart,omitempty"`
+	// Reconcile is the source count checked against the target's own
+	// sessions in this folder after the ferry (F-281).
+	Reconcile *Reconcile `json:"reconcile,omitempty"`
 }
 
 // Plan reads the folder and says what a switch to another agent would do.
@@ -1244,6 +1292,17 @@ type relayRec struct {
 	Command string `json:"command,omitempty"`
 	// NativeRows are the Codex catalog and state rows this carry wrote.
 	NativeRows []sessions.CodexCatalogRow `json:"nativeRows,omitempty"`
+	// The loop mark of a carried conversation (F-307).
+	OriginLinkID    string `json:"originLinkId,omitempty"`
+	OriginSessionID string `json:"originSessionId,omitempty"`
+	WrittenBy       string `json:"writtenBy,omitempty"`
+	// The source agent, source project and ferry batch (F-280).
+	SourceAgent   string `json:"sourceAgent,omitempty"`
+	SourceProject string `json:"sourceProject,omitempty"`
+	BatchID       string `json:"batchId,omitempty"`
+	// The source's own time and when this ferry wrote the copy (F-278).
+	Original time.Time `json:"original,omitzero"`
+	Imported time.Time `json:"imported,omitzero"`
 }
 
 type manifest struct {
@@ -1271,6 +1330,8 @@ type manifest struct {
 	// Native is what an independent read of the target's own lists said
 	// when this ferry finished.
 	Native string `json:"native,omitempty"`
+	// Failed is how many source conversations the ferry could not write.
+	Failed int `json:"failed,omitempty"`
 }
 
 // Apply makes a switch: the plan's additions and changes are written, the
@@ -1391,7 +1452,12 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 				if r.Project {
 					delivery = "project"
 				}
-				return Applied{Result: plan, Tally: tally, Delivery: delivery, Project: r.Project, Steps: ferrySteps("summary unchanged", listed, delivery)}, nil
+				out := Applied{Result: plan, Tally: tally, Delivery: delivery, Project: r.Project, Steps: ferrySteps("summary unchanged", listed, delivery)}
+				if prev, err := latest(r.Dir); err == nil && prev != nil {
+					out.Fork = *prev
+				}
+				out.Reconcile = reconcileFerry(r, nil, tally)
+				return out, nil
 			}
 		}
 	}
@@ -1597,8 +1663,30 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 		return fail(err)
 	}
 	var carriedIDs []string
-	for _, c := range carried {
-		rec := relayRec{Agent: c.Agent, ID: c.ID, Path: c.Path, Command: c.Command, NativeRows: c.Native}
+	for i := range carried {
+		c := &carried[i]
+		if c.OriginLinkID == "" {
+			c.OriginLinkID = m.ID
+		}
+		if c.OriginSessionID == "" {
+			c.OriginSessionID = c.Source
+		}
+		if c.WrittenBy == "" {
+			c.WrittenBy = "agentferry"
+		}
+		if c.SourceAgent == "" {
+			c.SourceAgent = r.From
+		}
+		if c.SourceProject == "" {
+			c.SourceProject = r.Dir
+		}
+		if c.BatchID == "" {
+			c.BatchID = m.ID
+		}
+		rec := relayRec{Agent: c.Agent, ID: c.ID, Path: c.Path, Command: c.Command, NativeRows: c.Native,
+			OriginLinkID: c.OriginLinkID, OriginSessionID: c.OriginSessionID, WrittenBy: c.WrittenBy,
+			SourceAgent: c.SourceAgent, SourceProject: c.SourceProject, BatchID: c.BatchID,
+			Original: c.Original, Imported: c.Imported}
 		m.Carried = append(m.Carried, rec)
 		carriedIDs = append(carriedIDs, c.ID)
 		if c.Source != "" {
@@ -1651,6 +1739,7 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 	if err := ensureFerryMark(r.Dir, r.From, r.To); err != nil {
 		return fail(err)
 	}
+	m.Failed = tally.Failed
 	if err := writeManifest(r.Dir, m); err != nil {
 		return fail(err)
 	}
@@ -1669,9 +1758,19 @@ func Apply(r Request, carry func(Relay) (Session, error)) (Applied, error) {
 	if m.Relay != nil {
 		out.Session = &carried[0]
 	}
-	if r.Incremental || r.Bidirectional || r.Project {
+	for i := range out.Steps {
+		if out.Steps[i].Name != "sessions" {
+			continue
+		}
+		if tally.Failed > 0 {
+			out.Steps[i].Done = false
+			out.Steps[i].Note = fmt.Sprintf("%d conversation(s) could not be written", tally.Failed)
+		}
+	}
+	if r.Incremental || r.Bidirectional || r.Project || r.Full {
 		_ = saveLink(r.Dir, Link{From: r.From, To: r.To, Bidirectional: r.Bidirectional, Source: sum, Target: other})
 	}
+	out.Reconcile = reconcileFerry(r, carried, tally)
 	_ = saveSteps(r.Dir, out.Steps)
 	return out, nil
 }
@@ -2198,7 +2297,7 @@ func latest(dir string) (*ForkInfo, error) {
 		}
 		return nil, err
 	}
-	return &ForkInfo{ID: m.ID, At: m.At, From: m.From, To: m.To, Native: m.Native, Sessions: len(m.Carried)}, nil
+	return &ForkInfo{ID: m.ID, At: m.At, From: m.From, To: m.To, Native: m.Native, Sessions: len(m.Carried), Failed: m.Failed}, nil
 }
 
 // find reads the manifest of id, or the newest one.

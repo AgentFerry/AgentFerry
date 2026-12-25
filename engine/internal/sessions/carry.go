@@ -16,6 +16,9 @@ package sessions
 // read each other's as they are (carry_claude.go).
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
 	"os"
 	"runtime"
 	"strings"
@@ -118,4 +121,27 @@ func argQuote(s string) string {
 		return "'" + strings.ReplaceAll(s, "'", "''") + "'"
 	}
 	return shellQuote(s)
+}
+
+// FerryFingerprint is a session's summary for an incremental ferry: its
+// message count, an id for the last message, and a hash of the words. Two
+// reads of an unchanged session give the same tuple; a continued session
+// changes the count and the hash; a rename alone changes neither.
+func FerryFingerprint(s Session) (messages int, lastID, rev string) {
+	tr, err := TranscriptOf(s)
+	if err != nil {
+		return 0, "", ""
+	}
+	messages = len(tr.Parts)
+	h := sha256.New()
+	for _, p := range tr.Parts {
+		fmt.Fprintf(h, "%s\t%s\t%s\t%s\t%s\n", p.Role, p.Kind, p.At, p.Text, p.Args)
+	}
+	if messages > 0 {
+		last := tr.Parts[messages-1]
+		b := sha256.Sum256([]byte(last.Role + "\t" + last.Kind + "\t" + last.At + "\t" + last.Text + "\t" + last.Args))
+		lastID = hex.EncodeToString(b[:8])
+	}
+	sum := h.Sum(nil)
+	return messages, lastID, hex.EncodeToString(sum[:16])
 }

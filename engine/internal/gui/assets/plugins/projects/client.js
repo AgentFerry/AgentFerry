@@ -410,11 +410,41 @@ agentferry.plugin("projects", (ctx) => {
 
   async function previewFerry(p, to) {
     const from = p.latest?.agent || "";
+    const target = (data?.targets || []).find((a) => a.agent === to) || {};
+    const flags = "&project=1" + (target.talk ? "&full=1" : "");
     let plan;
     try {
-      plan = await api("projects/switch?cwd=" + encodeURIComponent(p.cwd) + "&from=" + encodeURIComponent(from) + "&to=" + encodeURIComponent(to));
+      plan = await api("projects/switch?cwd=" + encodeURIComponent(p.cwd) + "&from=" + encodeURIComponent(from) + "&to=" + encodeURIComponent(to) + flags);
     } catch (e) { status(e.message, "err"); return; }
     askFerry(p, plan);
+  }
+
+  // sizeText and spanText describe what a project ferry would carry, in
+  // the preview and the result (F-275).
+  function sizeText(bytes) {
+    const b = Number(bytes) || 0;
+    if (b >= 1048576) return (b / 1048576).toFixed(1) + " MB";
+    if (b >= 1024) return Math.round(b / 1024) + " KB";
+    return b + " B";
+  }
+  function spanText(first, last) {
+    const day = (v) => (v ? String(v).slice(0, 10) : "");
+    const a = day(first), b = day(last);
+    if (!a && !b) return "";
+    if (!a || a === b) return a || b;
+    return a + " → " + b;
+  }
+  // statsLine is the count, size and time span of the project's
+  // conversations (F-275), and how many the target can import (F-276).
+  function statsLine(stats, toName) {
+    if (!stats || !stats.sessions) return null;
+    const box = el("div", "pj-stats");
+    const span = spanText(stats.first, stats.last);
+    box.append(el("p", "", t("{n} conversations · {size} · {span}", { n: stats.sessions, size: sizeText(stats.bytes), span: span || "—" })));
+    if (typeof stats.importable === "number") {
+      box.append(el("p", "hint", t("{n} of {total} can be imported into {agent}", { n: stats.importable, total: stats.sessions, agent: toName })));
+    }
+    return box;
   }
 
   function askFerry(p, plan) {
@@ -431,6 +461,23 @@ agentferry.plugin("projects", (ctx) => {
         ? t("{agent} opens this folder as the project. Its conversations stay where they are: this agent has no session store agentferry can write. The source folder is not removed.", { agent: plan.toName })
         : t("Conversations are copied into {agent}. It has no project list agentferry can read back, so this is not a project it lists. The source folder is not removed.", { agent: plan.toName });
     body.append(el("p", "lib-confirm", lead));
+    const st = statsLine(plan.stats, plan.toName);
+    if (st) body.append(st);
+    // What cannot be carried stays visible before anything is written.
+    const blocked = (plan.items || []).filter((it) => it.action === "unsupported");
+    if (blocked.length) {
+      const list = el("div", "list pj-switch-items");
+      for (const it of blocked) {
+        const r = el("div", "row pj-switch-item");
+        r.dataset.action = it.action;
+        const who = el("div", "who");
+        who.append(el("div", "name", it.name || it.target || it.source || t("Not carried over")));
+        who.append(el("div", "sub", it.note ? t(it.note) : ""));
+        r.append(who, el("span", "pj-switch-tag", t("Not carried over")));
+        list.append(r);
+      }
+      body.append(list);
+    }
     const mode = el("select", "pj-switch-mode");
     for (const [v, name] of [["share", "Same folder"], ["copy", "Copy the folder"], ["unbound", "A folder of its own"]]) {
       const o = el("option");
@@ -472,11 +519,12 @@ agentferry.plugin("projects", (ctx) => {
       open.add(dir);
       agent = plan.to;
       await load();
-      ferryDone(plan, r, dir);
+      ferryDone(plan, r, dir, p);
     };
     go.onclick = async () => {
       go.disabled = true;
       go.classList.add("busy");
+      go.textContent = t("Ferrying…");
       try {
         const r = await send("");
         const undone = (r.steps || []).filter((s) => !s.done && (listed || (s.name !== "list" && s.name !== "readback")));
@@ -502,6 +550,7 @@ agentferry.plugin("projects", (ctx) => {
       } catch (e) {
         go.disabled = false;
         go.classList.remove("busy");
+        go.textContent = t("Ferry to {agent}", { agent: plan.toName });
         status(e.message, "err");
       }
     };
@@ -538,15 +587,27 @@ agentferry.plugin("projects", (ctx) => {
     return p;
   }
 
-  function ferryDone(plan, r, dir) {
+  function ferryDone(plan, r, dir, p) {
     const ed = el("div", "editor pj-ferry-done");
     const head = el("div", "ehead");
-    head.append(el("b", "", t("Ferry this project to {agent}", { agent: plan.toName })));
+    head.append(el("b", "", t("{agent} · Project", { agent: plan.toName })));
     const body = el("div", "ebody pj-switch-body");
+    const projName = (p && p.name) || String(dir || "").split(/[\\/]/).filter(Boolean).pop() || dir;
+    body.append(el("p", "lib-confirm", projName));
+    body.append(el("p", "hint", t("Path: {path}", { path: dir }) + (p && p.remote ? " · " + p.remote : "")));
     const when = r.fork && r.fork.at ? shownWhen({ last: r.fork.at }) : "";
-    body.append(el("p", "lib-confirm", t("From {agent}", { agent: plan.fromName }) + (when ? " · " + when : "")));
+    body.append(el("p", "hint", t("Source: {agent}", { agent: plan.fromName }) + (when ? " · " + when : "")));
+    const st = statsLine(r.stats || plan.stats, plan.toName);
+    if (st) body.append(st);
     const tally = r.tally || {};
     if (tally.source || tally.written || tally.skipped || tally.failed) body.append(el("p", "", t("{source} source, {written} written, {skipped} skipped, {failed} failed", r.tally)));
+    // The source count checked back from the target's own store (F-281).
+    const rec = r.reconcile;
+    if (rec) {
+      body.append(el("p", rec.ok ? "hint" : "", t("{source} source conversations · {target} listed in {agent}", { source: rec.source, target: rec.target, agent: plan.toName })));
+      if (rec.missing && rec.missing.length) body.append(el("p", "hint", t("Could not confirm: {ids}", { ids: rec.missing.join(", ") })));
+      if (rec.note) body.append(el("p", "hint", rec.note));
+    }
     if (r.official && r.official.how === "folder") body.append(el("p", "hint", t("This agent opens this folder as the project.")));
     else if (r.official) body.append(el("p", "hint", t("The target agent lists this folder.")));
     else body.append(el("p", "hint", t("Copied as conversations. {agent} does not list this as a project.", { agent: plan.toName })));
@@ -556,22 +617,105 @@ agentferry.plugin("projects", (ctx) => {
     if (native === "confirmed") body.append(el("p", "hint", t("Native visibility confirmed in the target agent.")));
     else if (native === "partial") body.append(el("p", "hint", t("Native visibility partly confirmed in the target agent.")));
     else if (native === "none") body.append(el("p", "hint", t("Native visibility not confirmed in the target agent.")));
-    if (r.restart) body.append(restartNote(plan));
-    const reasons = r.tally && r.tally.reasons || [];
-    if (reasons.length) {
-      body.append(el("p", "hint", t("Partial result")));
-      const list = el("div", "list");
-      for (const reason of reasons) list.append(el("div", "row", el("div", "who", el("div", "name", reason))));
+    const steps = r.steps || [];
+    if (steps.length) {
+      const doneSteps = steps.filter((s) => s.done).length;
+      body.append(el("p", "hint", t("{done} of 6 steps", { done: doneSteps })));
+      for (const s of steps.filter((x) => !x.done)) {
+        body.append(el("p", "hint", t("{name} not done", { name: t(stepName(s.name)) }) + (s.note ? " · " + t(s.note) : "")));
+      }
+    }
+    // The conversations this ferry wrote, each openable on this page.
+    const carried = r.sessions && r.sessions.length ? r.sessions : (r.session ? [r.session] : []);
+    if (carried.length) {
+      const list = el("div", "list pj-switch-items");
+      for (const c of carried.slice(0, 8)) {
+        const row = el("div", "row pj-switch-item");
+        const who = el("div", "who");
+        who.append(el("div", "name", c.source || c.id));
+        who.append(el("div", "sub", [c.sourceAgent || c.agent, c.agent, c.batchId ? "#" + c.batchId : "", c.path].filter(Boolean).join(" · ")));
+        const show = el("button", "text sess-view", t("Show conversation"));
+        show.type = "button";
+        show.onclick = (e) => {
+          e.stopPropagation();
+          closeModal();
+          reveal({ agent: c.agent, id: c.id }, dir);
+        };
+        row.append(who, show);
+        list.append(row);
+      }
       body.append(list);
     }
+    const reasons = r.tally && r.tally.reasons || [];
+    if (reasons.length) {
+      body.append(el("p", "hint", tally.failed ? t("Partial result") : t("Details")));
+      const list = el("div", "list");
+      for (const reason of reasons) list.append(el("div", "row", el("div", "who", el("div", "name", t(reason)))));
+      body.append(list);
+    }
+    if (r.restart) body.append(restartNote(plan));
+    // Next steps on the target's project: open it there, read the carried
+    // conversations here, or ferry the project on to another agent (F-271).
     const bar = el("div", "bar");
+    const openB = el("button", "text", t("Open {agent}", { agent: plan.toName }));
+    openB.type = "button";
+    openB.onclick = async () => {
+      try { await api("agents/open", { Agent: plan.to }); } catch (e) { status(e.message, "err"); }
+    };
+    const viewB = el("button", "text", t("View carried conversations"));
+    viewB.type = "button";
+    viewB.disabled = !carried.length;
+    viewB.onclick = () => {
+      if (!carried.length) return;
+      const c = carried[0];
+      closeModal();
+      reveal({ agent: c.agent, id: c.id }, dir);
+    };
+    const nextB = el("button", "text", t("Ferry on to another agent"));
+    nextB.type = "button";
+    nextB.onclick = () => pickNextFerry(p, plan, dir);
     const done = el("button", "primary", t("Done"));
     done.type = "button";
     done.onclick = () => closeModal();
-    bar.append(el("span", "grow"), done);
+    bar.append(openB, viewB, nextB, el("span", "grow"), done);
     ed.append(head, body, bar);
     openModal(ed);
     done.focus({ preventScroll: true });
+  }
+
+  // pickNextFerry offers the other agents a completed ferry's project can
+  // go on to, from the source agent, so one project can reach several.
+  function pickNextFerry(p, plan, dir) {
+    const targets = (data?.targets || []).filter((a) => a.agent && a.agent !== plan.to && a.agent !== plan.from && (a.project || a.talk));
+    const ed = el("div", "editor pj-ferry-next");
+    const head = el("div", "ehead");
+    head.append(el("b", "", t("Ferry this project to another agent")));
+    const body = el("div", "ebody pj-switch-body");
+    if (!targets.length) body.append(el("p", "hint", t("No other agent can take this project.")));
+    const list = el("div", "list pj-switch-items");
+    for (const a of targets) {
+      const row = el("button", "row pj-switch-item");
+      row.type = "button";
+      const who = el("div", "who");
+      who.append(el("div", "name", a.name));
+      who.append(el("div", "sub", a.project ? t("This agent opens this folder as the project.") : t("Conversations only. This agent has no project list to read back.")));
+      row.append(icon(a.icon), who);
+      row.onclick = () => {
+        closeModal();
+        const src = Object.assign({}, p, { cwd: dir, latest: Object.assign({}, p?.latest || {}, { agent: plan.from }) });
+        previewFerry(src, a.agent);
+      };
+      list.append(row);
+    }
+    if (targets.length) body.append(list);
+    const bar = el("div", "bar");
+    const cancel = el("button", "text", t("Cancel"));
+    cancel.type = "button";
+    cancel.onclick = () => closeModal();
+    bar.append(el("span", "grow"), cancel);
+    ed.append(head, body, bar);
+    openModal(ed);
+    cancel.focus({ preventScroll: true });
   }
 
   // previewSwitch asks what the switch would do, then shows it before
@@ -753,6 +897,74 @@ agentferry.plugin("projects", (ctx) => {
     (work ? go : cancel).focus({ preventScroll: true });
   }
 
+  // syncPick is the project's incremental sync control (F-303): it says
+  // whether the source has conversations or changes the target was not
+  // given yet, and runs the incremental ferry when it has.
+  function syncPick(p) {
+    const s = p.sync;
+    if (!p.fork || !s) return null;
+    const n = (Number(s.new) || 0) + (Number(s.changed) || 0);
+    const b = el("button", "text pj-sync");
+    b.type = "button";
+    if (s.state === "new") {
+      b.textContent = t("Sync {n} new", { n });
+      b.title = [t("From {agent}", { agent: agentName(p, s.from || p.fork.from) }), s.changed ? t("Changed: {n}", { n: s.changed }) : ""].filter(Boolean).join(" · ");
+    } else if (s.state === "partial") {
+      b.textContent = t("Partial · sync again");
+      b.title = s.note || t("Partial result");
+    } else {
+      b.textContent = t("Up to date · {when}", { when: s.at ? shownWhen({ last: s.at }) : "" });
+      b.title = t("Only what changed");
+      b.disabled = true;
+      return b;
+    }
+    b.onclick = async (e) => {
+      e.stopPropagation();
+      b.disabled = true;
+      const label = b.textContent;
+      b.textContent = t("Syncing…");
+      const from = s.from || p.fork.from, to = s.to || p.fork.to;
+      const target = (data?.targets || []).find((a) => a.agent === to) || {};
+      const listed = !!target.project, talk = !!target.talk;
+      const incremental = s.state !== "partial";
+      try {
+        const r = await api("projects/switch", { cwd: p.cwd, from, to, project: listed, full: talk, mode: "share", incremental, bidirectional: false, retry: "" });
+        const plan = { from, to, fromName: lookOf(from).name, toName: lookOf(to).name, items: r.items || [], stats: r.stats };
+        open.add(p.cwd);
+        agent = to;
+        await load();
+        ferryDone(plan, r, r.dir || p.cwd, p);
+      } catch (err) {
+        b.disabled = false;
+        b.textContent = label;
+        status(err.message, "err");
+      }
+    };
+    return b;
+  }
+
+  // leavePick stops a two-way link without taking back what was written
+  // (F-309). The direction is named on the button, not only in the title.
+  function leavePick(p) {
+    if (!p.sync?.bidirectional) return null;
+    const b = el("button", "text pj-leave", t("Stop syncing both ways"));
+    b.type = "button";
+    b.title = t("Stops two-way sync. What was already written stays.");
+    b.onclick = async (e) => {
+      e.stopPropagation();
+      b.disabled = true;
+      try {
+        await api("projects/switch", { cwd: p.cwd, from: p.sync.from, to: p.sync.to, leave: true });
+        status(t("Stopped syncing both ways"), "ok");
+        await load();
+      } catch (err) {
+        b.disabled = false;
+        status(err.message, "err");
+      }
+    };
+    return b;
+  }
+
   // undoPick puts the project back as it was before its newest switch:
   // files restored, copied skills taken away, the carried conversation
   // removed.
@@ -804,13 +1016,15 @@ agentferry.plugin("projects", (ctx) => {
     const sub = p.unattributed ? t("No folder was recorded, so these sessions are not filed under a project") : [whereOf(p.cwd), p.remote].filter(Boolean).join(" · ");
     line.append(el("span", "name", title), el("span", "sub sm-path", sub));
     if (p.fork?.from) {
-      const badge = el("span", "note pj-src", t("From {agent}", { agent: agentName(p, p.fork.from) }));
+      const badge = el("span", "note pj-src", t("From {agent}", { agent: agentName(p, p.fork.from) }) + (p.sync?.bidirectional ? " ⇄" : ""));
       const parts = [t("From {agent}", { agent: agentName(p, p.fork.from) })];
       if (p.fork.at) parts.push(String(shownWhen({ last: p.fork.at })));
       if (p.fork.sessions) parts.push(t("{n} sessions", { n: p.fork.sessions }));
       if (p.fork.native === "confirmed") parts.push(t("Native visibility confirmed in the target agent."));
       else if (p.fork.native === "partial" || p.fork.native === "none") parts.push(t("Native visibility not confirmed in the target agent."));
+      if (p.sync?.bidirectional) parts.push(t("Sync both ways"));
       badge.title = parts.join(" · ");
+      badge.prepend(icon(p.fork.fromIcon || (data?.looks?.[p.fork.from]?.icon) || "generic"));
       line.append(badge);
     }
     words.append(line, agentChips(p));
@@ -828,6 +1042,10 @@ agentferry.plugin("projects", (ctx) => {
     if (sw) r.append(sw);
     const ferry = ferryPick(p);
     if (ferry) r.append(ferry);
+    const sync = syncPick(p);
+    if (sync) r.append(sync);
+    const leave = leavePick(p);
+    if (leave) r.append(leave);
     if (p.fork) r.append(undoPick(p));
     r.title = p.remote ? p.cwd + " · " + p.remote : p.cwd;
     g.append(r);

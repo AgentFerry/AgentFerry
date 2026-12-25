@@ -83,9 +83,31 @@ type projectJSON struct {
 	// Fork is the project's newest recorded switch, which its row can put
 	// back (projectfork).
 	Fork *projectfork.ForkInfo `json:"fork,omitempty"`
+	// Sync is the project's state against its last ferry: whether the source
+	// has conversations the target has not got yet (F-303).
+	Sync *projectSyncJSON `json:"sync,omitempty"`
 	// Unattributed: the agent recorded no folder, so the session is not
 	// filed under a project. It is shown, not guessed into one.
 	Unattributed bool `json:"unattributed,omitempty"`
+}
+
+// projectSyncJSON is the incremental-sync state of a project that has been
+// ferried: new or changed conversations on the source side since the last
+// ferry, or that what was written is still listed by the target.
+type projectSyncJSON struct {
+	// State is "new" (the source has N conversations the target has not got),
+	// "uptodate" (nothing changed since the last ferry) or "partial" (the
+	// last ferry left something out).
+	State   string    `json:"state"`
+	New     int       `json:"new,omitempty"`
+	Changed int       `json:"changed,omitempty"`
+	At      time.Time `json:"at,omitzero"`
+	From    string    `json:"from,omitempty"`
+	To      string    `json:"to,omitempty"`
+	Note    string    `json:"note,omitempty"`
+	// Bidirectional says the last ferry left both ways syncing (F-306,
+	// F-309); the row then offers stopping it without undoing the files.
+	Bidirectional bool `json:"bidirectional,omitempty"`
 }
 
 // projectLook is an agent as a row names it, for one the page carries a
@@ -227,8 +249,9 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 				}
 			}
 			p := projectJSON{Cwd: cwd, Name: name, Remote: g.remote, Sessions: len(convs), Agents: []projectAgentJSON{}, Recent: []projectSessionJSON{}}
-			if fork, err := projectfork.Last(cwd); err == nil {
+			if fork, err := projectfork.Last(cwd); err == nil && fork != nil {
 				p.Fork = fork
+				p.Sync = syncOf(cwd, fork, list)
 			}
 			at := map[string]int{}
 			for i, s := range convs {
@@ -314,12 +337,16 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 			fail(rw, err)
 			return
 		}
+		full := q.Get("full") == "1" || q.Get("project") == "1"
+		req.Full = full
+		req.Project = q.Get("project") == "1"
 		plan, err := projectfork.Plan(req)
 		if err != nil {
 			fail(rw, err)
 			return
 		}
-		writeJSON(rw, switchAnswer(withConversationNote(plan, q.Get("cwd"), q.Get("from"), q.Get("to")), nil))
+		plan.Stats = ferryStatsFor(q.Get("cwd"), q.Get("from"), q.Get("to"))
+		writeJSON(rw, switchAnswer(withConversationNote(plan, q.Get("cwd"), q.Get("from"), q.Get("to"), full), nil))
 	})
 
 	// POST /api/projects/switch: the switch the page previewed, made. The
@@ -374,7 +401,8 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 			fail(rw, err)
 			return
 		}
-		writeJSON(rw, switchAnswer(withConversationNote(applied.Result, in.Cwd, in.From, in.To), &applied))
+		applied.Result.Stats = ferryStatsFor(in.Cwd, in.From, in.To)
+		writeJSON(rw, switchAnswer(withConversationNote(applied.Result, in.Cwd, in.From, in.To, req.Full || req.Project), &applied))
 	})
 
 	// POST /api/projects/switch/undo: the folder's newest switch put back —
@@ -399,31 +427,33 @@ func projectRoutes(mux *http.ServeMux, w Windows) {
 // them when none can go on in the target agent, or every one but the newest
 // when that one is carried — a switch is not silent about them (the plan's
 // F-025).
-func withConversationNote(plan projectfork.Result, cwd, from, to string) projectfork.Result {
+func withConversationNote(plan projectfork.Result, cwd, from, to string, full bool) projectfork.Result {
 	defer sessions.OneListing()()
 	list := sessions.List(sessions.All)
-	var mine []sessions.Session
-	for _, s := range list {
-		if sameFolder(s.Cwd, cwd) && sessionAgent(s) == from {
-			mine = append(mine, s)
-		}
-	}
-	mine = sessions.Conversations(mine)
-	name := to
+	mine := sourceSessions(list, cwd, from)
+	nameTo, nameFrom := to, from
 	if l, ok := agentLooks()[to]; ok {
-		name = l.Shared
+		nameTo = l.Shared
+	}
+	if l, ok := agentLooks()[from]; ok {
+		nameFrom = l.Shared
 	}
 	if plan.Relay != nil {
-		if others := len(mine) - 1; others > 0 {
-			plan.Items = append(plan.Items, projectfork.Item{Kind: projectfork.Conversation, Action: projectfork.Unsupported,
-				Note: fmt.Sprintf("%d other conversation(s) here stay with %s", others, name)})
+		// A project ferry (or one that asked for every conversation) takes
+		// them all; only a handoff that carries the newest leaves the rest
+		// behind, and then it says where they stay (the source agent).
+		if !full {
+			if others := len(mine) - 1; others > 0 {
+				plan.Items = append(plan.Items, projectfork.Item{Kind: projectfork.Conversation, Action: projectfork.Unsupported,
+					Note: fmt.Sprintf("%d other conversation(s) here stay with %s", others, nameFrom)})
+			}
 		}
 		return plan
 	}
 	if len(mine) == 0 {
 		return plan
 	}
-	note := fmt.Sprintf("%d conversation(s) here can't be converted to %s", len(mine), name)
+	note := fmt.Sprintf("%d conversation(s) here can't be converted to %s", len(mine), nameTo)
 	plan.Items = append(plan.Items, projectfork.Item{Kind: projectfork.Conversation, Action: projectfork.Unsupported, Note: note})
 	return plan
 }
@@ -440,23 +470,27 @@ func switchAnswer(plan projectfork.Result, applied *projectfork.Applied) any {
 	}
 	out := struct {
 		projectfork.Result
-		FromName string                `json:"fromName"`
-		ToName   string                `json:"toName"`
-		Fork     *projectfork.ForkInfo `json:"fork,omitempty"`
-		Session  *projectfork.Session  `json:"session,omitempty"`
-		Tally    *projectfork.Tally    `json:"tally,omitempty"`
-		Steps    []projectfork.Step    `json:"steps,omitempty"`
-		Official *projectfork.Official `json:"official,omitempty"`
-		Delivery string                `json:"delivery,omitempty"`
-		Project  bool                  `json:"project,omitempty"`
-		Restart  bool                  `json:"restart,omitempty"`
-		Native   string                `json:"native,omitempty"`
+		FromName  string                 `json:"fromName"`
+		ToName    string                 `json:"toName"`
+		Fork      *projectfork.ForkInfo  `json:"fork,omitempty"`
+		Session   *projectfork.Session   `json:"session,omitempty"`
+		Sessions  []projectfork.Session  `json:"sessions,omitempty"`
+		Tally     *projectfork.Tally     `json:"tally,omitempty"`
+		Steps     []projectfork.Step     `json:"steps,omitempty"`
+		Official  *projectfork.Official  `json:"official,omitempty"`
+		Delivery  string                 `json:"delivery,omitempty"`
+		Project   bool                   `json:"project,omitempty"`
+		Restart   bool                   `json:"restart,omitempty"`
+		Native    string                 `json:"native,omitempty"`
+		Reconcile *projectfork.Reconcile `json:"reconcile,omitempty"`
 	}{Result: plan, FromName: name(plan.From), ToName: name(plan.To)}
 	if applied != nil {
 		out.Fork, out.Session = &applied.Fork, applied.Session
+		out.Sessions = applied.Sessions
 		out.Tally, out.Steps, out.Official, out.Delivery = &applied.Tally, applied.Steps, applied.Official, applied.Delivery
 		out.Project = applied.Project
 		out.Restart = applied.Restart
+		out.Reconcile = applied.Reconcile
 		if applied.Official != nil {
 			out.Native = applied.Official.Native
 		}
@@ -477,20 +511,100 @@ func sameFolder(a, b string) bool {
 	return false
 }
 
-// projectSessions are the source agent's conversations in this folder,
-// newest first, with the time the session itself recorded.
-func projectSessions(list []sessions.Session, cwd, from string) []projectfork.FerrySession {
+// sourceSessions are the source agent's conversations in this folder. A
+// conversation an earlier ferry wrote into that agent is read, never
+// offered as a source back (F-307): it does not loop.
+func sourceSessions(list []sessions.Session, cwd, from string) []sessions.Session {
+	ferried := projectfork.FerriedIDs(cwd, from)
 	var mine []sessions.Session
 	for _, s := range list {
-		if sameFolder(s.Cwd, cwd) && sessionAgent(s) == from {
+		if sameFolder(s.Cwd, cwd) && sessionAgent(s) == from && !ferried[s.ID] {
 			mine = append(mine, s)
 		}
 	}
-	mine = sessions.Conversations(mine)
+	return sessions.Conversations(mine)
+}
+
+// canImport says the target agent can take this conversation as its own.
+func canImport(s sessions.Session, to string) bool {
+	for _, c := range s.Carry {
+		if c.Agent == to && c.Convert {
+			return true
+		}
+	}
+	return false
+}
+
+// ferryStatsFor counts the source's conversations, their bytes and span,
+// and how many the target can import (F-275, F-276).
+func ferryStatsFor(cwd, from, to string) *projectfork.FerryStats {
+	defer sessions.OneListing()()
+	list := sessions.List(sessions.All)
+	mine := sourceSessions(list, cwd, from)
+	st := &projectfork.FerryStats{Sessions: len(mine)}
+	for _, s := range mine {
+		at := sessions.RecordedAt(s)
+		if st.First.IsZero() || at.Before(st.First) {
+			st.First = at
+		}
+		if at.After(st.Last) {
+			st.Last = at
+		}
+		p := s.Path
+		if i := strings.IndexByte(p, '#'); i > 0 {
+			p = ""
+		}
+		if p != "" {
+			if fi, err := os.Stat(p); err == nil {
+				st.Bytes += fi.Size()
+			}
+		}
+		if canImport(s, to) {
+			st.Importable++
+		}
+	}
+	return st
+}
+
+// syncOf says whether the source has conversations the target has not got
+// since the folder's last ferry (F-303).
+func syncOf(cwd string, fork *projectfork.ForkInfo, list []sessions.Session) *projectSyncJSON {
+	st := &projectSyncJSON{State: "uptodate", At: fork.At, From: fork.From, To: fork.To}
+	if fork.Native == "partial" || fork.Native == "none" {
+		st.State = "partial"
+		st.Note = "Native visibility not confirmed in the target agent."
+	} else if fork.Failed > 0 {
+		st.State = "partial"
+		st.Note = "Some conversations were not written in the last ferry."
+	}
+	if link, ok := projectfork.LinkOf(cwd); ok && len(link.Source.Items) > 0 {
+		st.Bidirectional = link.Bidirectional
+		now := projectfork.SummaryOf(projectSessions(list, cwd, link.From))
+		added, changed := projectfork.DiffSide(link.Source, now)
+		st.New, st.Changed = added, changed
+		if added+changed > 0 {
+			st.State = "new"
+		}
+		if link.From != "" {
+			st.From = link.From
+		}
+		if link.To != "" {
+			st.To = link.To
+		}
+	}
+	return st
+}
+
+// projectSessions are the source agent's conversations in this folder,
+// newest first, with the time the session itself recorded and the summary
+// an incremental ferry compares (F-304).
+func projectSessions(list []sessions.Session, cwd, from string) []projectfork.FerrySession {
+	mine := sourceSessions(list, cwd, from)
 	sort.SliceStable(mine, func(i, j int) bool { return sessions.Newer(mine[i], mine[j]) })
 	out := make([]projectfork.FerrySession, 0, len(mine))
 	for _, s := range mine {
-		out = append(out, projectfork.FerrySession{Agent: s.Agent, ID: s.ID, Title: s.Title, At: sessions.RecordedAt(s)})
+		msgs, lastID, rev := sessions.FerryFingerprint(s)
+		out = append(out, projectfork.FerrySession{Agent: s.Agent, ID: s.ID, Title: s.Title, At: sessions.RecordedAt(s), Rev: rev, Messages: msgs, LastID: lastID})
 	}
 	return out
 }

@@ -366,6 +366,35 @@ func TestCarryImagesAndCompaction(t *testing.T) {
 	}
 }
 
+// Claude Code can write a line whose parent uuid is not in the file (after
+// an auto-compaction whose boundary was not written). Reading the branch
+// from the leaf then holds only tool results and replies, and the whole
+// session failed to carry ("nothing was said in the session"); the file's
+// own order is read instead.
+func TestClaudeCarryAfterMissingCompactionBoundary(t *testing.T) {
+	dir := t.TempDir()
+	cc := filepath.Join(dir, "c.jsonl")
+	os.WriteFile(cc, []byte(
+		`{"parentUuid":null,"isSidechain":false,"type":"user","message":{"role":"user","content":[{"type":"text","text":"first question"}]},"uuid":"u1","timestamp":"2026-12-16T02:25:26.611Z"}`+"\n"+
+			`{"parentUuid":"u1","isSidechain":false,"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"first answer"}]},"uuid":"a1","timestamp":"2026-12-16T02:25:27.611Z"}`+"\n"+
+			`{"parentUuid":"gone-boundary","isSidechain":false,"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":"ok"}]},"uuid":"r1","timestamp":"2026-12-16T10:12:54.948Z"}`+"\n"+
+			`{"parentUuid":"r1","isSidechain":false,"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"after the break"}]},"uuid":"a2","timestamp":"2026-12-16T10:12:58.460Z"}`+"\n"), 0o644)
+	items, err := claudeCarryItems(cc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) < 3 || !claudeSaysSomething(items) {
+		t.Fatalf("items %+v", items)
+	}
+	if items[0].Kind != "user" || items[0].Text != "first question" || items[1].Text != "first answer" {
+		t.Fatalf("items %+v", items)
+	}
+	last := items[len(items)-1]
+	if last.Kind != "assistant" || last.Text != "after the break" {
+		t.Fatalf("last %+v (all %+v)", last, items)
+	}
+}
+
 // Codex's own context is left behind, and a prompt of the user's that
 // starts with a tag of theirs is carried: Pi's <file name=…> of a file
 // they named, pasted HTML, and the words after an attached image (Codex

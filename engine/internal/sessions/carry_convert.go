@@ -611,12 +611,23 @@ type ccCarryBlock struct {
 // names its parent, and the last thing said is where it stands. A
 // compaction's boundary has no parent, so what came before it is left to
 // the summary after it, as Claude Code does.
+//
+// Claude Code can name a parent it never wrote to the file: the line after
+// an auto-compaction points at a compact boundary uuid this file does not
+// hold (#broken-chain). Following the parents from the leaf then keeps
+// only the tail after the break — tool results and replies, with nothing
+// the user said — and the whole session failed to carry ("nothing was said
+// in the session"). When the walk does not reach a root, or reaches one
+// without a word from the user, read the file in the order it was written
+// instead, as the transcript does.
 func claudeCarryItems(path string) ([]carryItem, error) {
 	type node struct {
 		parent string
 		line   []byte // a user's or the assistant's, else nil
 	}
 	nodes := map[string]node{}
+	var all [][]byte
+	inAll := map[string]bool{}
 	leaf := ""
 	err := eachLine(path, func(b []byte) {
 		var l ccCarryLine
@@ -627,6 +638,10 @@ func claudeCarryItems(path string) ([]carryItem, error) {
 		if (l.Type == "user" || l.Type == "assistant") && !l.IsSidechain {
 			n.line = append([]byte(nil), b...)
 			leaf = l.UUID
+			if !inAll[l.UUID] {
+				inAll[l.UUID] = true
+				all = append(all, n.line)
+			}
 		}
 		nodes[l.UUID] = n
 	})
@@ -635,22 +650,54 @@ func claudeCarryItems(path string) ([]carryItem, error) {
 	}
 	var chain [][]byte
 	seen := map[string]bool{}
-	for id := leaf; id != "" && !seen[id]; id = nodes[id].parent {
+	id := leaf
+	for ; id != "" && !seen[id]; id = nodes[id].parent {
 		seen[id] = true
 		if n := nodes[id]; n.line != nil {
 			chain = append(chain, n.line)
 		}
 	}
-	var items []carryItem
-	for i := len(chain) - 1; i >= 0; i-- {
-		var l ccCarryLine
-		if json.Unmarshal(chain[i], &l) != nil || l.IsMeta {
-			continue
+	// id != "" here: the walk stopped at a parent the file lacks (or a
+	// cycle), so the chain is not the whole conversation.
+	broken := id != ""
+	items := claudeItemsFrom(chain, true)
+	if broken || !claudeSaysSomething(items) {
+		if len(all) > 0 {
+			if alt := claudeItemsFrom(all, false); claudeSaysSomething(alt) {
+				return alt, nil
+			}
 		}
-		at, _ := time.Parse(time.RFC3339Nano, l.Timestamp)
-		items = append(items, claudeLineItems(l, at)...)
 	}
 	return items, nil
+}
+
+// claudeItemsFrom reads lines oldest first (reverse) or in file order.
+func claudeItemsFrom(lines [][]byte, reverse bool) []carryItem {
+	var items []carryItem
+	for i := 0; i < len(lines); i++ {
+		at := i
+		if reverse {
+			at = len(lines) - 1 - i
+		}
+		var l ccCarryLine
+		if json.Unmarshal(lines[at], &l) != nil || l.IsMeta {
+			continue
+		}
+		ts, _ := time.Parse(time.RFC3339Nano, l.Timestamp)
+		items = append(items, claudeLineItems(l, ts)...)
+	}
+	return items
+}
+
+// claudeSaysSomething is saysSomething for a Claude carry: the user wrote
+// something, not only tool results and replies.
+func claudeSaysSomething(items []carryItem) bool {
+	for _, it := range items {
+		if it.Kind == "user" && (strings.TrimSpace(it.Text) != "" || len(it.Images) > 0) {
+			return true
+		}
+	}
+	return false
 }
 
 func claudeLineItems(l ccCarryLine, at time.Time) []carryItem {

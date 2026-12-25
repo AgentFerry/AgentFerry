@@ -18,6 +18,10 @@ type SideItem struct {
 	Title string    `json:"title,omitempty"`
 	At    time.Time `json:"at,omitzero"`
 	Rev   string    `json:"rev,omitempty"`
+	// Messages and LastID finish the (sessionId, messageCount,
+	// lastMessageId) summary an incremental ferry exchanges (F-304).
+	Messages int    `json:"messages,omitempty"`
+	LastID   string `json:"lastId,omitempty"`
 }
 
 // MetaWin is a title last-write-wins kept beside the title it did not pick.
@@ -45,11 +49,11 @@ func SummaryOf(ss []FerrySession) Side {
 	var lastAt time.Time
 	items := make([]SideItem, 0, len(ss))
 	for _, s := range ss {
-		fmt.Fprintf(h, "%s\n%s\n%s\n%s\n", s.ID, s.Title, s.At.UTC().Format("2006-01-02T15:04:05Z"), s.Rev)
+		fmt.Fprintf(h, "%s\n%s\n%s\n%s\n%d\n%s\n", s.ID, s.Title, s.At.UTC().Format("2006-01-02T15:04:05Z"), s.Rev, s.Messages, s.LastID)
 		if last == "" || s.At.After(lastAt) {
 			last, lastAt = s.ID, s.At
 		}
-		items = append(items, SideItem{ID: s.ID, Title: s.Title, At: s.At, Rev: s.Rev})
+		items = append(items, SideItem{ID: s.ID, Title: s.Title, At: s.At, Rev: s.Rev, Messages: s.Messages, LastID: s.LastID})
 	}
 	return Side{Count: len(ss), Last: last, Hash: hex.EncodeToString(h.Sum(nil)), Items: items}
 }
@@ -57,7 +61,7 @@ func SummaryOf(ss []FerrySession) Side {
 func sessionsOf(items []SideItem) []FerrySession {
 	out := make([]FerrySession, 0, len(items))
 	for _, it := range items {
-		out = append(out, FerrySession{ID: it.ID, Title: it.Title, At: it.At, Rev: it.Rev})
+		out = append(out, FerrySession{ID: it.ID, Title: it.Title, At: it.At, Rev: it.Rev, Messages: it.Messages, LastID: it.LastID})
 	}
 	return out
 }
@@ -202,4 +206,28 @@ func leaveLink(dir string) error {
 	}
 	l.Bidirectional = false
 	return saveLink(dir, l)
+}
+
+// LinkOf is the folder's last ferry record, when it has one.
+func LinkOf(dir string) (Link, bool) { return readLink(dir) }
+
+// DiffSide counts the source's conversations that are new or changed since
+// the last ferry. New means an id the record did not have; changed means
+// the content fingerprint (Rev), message count or last message id moved.
+func DiffSide(old, now Side) (added, changed int) {
+	was := map[string]SideItem{}
+	for _, it := range old.Items {
+		was[it.ID] = it
+	}
+	for _, it := range now.Items {
+		prev, ok := was[it.ID]
+		if !ok {
+			added++
+			continue
+		}
+		if prev.Rev != it.Rev || prev.Title != it.Title || prev.Messages != it.Messages || prev.LastID != it.LastID {
+			changed++
+		}
+	}
+	return added, changed
 }

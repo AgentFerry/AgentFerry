@@ -977,13 +977,29 @@ func carrySessions(r Request, carry func(Relay) (Session, error)) ([]Session, Ta
 			return nil, tally, errors.New("no writer was given for the conversation")
 		}
 		done := loadBatch(r.Dir, r.To)
+		was := map[string]SideItem{}
+		if link, ok := readLink(r.Dir); ok && link.To == r.To {
+			for _, it := range link.Source.Items {
+				was[it.ID] = it
+			}
+		}
 		var reasons []string
 		var out []Session
 		for _, s := range list {
-			if done[s.ID] {
+			// F-279: a conversation whose fingerprint matches the last
+			// ferry is not written again. A changed one is, even though
+			// its id is in the batch.
+			if prev, ok := was[s.ID]; ok && s.Rev != "" && prev.Rev == s.Rev && prev.Messages == s.Messages && prev.LastID == s.LastID {
 				tally.Skipped++
-				reasons = append(reasons, s.ID+": already written in this batch")
+				reasons = append(reasons, s.ID+": unchanged since the last ferry")
 				continue
+			}
+			if done[s.ID] {
+				if _, ok := was[s.ID]; !ok || s.Rev == "" {
+					tally.Skipped++
+					reasons = append(reasons, s.ID+": already written in this batch")
+					continue
+				}
 			}
 			c, err := carry(Relay{Agent: s.Agent, ID: s.ID, Title: s.Title, Last: s.At})
 			if err != nil {
