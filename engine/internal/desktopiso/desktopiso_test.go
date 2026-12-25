@@ -155,6 +155,9 @@ func TestScriptFindsClaudeMoved(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("shell script")
 	}
+	if _, err := os.Stat("/Applications/Claude.app"); err == nil {
+		t.Skip("Claude.app is installed here; the script finds it before the test's fake in HOME")
+	}
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	out := filepath.Join(home, "args")

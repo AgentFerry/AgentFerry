@@ -1692,14 +1692,14 @@ func (b *promptBuilder) responses(body []byte) bool {
 	b.from, b.model = provider.Responses, req.Model
 	b.held = req.Previous != ""
 	var ins string
-	if decodeJSONView(req.Instructions, &ins) == nil && ins != "" {
+	if decodePart(req.Instructions, &ins, shareRaw) == nil && ins != "" {
 		b.systemText(ins, "prompt")
 	}
 	for _, t := range req.Tools {
 		b.responsesTool(t)
 	}
 	var s string
-	if decodeJSONView(req.Input, &s) == nil {
+	if decodePart(req.Input, &s, shareRaw) == nil {
 		b.newTurn()
 		b.userText(s)
 		return true
@@ -1720,7 +1720,7 @@ func (b *promptBuilder) responsesTool(t json.RawMessage) {
 			Name string `json:"name"`
 		} `json:"function"`
 	}
-	_ = decodeJSONView(t, &d)
+	_ = decodePart(t, &d, shareRaw)
 	name := d.Name
 	if name == "" && d.Function != nil {
 		name = d.Function.Name
@@ -1770,7 +1770,7 @@ func (b *promptBuilder) responsesItem(raw json.RawMessage) {
 		Encrypted json.RawMessage `json:"encrypted_content"`
 		Action    json.RawMessage `json:"action"`
 	}
-	if decodeJSONView(raw, &it) != nil {
+	if decodePart(raw, &it, shareRaw) != nil {
 		return
 	}
 	sealed, ok := sealedLen(it.Encrypted)
@@ -1855,7 +1855,7 @@ func (b *promptBuilder) responsesItem(raw json.RawMessage) {
 		}
 		n := 0
 		var s string
-		if decodeJSONView(it.Output, &s) == nil {
+		if decodePart(it.Output, &s, shareRaw) == nil {
 			n = tokensOf(s)
 		} else {
 			var texts []string
@@ -1923,9 +1923,11 @@ func (b *promptBuilder) sourceTokens(typ string, src []byte) int {
 	return b.image("", src)
 }
 
+// responsesContent reads a part list or a string a decode gave as raw
+// (valid: decodePart), as every caller has it.
 func responsesContent(c json.RawMessage) []rPart {
 	var s string
-	if decodeJSONView(c, &s) == nil {
+	if decodePart(c, &s, shareRaw) == nil {
 		return []rPart{{text: s}}
 	}
 	var ps []struct {
@@ -1934,7 +1936,7 @@ func responsesContent(c json.RawMessage) []rPart {
 		ImageURL json.RawMessage `json:"image_url"`
 		Detail   string          `json:"detail"`
 	}
-	_ = decodeJSONView(c, &ps)
+	_ = decodePart(c, &ps, shareRaw)
 	out := make([]rPart, 0, len(ps))
 	for _, p := range ps {
 		out = append(out, rPart{text: p.Text, image: p.Type == "input_image" || p.Type == "input_file" || p.Type == "image_url", src: p.ImageURL,
@@ -1962,28 +1964,31 @@ func sealedTokens(n int) int {
 
 // --- OpenAI Chat Completions ---
 
+// chatPromptMessage is a message of a Chat request, as the prompt reads it.
+type chatPromptMessage struct {
+	Role       string          `json:"role"`
+	Content    json.RawMessage `json:"content"`
+	ToolCallID string          `json:"tool_call_id"`
+	// Reasoning: a string (or OpenRouter-style reasoning_details array),
+	// read only for its size unless the pieces are kept (#10301)
+	Reasoning        json.RawMessage `json:"reasoning_content"`
+	ReasoningAlt     json.RawMessage `json:"reasoning"`
+	ReasoningText    json.RawMessage `json:"reasoning_text"`
+	ReasoningDetails json.RawMessage `json:"reasoning_details"`
+	ToolCalls        []struct {
+		ID       string `json:"id"`
+		Function struct {
+			Name      string `json:"name"`
+			Arguments string `json:"arguments"`
+		} `json:"function"`
+	} `json:"tool_calls"`
+}
+
 func (b *promptBuilder) chatCompletions(body []byte) bool {
 	var req struct {
-		Messages []struct {
-			Role       string          `json:"role"`
-			Content    json.RawMessage `json:"content"`
-			ToolCallID string          `json:"tool_call_id"`
-			// Reasoning: a string (or OpenRouter-style reasoning_details array),
-			// read only for its size unless the pieces are kept (#10301)
-			Reasoning        json.RawMessage `json:"reasoning_content"`
-			ReasoningAlt     json.RawMessage `json:"reasoning"`
-			ReasoningText    json.RawMessage `json:"reasoning_text"`
-			ReasoningDetails json.RawMessage `json:"reasoning_details"`
-			ToolCalls        []struct {
-				ID       string `json:"id"`
-				Function struct {
-					Name      string `json:"name"`
-					Arguments string `json:"arguments"`
-				} `json:"function"`
-			} `json:"tool_calls"`
-		} `json:"messages"`
-		Tools []json.RawMessage `json:"tools"`
-		Model string            `json:"model"`
+		Messages json.RawMessage   `json:"messages"`
+		Tools    []json.RawMessage `json:"tools"`
+		Model    string            `json:"model"`
 	}
 	if decodeJSONView(body, &req) != nil {
 		return false
@@ -1992,53 +1997,75 @@ func (b *promptBuilder) chatCompletions(body []byte) bool {
 	for _, t := range req.Tools {
 		b.responsesTool(t)
 	}
-	for _, m := range req.Messages {
-		switch m.Role {
-		case "system", "developer":
-			for _, p := range responsesContent(m.Content) {
-				b.systemText(p.text, "prompt")
+	raw := trimJSON(req.Messages)
+	if len(raw) == 0 || string(raw) == "null" {
+		return true
+	}
+	if raw[0] != '[' {
+		return false
+	}
+	// one message after another where the last was (eachDecoded): the list
+	// of them was made and dropped for this one look at each
+	list := listElements(raw)
+	defer list.done()
+	ok := true
+	err := eachDecoded(list.els, shareRaw, func(m *chatPromptMessage) {
+		*m = chatPromptMessage{ToolCalls: emptied(m.ToolCalls)}
+	}, func(m *chatPromptMessage) bool {
+		ok = b.chatMessage(m)
+		return ok
+	})
+	return ok && err == nil
+}
+
+// chatMessage adds one message of a Chat request, false when it can't be
+// read.
+func (b *promptBuilder) chatMessage(m *chatPromptMessage) bool {
+	switch m.Role {
+	case "system", "developer":
+		for _, p := range responsesContent(m.Content) {
+			b.systemText(p.text, "prompt")
+		}
+	case "user":
+		parts := responsesContent(m.Content)
+		if slices.ContainsFunc(parts, func(p rPart) bool { return p.image || userSays(p.text) }) {
+			b.newTurn()
+		}
+		for _, p := range parts {
+			if p.image {
+				b.add(PartFiles, "image", "image", b.partImage(p), imgPiece(p.src))
+				continue
 			}
-		case "user":
-			parts := responsesContent(m.Content)
-			if slices.ContainsFunc(parts, func(p rPart) bool { return p.image || userSays(p.text) }) {
-				b.newTurn()
+			b.userText(p.text)
+		}
+	case "tool", "function":
+		if !b.keep {
+			if n, size, ok := chatTextsCounted(m.Content, true); ok {
+				b.result(m.ToolCallID, n, PromptPiece{Role: "result", Size: size})
+				return true
 			}
-			for _, p := range parts {
-				if p.image {
-					b.add(PartFiles, "image", "image", b.partImage(p), imgPiece(p.src))
-					continue
-				}
-				b.userText(p.text)
+		}
+		n := 0
+		var texts []string
+		for _, p := range responsesContent(m.Content) {
+			if p.image {
+				b.add(PartFiles, "image", "image", b.partImage(p), imgPiece(p.src))
+				continue
 			}
-		case "tool", "function":
-			if !b.keep {
-				if n, size, ok := chatTextsCounted(m.Content, true); ok {
-					b.result(m.ToolCallID, n, PromptPiece{Role: "result", Size: size})
-					continue
-				}
-			}
-			n := 0
-			var texts []string
-			for _, p := range responsesContent(m.Content) {
-				if p.image {
-					b.add(PartFiles, "image", "image", b.partImage(p), imgPiece(p.src))
-					continue
-				}
-				n += tokensOf(p.text)
-				texts = append(texts, p.text)
-			}
-			b.result(m.ToolCallID, n, txt("result", strings.Join(texts, "\n")))
-		default:
-			// its reasoning, what it said and its calls, a piece each
-			if !b.chatReasoning(m.Reasoning, m.ReasoningAlt, m.ReasoningText, m.ReasoningDetails) {
-				return false
-			}
-			b.chatSaid(m.Content)
-			for _, c := range m.ToolCalls {
-				args := []byte(c.Function.Arguments) // one copy for both
-				b.calls[c.ID] = callOf(c.Function.Name, args)
-				b.chat(tokensOf(c.Function.Name)+tokensOf(c.Function.Arguments), rawPiece("call", c.Function.Name, args))
-			}
+			n += tokensOf(p.text)
+			texts = append(texts, p.text)
+		}
+		b.result(m.ToolCallID, n, txt("result", strings.Join(texts, "\n")))
+	default:
+		// its reasoning, what it said and its calls, a piece each
+		if !b.chatReasoning(m.Reasoning, m.ReasoningAlt, m.ReasoningText, m.ReasoningDetails) {
+			return false
+		}
+		b.chatSaid(m.Content)
+		for _, c := range m.ToolCalls {
+			args := []byte(c.Function.Arguments) // one copy for both
+			b.calls[c.ID] = callOf(c.Function.Name, args)
+			b.chat(tokensOf(c.Function.Name)+tokensOf(c.Function.Arguments), rawPiece("call", c.Function.Name, args))
 		}
 	}
 	return true

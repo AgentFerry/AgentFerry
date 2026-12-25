@@ -67,7 +67,7 @@ func TestBareIDsListUserGroups(t *testing.T) {
 	chat := func(path, body string) (int, string) {
 		rec := httptest.NewRecorder()
 		New().Handler().ServeHTTP(rec, httptest.NewRequest("POST", path, strings.NewReader(body)))
-		return rec.Code, rec.Header().Get("X-AgentFerry-Provider")
+		return rec.Code, rec.Header().Get("X-Agentferry-Provider")
 	}
 
 	off := get("")
@@ -189,7 +189,7 @@ func TestBareIDsListGroupNamedForAModel(t *testing.T) {
 	for _, m := range []string{"glm-5.2", "group/glm-5.2"} {
 		rec := httptest.NewRecorder()
 		New().Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"`+m+`","messages":[{"role":"user","content":"hi"}]}`)))
-		if by := rec.Header().Get("X-AgentFerry-Provider"); rec.Code != 200 || by != "b" {
+		if by := rec.Header().Get("X-Agentferry-Provider"); rec.Code != 200 || by != "b" {
 			t.Fatalf("%s: %d by %q, want the group's first member, b: %s", m, rec.Code, by, rec.Body.String())
 		}
 	}

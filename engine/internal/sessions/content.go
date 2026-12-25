@@ -243,12 +243,16 @@ type ccBlock struct {
 // lines of its own message what it said. add is told each part, and says
 // whether to read on.
 func claudeContent(c Call, add func(input bool, p Part) bool) error {
-	return claudeContentOf(c, nil, add)
+	return claudeContentOf(c, nil, nil, add)
 }
+
+// lineAt is told where a line of a session's file is, from its first byte
+// to the one after its last, before the parts read from it are added.
+type lineAt func(start, end int64)
 
 // claudeContentOf is claudeContent reading only the lines keep (when given)
 // says yes to: a search's cheap test of a line's bytes before it is decoded.
-func claudeContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part) bool) error {
+func claudeContentOf(c Call, keep func([]byte) bool, at lineAt, add func(input bool, p Part) bool) error {
 	_, err := scanAt(c.File, c.From, nil, func(b []byte, start, end int64) bool {
 		if start >= c.To {
 			return false
@@ -278,6 +282,9 @@ func claudeContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part
 		}
 		if json.Unmarshal(b, &l) != nil {
 			return true
+		}
+		if at != nil {
+			at(start, end)
 		}
 		more := true
 		switch {
@@ -357,6 +364,19 @@ func claudeParts(raw json.RawMessage, role string) []Part {
 	return parts
 }
 
+// part is the block as a part of a message of role's.
+func (s ccSaid) part(role string) Part {
+	switch s.Kind {
+	case "text":
+		return textPart(role, s.Text)
+	case "tool_result":
+		return Part{Role: "tool", Kind: s.Kind, Text: s.Text}
+	case "image":
+		return Part{Role: role, Kind: s.Kind, Text: "[image]"}
+	}
+	return Part{Role: role, Kind: s.Kind, Name: s.Name, Text: s.Text}
+}
+
 // textPart is words said, or, of what the agent put in itself (a reminder, a
 // command's note), its context.
 func textPart(role, text string) Part {
@@ -414,12 +434,12 @@ var cxItem = []byte(`"type":"response_item"`)
 // unpacked) since the call was read is read in its new form: its lines and
 // their places are the same. add is as claudeContent's.
 func codexContent(c Call, add func(input bool, p Part) bool) error {
-	return codexContentOf(c, nil, add)
+	return codexContentOf(c, nil, nil, add)
 }
 
 // codexContentOf is codexContent reading only the lines keep (when given)
 // says yes to, as claudeContentOf.
-func codexContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part) bool) error {
+func codexContentOf(c Call, keep func([]byte) bool, at lineAt, add func(input bool, p Part) bool) error {
 	path := c.File
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 		if _, err := os.Stat(rolloutTwin(path)); err == nil {
@@ -499,6 +519,9 @@ func codexContentOf(c Call, keep func([]byte) bool, add func(input bool, p Part)
 		}
 		if t, err := time.Parse(time.RFC3339Nano, l.Timestamp); err == nil {
 			stamp = atTime(t)
+		}
+		if at != nil {
+			at(start, end)
 		}
 		p := &l.Payload
 		switch p.Type {
@@ -594,8 +617,15 @@ func codexBlocks(role string, raws []json.RawMessage) []Part {
 	return parts
 }
 
-// codexOutput is what a tool answered: words, or an object with them in.
+// codexOutput is what a tool answered: words, items of them, or an object
+// with them in.
 func codexOutput(raw json.RawMessage) string {
+	if len(raw) > 0 && raw[0] == '[' {
+		if s, ok := cxItemsText(raw); ok {
+			return s
+		}
+		return string(raw)
+	}
 	var s string
 	if json.Unmarshal(raw, &s) == nil {
 		return s

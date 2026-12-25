@@ -78,7 +78,18 @@ export function shareButton(pkg) {
 const SHIELD = "M8 2.3 13 4v3.8c0 3-2.1 5.1-5 5.9-2.9-.8-5-2.9-5-5.9V4z M5.8 8l1.6 1.6 2.9-3";
 function unlisted(pkg) {
   const w = el("p", "pm-note warn");
-  w.append(svg(SHIELD, 12, 1.5), el("span", "", t("Opened from a link: agentferry doesn't list {name}, and nobody at agentferry has reviewed it. Read what it does before you install it.", { name: pkg })));
+  w.append(svg(SHIELD, 12, 1.5), el("span", "", t("Opened from a link: agentferry doesn't list {name}, and agentferry doesn't review it. Read what it does before you install it.", { name: pkg })));
+  return w;
+}
+
+// a plugin someone tagged on GitHub (l.github), from its repository
+// (git) or from npm, as its author published it there from the repository
+export function unofficial(l, git, topic) {
+  const w = el("p", "pm-note warn");
+  const from = git
+    ? "Unofficial: {owner} tagged it {topic} on GitHub, and agentferry doesn't review it. It is installed from the repository as it stands, and runs with your sign-in or your requests."
+    : "Unofficial: {owner} tagged it {topic} on GitHub, and agentferry doesn't review it. It is installed from npm, as its author published it from the repository, and runs with your sign-in or your requests.";
+  w.append(svg(SHIELD, 12, 1.5), el("span", "", t(from, { owner: l.github.owner, topic })));
   return w;
 }
 

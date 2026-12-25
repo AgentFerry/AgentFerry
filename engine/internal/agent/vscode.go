@@ -35,10 +35,12 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	syncatomic "sync/atomic"
 
 	"github.com/agentferry/agentferry/engine/internal/appdir"
 	"github.com/agentferry/agentferry/engine/internal/edit"
 	"github.com/agentferry/agentferry/engine/internal/proc"
+	"github.com/agentferry/agentferry/engine/internal/provider"
 	"github.com/tidwall/gjson"
 )
 
@@ -192,7 +194,19 @@ var vscodeBundles = map[string]desktopApp{
 // app folders' and Spotlight's bundles are read, and taken only when every
 // one found is the same portable build: a launcher, or no doubt, decides
 // which of two installs the user runs.
+//
+// A state poll asks it for each build from several rows (the build's own,
+// Zoo Code's, the preview's), each time resolving every launcher's links:
+// it is kept for the poll's hold (provider.Held).
 func vscodePortableData(k vscodeKind) string {
+	key := "vscode portable\x00" + vscodeOS + "\x00" + k.id + "\x00" + os.Getenv("PATH")
+	return provider.Held(key, func() string { vscodePortableLooks.Add(1); return vscodePortableNow(k) })
+}
+
+// vscodePortableLooks counts vscodePortableNow's runs, for a test.
+var vscodePortableLooks syncatomic.Int64
+
+func vscodePortableNow(k vscodeKind) string {
 	for bin := range binsFrom(binAt(k.bin), k.bin) {
 		if at := scoopShim(bin); at != "" {
 			bin = at

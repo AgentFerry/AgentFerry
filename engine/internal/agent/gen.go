@@ -705,7 +705,9 @@ func genFiles(run *genRun) ([]GenFile, error) {
 func genClean(files []GenFile, run *genRun, gw string, req GenRequest) error {
 	var secrets []string
 	for _, s := range []string{access.LANSecret(), gateway.WSLKeyMade(), gateway.LocalKeyMade(), gateway.Token} {
-		if len(s) >= 8 && s != req.Key {
+		// agentferryID is the public provider name written into the files:
+		// this fork's gateway.Token is the same word, not a secret to keep out
+		if len(s) >= 8 && s != req.Key && s != agentferryID {
 			secrets = append(secrets, s)
 		}
 	}

@@ -51,7 +51,7 @@ func TestLodyLink(t *testing.T) {
 			}
 		})
 	}
-	for raw, canonical := range map[string]string{"http://localhost:80": "http://localhost", "http://127.0.0.1:03425": "http://127.0.0.1:17625"} {
+	for raw, canonical := range map[string]string{"http://localhost:80": "http://localhost", "http://127.0.0.1:017625": "http://127.0.0.1:17625"} {
 		if LodyLink(raw) != LodyLink(canonical) {
 			t.Errorf("%s must use canonical origin %s", raw, canonical)
 		}

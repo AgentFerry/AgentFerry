@@ -197,8 +197,8 @@ var errNotFolder = errors.New("not a folder")
 // artifactFiles is POST <page>/_api/files from the shell: {t, version,
 // op, path, recursive, cursor, offset, length, revision}. op where
 // answers {folder, name}, the folder the version reads; list, {entries,
-// cursor?}; read, the bytes asked for with X-AgentFerry-Size and
-// X-AgentFerry-Revision; stat, {name, size, revision} of a file a download
+// cursor?}; read, the bytes asked for with X-Agentferry-Size and
+// X-Agentferry-Revision; stat, {name, size, revision} of a file a download
 // may save; save, the whole file as an attachment, if it is still at
 // revision. Errors are the contract's FilesError.
 func (s *Server) artifactFiles(w http.ResponseWriter, r *http.Request) {
@@ -323,8 +323,8 @@ func (s *Server) artifactFiles(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.Set("Content-Type", "application/octet-stream")
-		h.Set("X-AgentFerry-Size", strconv.FormatInt(fi.Size(), 10))
-		h.Set("X-AgentFerry-Revision", filesRevision(fi))
+		h.Set("X-Agentferry-Size", strconv.FormatInt(fi.Size(), 10))
+		h.Set("X-Agentferry-Revision", filesRevision(fi))
 		w.WriteHeader(http.StatusOK)
 		w.Write(buf)
 	case "stat", "save":
@@ -356,7 +356,7 @@ func (s *Server) artifactFiles(w http.ResponseWriter, r *http.Request) {
 		}
 		h.Set("Content-Type", "application/octet-stream")
 		h.Set("Content-Length", strconv.FormatInt(fi.Size(), 10))
-		h.Set("X-AgentFerry-Revision", filesRevision(fi))
+		h.Set("X-Agentferry-Revision", filesRevision(fi))
 		h.Set("Content-Disposition", "attachment; filename*=UTF-8''"+strings.ReplaceAll(url.PathEscape(path.Base(p)), "'", "%27"))
 		w.WriteHeader(http.StatusOK)
 		io.Copy(w, io.LimitReader(f, fi.Size()))
@@ -370,6 +370,12 @@ func (s *Server) artifactFiles(w http.ResponseWriter, r *http.Request) {
 func filesOpen(w http.ResponseWriter, root *os.Root, p, given string) (*os.File, fs.FileInfo, bool) {
 	if p == "." {
 		artifactFilesError(w, http.StatusBadRequest, "bad_request", "read takes a file's path", nil)
+		return nil, nil, false
+	}
+	// a pipe or a device is refused before it is opened: opening a pipe
+	// waits for its writer
+	if fi, err := root.Stat(filepath.FromSlash(p)); err != nil || !fi.Mode().IsRegular() && !fi.IsDir() {
+		artifactFilesError(w, http.StatusNotFound, "not_found", "no file at "+given, nil)
 		return nil, nil, false
 	}
 	f, err := root.Open(filepath.FromSlash(p))

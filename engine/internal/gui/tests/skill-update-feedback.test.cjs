@@ -88,7 +88,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         let release;
         const hold = { promise: new Promise((r) => { release = r; }) };
         const ctx = await browser.newContext({ viewport: { width: 860, height: 900 } });
-        await ctx.addInitScript(() => { try { localStorage.setItem("agentferry.libTab", "skills"); } catch {} });
+        await ctx.addInitScript(() => { try { localStorage.setItem("agentferry.libTab", "skills"); localStorage.setItem("agentferry.skillPart", "library"); } catch {} });
         const page = await ctx.newPage();
         page.setDefaultTimeout(5000);
         page.setDefaultNavigationTimeout(60000);

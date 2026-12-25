@@ -166,11 +166,16 @@ var followed struct {
 }
 
 // FollowRemotePicks puts each connected agent's field that is on a Remote
-// agentferry's pick onto that pick's change, at most every FollowRemoteEvery.
+// agentferry's pick onto that pick's change, at most every FollowRemoteEvery,
+// and tells the Remote agentferrys switched on for it this computer's agents
+// (ReportAgents).
 func FollowRemotePicks(ctx context.Context) {
 	if !provider.HasPickedAgentFerry() {
 		return
 	}
+	// this computer's agents, to the remotes switched on for it
+	// (remote_report.go), on their own schedule
+	ReportAgents(ctx)
 	followed.Lock()
 	due := time.Since(followed.last) >= FollowRemoteEvery
 	if due {

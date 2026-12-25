@@ -32,20 +32,25 @@ import (
 // agent by its User-Agent as well. No vendor is ever sent them: they come
 // off every request as it arrives, and go on only to a remote agentferry.
 const (
-	AgentHeader = "X-AgentFerry-Agent"
-	ViaHeader   = "X-AgentFerry-Via"
+	AgentHeader = "X-Agentferry-Agent"
+	ViaHeader   = "X-Agentferry-Via"
+	// ViaIDHeader is the stable usage.Computer id of the agentferry that
+	// originated the forwarded request (#10790), so the serving agentferry can
+	// deduplicate synced usage even when the sender's display name was set
+	// by hand or Via fell back to the caller's IP address.
+	ViaIDHeader = "X-Agentferry-Via-ID"
 	// HopsHeader is how many agentferrys a request was passed on through
 	// before it came here. Two agentferrys each the other's remote (cdredfox
 	// on Discord), or one that is its own (a Remote agentferry provider sync
 	// brought to the computer it names, hanslin1666), could pass a request
 	// round and round, masked again on each pass: one passed on through
 	// catalog.MaxVia agentferrys is answered 508 Loop Detected instead.
-	HopsHeader = "X-AgentFerry-Hops"
+	HopsHeader = "X-Agentferry-Hops"
 	// ClientUAHeader is the User-Agent the agent sent, on a request
 	// passed on to a remote agentferry as agentferry's own: that agentferry sends its
 	// key+URL providers the agent's, as this one would have (nb5p on
 	// Discord). Taken, like AgentHeader, only from a agentferry's request.
-	ClientUAHeader = "X-AgentFerry-User-Agent"
+	ClientUAHeader = "X-Agentferry-User-Agent"
 	// ClaudeCacheTTLHeader is how long the prompt cache of a Claude Code
 	// request is to be kept, as the user of the computer Claude Code runs
 	// on picked it: "5m", "1h", or "default" for no pick. Claude Code
@@ -53,29 +58,29 @@ const (
 	// agentferry's Claude relay can't tell a pick from its marks
 	// (claudeTTLOf, runTTLFor; linkaww). Taken only from a agentferry's
 	// request.
-	ClaudeCacheTTLHeader = "X-AgentFerry-Claude-Cache-TTL"
+	ClaudeCacheTTLHeader = "X-Agentferry-Claude-Cache-TTL"
 	// MaskedAsHeader says the agentferry that passed a request on masked it
 	// already, by the settings masking.Fingerprint names: this one masks
 	// it again only when its own differ (maskedBefore). Taken only from a
 	// agentferry's request.
-	MaskedAsHeader = "X-AgentFerry-Masked-As"
+	MaskedAsHeader = "X-Agentferry-Masked-As"
 	// ViaChainHeader is the computers a request came through before it
 	// reached this one, comma-separated: the agent's first (ViaHeader's),
 	// then each agentferry that passed it on. A plugin is told them
 	// (tellCaller). A agentferry that sends only ViaHeader is taken as a chain
 	// of that one. Taken only from a agentferry's request.
-	ViaChainHeader = "X-AgentFerry-Via-Chain"
+	ViaChainHeader = "X-Agentferry-Via-Chain"
 )
 
 // caller is who a request is recorded as: its agent, and the computer it
 // was passed on from, "" for this one. session and native are the session
-// the caller named (sessionOf's X-AgentFerry-Session, and the agent's own
+// the caller named (sessionOf's X-Agentferry-Session, and the agent's own
 // header nativeSessionOf takes, by its name), passed on to a remote agentferry
 // with the request (#672).
 type caller struct {
-	agent, via string
-	session    string
-	native     [2]string // header, value
+	agent, via, viaID string
+	session           string
+	native            [2]string // header, value
 	// compact is DSH's compaction mark as it came, passed on with the
 	// session so the other agentferry records the call as one (#2505)
 	compact string
@@ -102,6 +107,10 @@ type caller struct {
 	// chain: the computers the request came through before this one, via
 	// first (ViaChainHeader); none for this computer's own
 	chain []string
+	// selves: the agentferrys the request was passed on through, by their
+	// catalog.Self, the one that sent it here last; of a model list, the
+	// agentferry asking for it (provider.SelvesHeader, remote_loop.go)
+	selves []string
 }
 
 type callerCtx struct{}
@@ -166,6 +175,10 @@ func passOnHold(ctx context.Context, req *http.Request, p provider.Provider) err
 func withCaller(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c := callerFrom(r)
+		if cameBack(c.selves) {
+			writeError(w, protoOfPath(r.URL.Path), http.StatusLoopDetected, cameBackError)
+			return
+		}
 		if c.hops >= catalog.MaxVia {
 			writeError(w, protoOfPath(r.URL.Path), http.StatusLoopDetected, "this request went round agentferrys that are each other's Remote agentferry "+strconv.Itoa(c.hops)+" times: on one of them, turn off or remove the Remote agentferry provider that points back")
 			return
@@ -177,6 +190,7 @@ func withCaller(next http.Handler) http.Handler {
 		}
 		r.Header.Del(AgentHeader)
 		r.Header.Del(ViaHeader)
+		r.Header.Del(ViaIDHeader)
 		r.Header.Del(SearchingHeader)
 		r.Header.Del(KeepTurnHeader)
 		r.Header.Del(HopsHeader)
@@ -184,6 +198,7 @@ func withCaller(next http.Handler) http.Handler {
 		r.Header.Del(ClaudeCacheTTLHeader)
 		r.Header.Del(MaskedAsHeader)
 		r.Header.Del(ViaChainHeader)
+		r.Header.Del(provider.SelvesHeader)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
@@ -206,6 +221,12 @@ func callerFrom(r *http.Request) caller {
 		}
 	}
 	c.keepTurn = keepTurnAsks(r)
+	if agentferryAsks(r) || r.Header.Get(provider.DrawersHeader) != "" {
+		// a agentferry's request, or its model list (asked as "agentferry", with
+		// provider.listHeaders): either can only take away from what it
+		// is given here
+		c.selves = selvesOf(r.Header.Get(provider.SelvesHeader))
+	}
 	if agentferryAsks(r) {
 		if n, err := strconv.Atoi(strings.TrimSpace(r.Header.Get(HopsHeader))); err == nil && n > 0 {
 			c.hops = min(n, 1<<20)
@@ -225,6 +246,9 @@ func callerFrom(r *http.Request) caller {
 			c.via = label(r.Header.Get(ViaHeader))
 			if c.via == "" {
 				c.via, _, _ = net.SplitHostPort(r.RemoteAddr)
+			}
+			if id := strings.ToLower(strings.TrimSpace(r.Header.Get(ViaIDHeader))); usage.ValidComputer(id) {
+				c.viaID = id
 			}
 			c.chain = chainOf(r.Header.Get(ViaChainHeader), c.via)
 		}
@@ -326,7 +350,7 @@ func boundedSession(v string) string {
 // passOnCaller names, on a request to a remote agentferry, the agent it is for
 // and the computer it comes from: the one it was passed on from, else this.
 // The session the caller named goes on too, as it named it — agentferry's
-// X-AgentFerry-Session and the agent's own header (session_id, …) — so the
+// X-Agentferry-Session and the agent's own header (session_id, …) — so the
 // other agentferry records the call under it and keeps a conversation on its
 // account by it rather than by its first message (#672). Only a remote
 // agentferry is sent them; a vendor never is. It is asked, too, to name the
@@ -342,6 +366,9 @@ func passOnCaller(ctx context.Context, req *http.Request) {
 	}
 	c, ok := ctx.Value(callerCtx{}).(caller)
 	req.Header.Set(HopsHeader, strconv.Itoa(c.hops+1))
+	// the agentferrys it came through, and this one, for the remote to leave
+	// out a way back to any of them (remote_loop.go)
+	req.Header.Set(provider.SelvesHeader, strings.Join(append(slices.Clip(c.selves), catalog.Self()), ","))
 	req.Header.Del(MaskedAsHeader)
 	if fp := maskedAsOf(ctx); fp != "" {
 		// masked here already: the other agentferry, masking by the same
@@ -368,8 +395,19 @@ func passOnCaller(ctx context.Context, req *http.Request) {
 		return
 	}
 	req.Header.Set(AgentHeader, c.agent)
+	var selfID, selfName string
+	if c.via == "" || hostName() == "" {
+		selfID, selfName = usage.Computer()
+	}
+	viaID := c.viaID
+	if viaID == "" && c.via == "" {
+		viaID = selfID
+	}
+	if viaID != "" {
+		req.Header.Set(ViaIDHeader, viaID)
+	}
 	chain := c.chain
-	if h := hostName(); h != "" {
+	if h := cmp.Or(hostName(), label(selfName)); h != "" {
 		chain = append(slices.Clip(chain), h)
 	}
 	if c.via == "" && len(chain) > 0 {

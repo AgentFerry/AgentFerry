@@ -403,7 +403,7 @@ func TestRemoteAgentFerryRouterLeavesOutTheLibrarysOwn(t *testing.T) {
 	}
 	ctx := context.Background()
 	hub := theHub{}
-	want := []string{"anysearch/a", "anysearch/b", "anysearch/c", "agentferry-44/exa__a", "web-search/a", "web-search/b", "web-search/c"}
+	want := []string{"agentferry-44/exa__a", "anysearch/a", "anysearch/b", "anysearch/c", "web-search/a", "web-search/b", "web-search/c"}
 	if got := hubNames(hub.Tools(ctx, "claude")); !slices.Equal(got, want) {
 		t.Fatalf("claude's tools %v, want %v", got, want)
 	}
@@ -476,7 +476,7 @@ func TestDeadOwnToolGivesWayToARemoteAgentFerrys(t *testing.T) {
 	t.Cleanup(func() { deadEvery = every })
 	deadEvery = 0
 	v0 := hub.Version()
-	want := []string{"agentferry-44/exa__a", "agentferry-44/agentferry-web-search__web_search", "agentferry-web-search/web_fetch"}
+	want := []string{"agentferry-44/agentferry-web-search__web_search", "agentferry-44/exa__a", "agentferry-web-search/web_fetch"}
 	if got := hubNames(hub.Tools(ctx, "claude")); !slices.Equal(got, want) {
 		t.Fatalf("claude's tools %v, want %v", got, want)
 	}

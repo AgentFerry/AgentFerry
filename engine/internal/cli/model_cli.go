@@ -19,7 +19,7 @@ import (
 const modelUsage = `usage:
   agentferry model name <provider/model>             the name the model goes by
   agentferry model name <provider/model> <name>      name it so everywhere: in agentferry, in the gateway's
-                                                 model list, and in the lists agentferry writes into the agents
+                                                     model list, and in the lists agentferry writes into the agents
   agentferry model name <provider/model> --reset     give it back its own name
   agentferry model efforts <provider/model>          the reasoning levels it offers, and those it has
   agentferry model efforts <provider/model> <l>,<l>  offer only these of them, e.g. low,medium,high
@@ -27,21 +27,21 @@ const modelUsage = `usage:
   agentferry model efforts <provider/model> off      send it no reasoning field at all
   agentferry model price <provider/model>            what the model costs you, and what you said it costs
   agentferry model price <provider/model> <in>,<out>,<cache read>,<cache write>
-                                                 say what it costs, in USD per million tokens, all four parts as
-                                                 0.12,1.20,0.01,0.15; 0 is a model served for nothing, which is
-                                                 a price, not the absence of one; a fifth part is a 1-hour cache
-                                                 write's (not given: a Claude model's is 2× input, any other's the 4th)
+                                                     say what it costs, in USD per million tokens, all four parts as
+                                                     0.12,1.20,0.01,0.15; 0 is a model served for nothing, which is
+                                                     a price, not the absence of one; a fifth part is a 1-hour cache
+                                                     write's (not given: a Claude model's is 2× input, any other's the 4th)
   agentferry model price <provider/model> <in>,<out>,<cache read>,<cache write> --tier 272k <in>,<out>,<cr>,<cw>
-                                                 and what a request whose input, cached tokens included, is over
-                                                 272K costs, the whole request; --tier may be given again
+                                                     and what a request whose input, cached tokens included, is over
+                                                     272K costs, the whole request; --tier may be given again
   agentferry model price <provider/model> --reset    take your price off this model
   agentferry model price <model> <in>,<out>,<cache read>,<cache write>
-                                                 what the model costs from any provider you have not priced it
-                                                 for, kept as '*/<model>': for usage whose provider is gone, or
-                                                 a model models.dev doesn't price, e.g. gemini-3-pro-preview
+                                                     what the model costs from any provider you have not priced it
+                                                     for, kept as '*/<model>': for usage whose provider is gone, or
+                                                     a model models.dev doesn't price, e.g. gemini-3-pro-preview
   agentferry model price <model> like                the models a maker prices, the one it most likely is first
   agentferry model price <model> like <model>        count it at that model's price, for one a relay renamed
-                                                 (gemini-4-neon-cc-format like gemini-4-neon); --reset undoes it
+                                                     (gemini-4-neon-cc-format like gemini-4-neon); --reset undoes it
   agentferry model prices                            the models you priced
   agentferry model context <provider/model>          how long a request it takes, and what you said it takes
   agentferry model context <provider/model> <n>      say how long, as 200000 or 1m; '<provider>/*' is every model
@@ -51,98 +51,100 @@ const modelUsage = `usage:
   agentferry model output <provider/model> --reset   take your limit off this model
   agentferry model spec <provider/model>             its context window, max output, vision and reasoning levels
   agentferry model spec <provider/model> [--context <n>] [--output <n>] [--vision on|off] [--reasoning <levels>]
-                                                 say any of them at once, e.g. --reasoning low-high; auto as a
-                                                 value goes back to the vendor's list (agentferry model spec --help)
+                                                     say any of them at once, e.g. --reasoning low-high; auto as a
+                                                     value goes back to the vendor's list (agentferry model spec --help)
   agentferry model spec <provider/model> --reasoning-override <levels|auto>
-                                                 levels in place of the vendor's list; auto gives its list back
+                                                     levels in place of the vendor's list; auto gives its list back
   agentferry model spec <provider/model> --reset     take every value you set off this model
   agentferry model specs                             the models you gave a spec
   agentferry model wire <provider/model>             the name the vendor is asked for, and the one you gave
   agentferry model wire <provider/model> <name>      ask for the model by this name, for a relay that serves it
   agentferry model wire '<provider>/*' <name>        ask for every model of that provider by this name; a * in
-                                                 it is the model, so vendor-c/* asks for model-3 as
-                                                 vendor-c/model-3. Quote it: a shell reads a bare * as a glob
+                                                     it is the model, so vendor-c/* asks for model-3 as
+                                                     vendor-c/model-3. Quote it: a shell reads a bare * as a glob
   agentferry model wire <provider/model> --reset     ask for it by the name agentferry knows it by again, under an
-                                                 id of its own for a provider that has since been deleted,
-                                                 and says when there was no name of its own to take away
+                                                     id of its own for a provider that has since been deleted,
+                                                     and says when there was no name of its own to take away
   agentferry model wires                             the names your vendors are asked for models by
   agentferry model id <provider/model>               the id agentferry lists the model by, and the provider's own
   agentferry model id <provider/model> <id>          list the model by this id at that provider, e.g.
-                                                 relay-a/deepseek-v4.1-flash-1017 deepseek-v4.1-flash: agents,
-                                                 /v1/models, routing groups, the groups agentferry finds, gateway keys
-                                                 and Usage all use it, and relay-a is still asked for
-                                                 deepseek-v4.1-flash-1017. One id is one model of a provider: the
-                                                 latest model given an id has it, and a model of the provider's
-                                                 own with that id is not listed while another is. A provider of
-                                                 your own (a key) only
+                                                     relay-a/deepseek-v4.1-flash-1017 deepseek-v4.1-flash: agents,
+                                                     /v1/models, routing groups, the groups agentferry finds, gateway keys
+                                                     and Usage all use it, and relay-a is still asked for
+                                                     deepseek-v4.1-flash-1017. One id is one model of a provider: the
+                                                     latest model given an id has it, and a model of the provider's
+                                                     own with that id is not listed while another is. A provider of
+                                                     your own (a key) only
   agentferry model id <provider/model> --reset       list it by the provider's own id again
   agentferry model ids                               the models you list by an id of your own
   agentferry model api <provider/model>... <api>     ask the model(s) on one API of the provider's: chat,
-                                                 responses, anthropic, gemini, or auto (--reset) for the
-                                                 vendor's list and every URL it has (agentferry model api --help)
+                                                     responses, anthropic, gemini, or auto (--reset) for the
+                                                     vendor's list and every URL it has (agentferry model api --help)
   agentferry model tier <provider/model> [fast|ultrafast|usual]
-                                                 the speed it is sent at: Codex's Fast or Ultrafast, for every
-                                                 agent with no fast pick of its own (agentferry model tier --help)
+                                                     the speed it is sent at: Codex's Fast or Ultrafast, for every
+                                                     agent with no fast pick of its own (agentferry model tier --help)
   agentferry model apis [<provider>]                 the models you set an API for, or each of a provider's
   agentferry model names                             the models you named or narrowed
   agentferry model alias <model> <name>              count the model's usage under another model id in Usage,
-                                                 Sessions and the usage summaries, e.g. deepseek-v4.1-flash
-                                                 deepseek-flash: two ids of one model are one row. Each call is
-                                                 still priced by the id it was made under. Requests, routing and
-                                                 the agents' model lists never change. Ids match as the routing
-                                                 groups match them: a vendor/ prefix, case, "_" or a snapshot
-                                                 date make no difference
+                                                     Sessions and the usage summaries, e.g. deepseek-v4.1-flash
+                                                     deepseek-flash: two ids of one model are one row. Each call is
+                                                     still priced by the id it was made under. Requests, routing and
+                                                     the agents' model lists never change. Ids match as the routing
+                                                     groups match them: a vendor/ prefix, case, "_" or a snapshot
+                                                     date make no difference
   agentferry model alias <model>                     the name the model's usage is counted under
   agentferry model alias <model> --reset             count its usage under its own id again
   agentferry model aliases                           the models whose usage you count under another id
   agentferry model disable <model> [<model>...]      turn models off for every request through agentferry: each an id
-                                                 (provider/model or a bare model id) or a glob, * any run of
-                                                 characters and ? one, as '*fable*'. A disabled model leaves
-                                                 every list and routing group, and the gateway refuses it on
-                                                 every route (403). Quote a glob: a shell reads a bare *
+                                                     (provider/model or a bare model id) or a glob, * any run of
+                                                     characters and ? one, as '*fable*'. A disabled model leaves
+                                                     every list and routing group, and the gateway refuses it on
+                                                     every route (403). Quote a glob: a shell reads a bare *
   agentferry model enable <model> [<model>...]       take them off the disabled list, as written there
   agentferry model disabled                          the disabled list, and the models each one turns off now
   agentferry model suffix [on|own|off|id|first]      whether the agents' lists name each model with its provider
   agentferry model suffix <agent> [<mode>|every]     one agent's own, or every agent's again
-                                                 (or "routing group") after it: on, as by default, "Sol · OpenAI";
-                                                 own, a name you gave a model just as you wrote it, "Opus 5.5",
-                                                 the others as on; off, "Sol" alone — but two a list would name
-                                                 the same keep it; id, each by the id it is asked for by,
-                                                 "openai/sol", a name you gave as you wrote it; first, the
-                                                 provider before the name, "OpenAI · Sol", so a picker sorting
-                                                 by name keeps each provider's together
+                                                     (or "routing group") after it: on, as by default, "Sol · OpenAI";
+                                                     own, a name you gave a model just as you wrote it, "Opus 5.5",
+                                                     the others as on; off, "Sol" alone — but two a list would name
+                                                     the same keep it; id, each by the id it is asked for by,
+                                                     "openai/sol", a name you gave as you wrote it; first, the
+                                                     provider before the name, "OpenAI · Sol", so a picker sorting
+                                                     by name keeps each provider's together
   agentferry model compact [on|off|window|<size>]    whether Codex, Claude Code and Grok Build compact a long
-                                                 conversation at 272K: on, as by default, for a model of a
-                                                 longer window (in Claude Code, a Claude model runs to its
-                                                 own); off, at the model's whole window, 1M for a [1m] one;
-                                                 window, at the window each model's list gives by default; a
-                                                 size such as 500k compacts there instead. The app's Long
-                                                 conversations, in Codex's, Claude Code's and Grok Build's
-                                                 settings on the Agents page,
-                                                 is the same switch; a provider's own Compact at (its
-                                                 editor) comes before it
+                                                     conversation at 272K: on, as by default, for a model of a
+                                                     longer window (in Claude Code, a Claude model runs to its
+                                                     own); off, at the model's whole window, 1M for a [1m] one;
+                                                     window, at the window each model's list gives by default; a
+                                                     size such as 500k compacts there instead. The app's Long
+                                                     conversations, in Codex's, Claude Code's and Grok Build's
+                                                     settings on the Agents page,
+                                                     is the same switch; a provider's own Compact at (its
+                                                     editor) comes before it
   agentferry model compact-pct <agent> [<percent>|default]
-                                                 where in its window one agent compacts, such as 65: Codex,
-                                                 Claude Code, Grok Build or Qwen Code (claude, codex, grok,
-                                                 qwen); the window is the one Long conversations gives it.
-                                                 default leaves the agent's own; a value you set in the
-                                                 agent's own config stays
+                                                     where in its window one agent compacts, such as 65: Codex,
+                                                     Claude Code, Grok Build or Qwen Code (claude, codex, grok,
+                                                     qwen); the window is the one Long conversations gives it.
+                                                     default leaves the agent's own; a value you set in the
+                                                     agent's own config stays
   agentferry model context-cap [<size>|off|all|own]  the longest context window any model is told, such as 200k:
-                                                 agents' lists and /v1/models say no more for every model
-                                                 that has no window of its own (agentferry model context); a
-                                                 shorter or unknown window stays as it is. off takes it away;
-                                                 all also holds a window you set for a model or its
-                                                 provider (the shorter is told), own leaves those alone
+                                                     agents' lists and /v1/models say no more for every model
+                                                     that has no window of its own (agentferry model context); a
+                                                     shorter or unknown window stays as it is. off takes it away;
+                                                     all also holds a window you set for a model or its
+                                                     provider (the shorter is told), own leaves those alone
   agentferry model window <agent> [<model>=<size>…|off]
-                                                 the context window one agent is told for a model, apart from
-                                                 every other agent's (dsh compacts earlier than Codex at the
-                                                 same window): <model> is provider/model, group/<id>,
-                                                 provider/*, a bare model id or * (which only shortens);
-                                                 off takes them away. No pairs shows them
+                                                     the context window one agent is told for a model, apart from
+                                                     every other agent's (dsh compacts earlier than Codex at the
+                                                     same window): <model> is provider/model, group/<id>,
+                                                     provider/*, a bare model id or * (which only shortens);
+                                                     off takes them away. No pairs shows them
   agentferry model compact <agent> [every|off|window|<size>]
-                                                 codex, claude or grok's own Long conversations: every
-                                                 follows the one above; off runs to the whole window;
-                                                 window to each model's default one; a size compacts there
+                                                     codex, claude or grok's own Long conversations: every
+                                                     follows the one above; off runs to the whole window;
+                                                     window to each model's default one; a size compacts there
+  agentferry model compact codex take-out            takes out of Codex's config.toml the compact limit or
+                                                     window it reads before Long conversations
 
   Each is looked for in this order: this model, then <provider id>/*, then the provider's own
   list, then models.dev. --reset removes only the first, and says so when a <provider id>/* value
@@ -488,10 +490,11 @@ func modelPrice(args []string) error {
 			fmt.Println(faint.Render("  · a price you gave is not usable and is ignored"))
 		default:
 			from := "what its provider lists, else its maker's on models.dev"
-			_, listed := p.ListPrice(model)
-			_, made := provider.MakerPrice(model)
 			st := settings.Load()
-			if _, same := provider.SamePriceIn(st, p.ID, model); same && !listed && !made {
+			_, listed, _ := p.Pricer().Prices(st, model)
+			_, made := provider.MakerPrice(model)
+			_, said := provider.SaidBeforeDated(st, p.ID, model)
+			if _, same := provider.SamePriceIn(st, p.ID, model); same && !listed && (!made || said) {
 				from = "the maker's price of " + provider.SameAsIn(st, p.ID, model) + " on models.dev, which you said it is the same as"
 			} else if p.RemotePriced(model) {
 				from = "what the other agentferry counts it at"
@@ -926,6 +929,7 @@ func modelCompact(args []string) error {
 			fmt.Println("on", muted.Render(fmt.Sprintf("· Codex, Claude Code and Grok Build compact at %dK on a longer window; in Claude Code a Claude model runs to its own · agentferry model compact off", s.Compact()/1000)))
 		}
 		ownCompacts()
+		codexHeldEvery()
 		return nil
 	}
 	var full bool
@@ -939,6 +943,7 @@ func modelCompact(args []string) error {
 		}
 		fmt.Println(green.Render("✓"), "Codex, Claude Code and Grok Build are told each model's default window")
 		ownCompacts()
+		codexHeldEvery()
 		return nil
 	default:
 		n, err := provider.ParseTokens(args[0])
@@ -950,6 +955,7 @@ func modelCompact(args []string) error {
 		}
 		fmt.Println(green.Render("✓"), fmt.Sprintf("Codex, Claude Code and Grok Build compact at %dK on a longer window", settings.Load().Compact()/1000))
 		ownCompacts()
+		codexHeldEvery()
 		return nil
 	}
 	if err := provider.SetFullContext(full); err != nil {
@@ -961,6 +967,7 @@ func modelCompact(args []string) error {
 		fmt.Println(green.Render("✓"), fmt.Sprintf("Codex, Claude Code and Grok Build compact at %dK again", settings.Load().Compact()/1000))
 	}
 	ownCompacts()
+	codexHeldEvery()
 	return nil
 }
 
@@ -975,6 +982,44 @@ func ownCompacts() {
 			fmt.Println(" ", agent, "has its own:", compactWords(s.ForAgent(agent)), muted.Render("· agentferry model compact "+agent+" every follows this one"))
 		}
 	}
+}
+
+// codexHeld says, under Codex's Long conversations, each key Codex's
+// config.toml has that Codex reads before it (agent.CodexCompactHeld),
+// with the file, as the app's row does: while one is there a size set here
+// doesn't reach Codex. gujunxiang (#9079) set 400K with
+// model_auto_compact_token_limit = 900000 at config.toml's top, and Codex
+// went on to 692K with no word from agentferry. The value is the user's, so it
+// goes only on their say (codexTakeOut).
+func codexHeld() {
+	hs := agent.CodexCompactHeld("")
+	if len(hs) == 0 {
+		return
+	}
+	fmt.Println(" ", "Codex's config.toml sets", agent.CodexCompactKeysText(hs)+", read before Long conversations",
+		muted.Render("· "+hs[0].Path+" · agentferry model compact codex take-out"))
+}
+
+// codexHeldEvery is codexHeld under every agent's Long conversations,
+// while Codex follows it.
+func codexHeldEvery() {
+	if _, own := settings.Load().AgentCompacts["codex"]; !own {
+		codexHeld()
+	}
+}
+
+// codexTakeOut takes those keys out on the user's say, as the app's Take
+// it out does (agent.DropCodexCompactHolds).
+func codexTakeOut() error {
+	if len(agent.CodexCompactHeld("")) == 0 {
+		fmt.Println("Codex's config.toml sets nothing read before Long conversations")
+		return nil
+	}
+	if err := agent.DropCodexCompactHolds(""); err != nil {
+		return err
+	}
+	fmt.Println(green.Render("✓"), "codex:", compactWords(settings.Load().ForAgent("codex")), muted.Render("· Codex's config.toml sets none of it now"))
+	return nil
 }
 
 // modelContextCap says or sets the longest context window any model is told
@@ -1041,10 +1086,18 @@ func agentCompact(agent string, args []string) error {
 		default:
 			fmt.Println(fmt.Sprintf("%dK", a.Compact()/1000), muted.Render(fmt.Sprintf("· %s's own · agentferry model compact %s every", agent, agent)))
 		}
+		if agent == "codex" {
+			codexHeld()
+		}
 		return nil
 	}
 	var c *settings.AgentCompact
 	switch strings.ToLower(args[0]) {
+	case "take-out":
+		if agent != "codex" {
+			return fmt.Errorf("agentferry model compact take-out is Codex's: its config.toml's own compact limit")
+		}
+		return codexTakeOut()
 	case "every", "all", "default":
 	case "off", "no", "false", "full":
 		c = &settings.AgentCompact{Full: true}
@@ -1065,6 +1118,9 @@ func agentCompact(agent string, args []string) error {
 		words = grokOwnWords
 	}
 	fmt.Println(green.Render("✓"), agent+":", words)
+	if agent == "codex" {
+		codexHeld()
+	}
 	return nil
 }
 
@@ -1081,6 +1137,9 @@ func modelCompactPct(args []string) error {
 			fmt.Println(fmt.Sprintf("%d%%", p), muted.Render(fmt.Sprintf("· %s compacts at %d%% of its window · agentferry model compact-pct %s default", agent, p, agent)))
 		} else {
 			fmt.Println("default", muted.Render(fmt.Sprintf("· %s compacts where it does itself · agentferry model compact-pct %s <percent>", agent, agent)))
+		}
+		if agent == "codex" {
+			codexHeld()
 		}
 		return nil
 	}
@@ -1101,6 +1160,9 @@ func modelCompactPct(args []string) error {
 		fmt.Println(green.Render("✓"), agent+": compacts where it does itself")
 	} else {
 		fmt.Println(green.Render("✓"), fmt.Sprintf("%s: compacts at %d%% of its window", agent, p))
+	}
+	if agent == "codex" {
+		codexHeld()
 	}
 	return nil
 }

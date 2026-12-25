@@ -36,11 +36,15 @@ import (
 // each input field, message_delta's value when it is above zero and
 // message_start's otherwise; the SDKs' MessageStream and agentferry's own
 // gatherMessages replace each field message_delta names. So the estimate
-// is never added to the count, only stands in until it comes. What is
-// left: a reply whose final input_tokens is 0 (the whole prompt read
-// from the cache) keeps the estimate as input in Claude Code's sum, and
-// an upstream that counts nothing at all leaves the estimate as the only
-// number a client sees.
+// is never added to the count, only stands in until it comes. A agentferry
+// that reads such a stream from another agentferry (a group routed to a
+// second agentferry, plugins#2699) takes message_delta's prompt in place of
+// message_start's whenever it counts one, a 0 input too
+// (deltaCountsPrompt), so its own client is told, and its ledger books,
+// no estimate. What is left: a reply whose final input_tokens is 0 (the
+// whole prompt read from the cache) keeps the estimate as input in
+// Claude Code's sum, and an upstream that counts nothing at all leaves
+// the estimate as the only number a client sees.
 //
 // An upstream's message_start that named a prompt, however small, is
 // left as it said: whether its count leaves the cache out for later or
@@ -93,7 +97,7 @@ func (f *startFill) write(b []byte) []byte {
 		return b
 	}
 	f.buf = append(f.buf, b...)
-	i := bytes.LastIndexByte(f.buf, '\n')
+	i := lineEnded(f.buf, len(b))
 	if i < 0 {
 		return nil
 	}

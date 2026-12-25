@@ -21,7 +21,7 @@ import (
 
 // tmr11235 on X, after Test on account… took the accounts that are off
 // (af75743be): "用关闭的账号发请求的能力希望暴露给插件也能用". A plugin
-// sends with X-AgentFerry-Account, and a key the user turned off was 404. Now
+// sends with X-Agentferry-Account, and a key the user turned off was 404. Now
 // it is sent the request alone, by its pin, its id or its name, while
 // routing still leaves it out; its failure is the reply and rests nothing.
 // A key held to limits is told no, and the vendor isn't asked.

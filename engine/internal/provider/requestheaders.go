@@ -32,7 +32,7 @@ var requestHeadersNever = map[string]bool{
 // Proxy-Authorization and the rest; Sec- fetch metadata; and agentferry's own,
 // which carry who asked and the conversation to a plugin or another
 // agentferry.
-var requestHeadersNeverPrefix = []string{"Content-", "Proxy-", "Sec-", "X-AgentFerry-"}
+var requestHeadersNeverPrefix = []string{"Content-", "Proxy-", "Sec-", "X-Agentferry-"}
 
 // RequestHeaderPassable says whether a header of the agent's request may be
 // passed on to the vendor at all.

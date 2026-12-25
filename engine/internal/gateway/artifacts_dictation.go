@@ -31,12 +31,12 @@ var artifactDictationPieces = newMinuteLimit(artifactDictationMost)
 // with the file name the vendor reads the format from.
 var artifactAudioTypes = map[string]string{"audio/webm": "speech.webm", "audio/ogg": "speech.ogg", "audio/mp4": "speech.mp4", "audio/wav": "speech.wav"}
 
-var dictationLang = lazyre.New(`^[a-z]{2}(-[A-Za-z]{2})?$`)
+var dictationLang = lazyre.New(`^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8}){0,4}$`)
 
 // artifactDictation is POST <page>/_api/dictation: a piece of recording
 // as the body (its Content-Type a browser recording's), the shell's token
-// in X-AgentFerry-Token, the version in X-AgentFerry-Version and the language, if
-// the page named one, in X-AgentFerry-Language; answered {"text"}.
+// in X-Agentferry-Token, the version in X-Agentferry-Version and the language, if
+// the page named one, in X-Agentferry-Language; answered {"text"}.
 func (s *Server) artifactDictation(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("Cache-Control", "no-store")
@@ -55,11 +55,11 @@ func (s *Server) artifactDictation(w http.ResponseWriter, r *http.Request) {
 		artifactAPIError(w, http.StatusNotFound, "unavailable", "the artifact is gone")
 		return
 	}
-	if !artifact.ShellTokenOK(id, r.Header.Get("X-AgentFerry-Token")) {
+	if !artifact.ShellTokenOK(id, r.Header.Get("X-Agentferry-Token")) {
 		artifactAPIError(w, http.StatusForbidden, "not_granted", "only the viewer's shell takes dictation")
 		return
 	}
-	v, _ := strconv.Atoi(r.Header.Get("X-AgentFerry-Version"))
+	v, _ := strconv.Atoi(r.Header.Get("X-Agentferry-Version"))
 	if v <= 0 {
 		v = a.Latest().N
 		if n > 0 {
@@ -76,7 +76,7 @@ func (s *Server) artifactDictation(w http.ResponseWriter, r *http.Request) {
 		artifactAPIError(w, http.StatusBadRequest, "invalid_argument", "a piece of dictation is audio/webm, audio/ogg, audio/mp4 or audio/wav")
 		return
 	}
-	lang := r.Header.Get("X-AgentFerry-Language")
+	lang := r.Header.Get("X-Agentferry-Language")
 	if lang != "" && !dictationLang.MatchString(lang) {
 		artifactAPIError(w, http.StatusBadRequest, "invalid_argument", "language is a two-letter language, optionally with a region (es, es-MX)")
 		return
@@ -86,9 +86,8 @@ func (s *Server) artifactDictation(w http.ResponseWriter, r *http.Request) {
 		artifactAPIError(w, http.StatusBadRequest, "invalid_argument", fmt.Sprintf("a piece of dictation is 1 byte to %d MiB", artifactDictationAudio>>20))
 		return
 	}
-	model := AudioModel(catalog.ServesTranscription)
-	if model == "" {
-		artifactAPIError(w, http.StatusServiceUnavailable, "unavailable", audioUnset(catalog.ServesTranscription, "dictation needs a speech-to-text model (whisper, gpt-4o-transcribe…): add a provider that serves one in agentferry"))
+	if AudioModel(catalog.ServesTranscription) == "" {
+		artifactAPIError(w, http.StatusServiceUnavailable, "unavailable", audioUnset(catalog.ServesTranscription, "dictation needs a speech-to-text model (whisper-large-v3, gpt-transcribe…): add a provider that serves one in agentferry"))
 		return
 	}
 	if !artifactDictationPieces.allow(a.ID) {
@@ -98,7 +97,6 @@ func (s *Server) artifactDictation(w http.ResponseWriter, r *http.Request) {
 	}
 	var form bytes.Buffer
 	mw := multipart.NewWriter(&form)
-	mw.WriteField("model", model)
 	mw.WriteField("response_format", "json")
 	if lang != "" {
 		base, _, _ := strings.Cut(lang, "-") // ISO-639-1, as OpenAI's language takes it

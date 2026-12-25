@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/agentferry/agentferry/engine/internal/egress"
+	"github.com/agentferry/agentferry/engine/internal/netguard"
 	"github.com/agentferry/agentferry/engine/internal/netproxy"
 	"github.com/agentferry/agentferry/engine/internal/provider"
 )
@@ -126,7 +127,7 @@ func connectedTo(ctx context.Context, remote net.Addr, p *url.URL) bool {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	addrs, err := net.DefaultResolver.LookupIPAddr(ctx, p.Hostname())
+	addrs, err := netguard.LookupIPAddr(ctx, p.Hostname())
 	if err != nil {
 		return false
 	}

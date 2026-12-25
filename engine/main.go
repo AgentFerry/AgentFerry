@@ -5,6 +5,9 @@ package main
 import (
 	_ "embed"
 
+	// the helpers agents start go on one P before the other inits
+	_ "github.com/agentferry/agentferry/engine/internal/onep"
+
 	"github.com/agentferry/agentferry/engine/internal/cli"
 	"github.com/agentferry/agentferry/engine/internal/notices"
 	// the built-in plugins, registered with the runtime (internal/pluginrt)

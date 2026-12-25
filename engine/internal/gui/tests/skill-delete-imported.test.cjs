@@ -96,7 +96,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const st = { skills: skills() };
         const posts = [], errors = [];
         const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
-        await ctx.addInitScript(() => { try { localStorage.setItem("agentferry.libTab", "skills"); } catch {} });
+        await ctx.addInitScript(() => { try { localStorage.setItem("agentferry.libTab", "skills"); localStorage.setItem("agentferry.skillPart", "library"); } catch {} });
         const page = await ctx.newPage();
         page.setDefaultTimeout(5000);
         page.setDefaultNavigationTimeout(60000);

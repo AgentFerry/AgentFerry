@@ -25,14 +25,14 @@ func withCodexPluginSubagent(ctx context.Context, sub, parent string) context.Co
 	return context.WithValue(ctx, codexPluginSubagentCtx{}, codexPluginLineage{sub: sub, parent: parent})
 }
 
-// tellPluginSession sets X-AgentFerry-Session, X-AgentFerry-Subagent, and
-// X-AgentFerry-Parent-Subagent on a plugin's fetch request so plugins keeping
+// tellPluginSession sets X-Agentferry-Session, X-Agentferry-Subagent, and
+// X-Agentferry-Parent-Subagent on a plugin's fetch request so plugins keeping
 // per-conversation state can tell subagents and nested subagent trees apart
 // from their lead (plugins#620): Claude Code by x-claude-code-agent-id and
 // x-claude-code-parent-agent-id, Codex by its spawn thread id and parent
 // thread id, and OpenCode by x-opencode-parent-session-id /
 // x-opencode-session-id. Any client-sent headers of those names are dropped
-// first; an explicit caller X-AgentFerry-Session still sets X-AgentFerry-Session.
+// first; an explicit caller X-Agentferry-Session still sets X-Agentferry-Session.
 // The plugin host strips all three headers before anything reaches a vendor
 // (host.js).
 func tellPluginSession(ctx context.Context, h, in http.Header, body []byte) {

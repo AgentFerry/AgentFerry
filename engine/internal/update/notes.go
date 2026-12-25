@@ -42,7 +42,7 @@ var notesFeed = Site + "/api/notes"
 // ReleasePage is version's page on GitHub, where its notes are when the
 // site can't give them (#661).
 func ReleasePage(version string) string {
-	return "https://github.com/agentferry/agentferry/releases/tag/v" + strings.TrimPrefix(strings.TrimSpace(version), "v")
+	return "https://github.com/agentferry/agentferry/engine-releases/releases/tag/v" + strings.TrimPrefix(strings.TrimSpace(version), "v")
 }
 
 // NotesBetween asks the site for the notes of every release after after
@@ -117,6 +117,9 @@ func siteNotes(ctx context.Context, q url.Values, lang string) ([]Note, error) {
 	// this app draws a markdown table; the site sends an app from before
 	// that (TABLES_FROM in site/worker.js) each row as a bullet
 	sq.Set("tables", "1")
+	// and it draws a release's area headings (### Routing under ##
+	// Features); the site takes them out for an app that doesn't say so
+	sq.Set("areas", "1")
 	req, err := http.NewRequestWithContext(ctx, "GET", NotesFeed()+"?"+sq.Encode(), nil)
 	if err != nil {
 		return nil, err

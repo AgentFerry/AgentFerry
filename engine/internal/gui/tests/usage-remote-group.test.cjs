@@ -69,7 +69,7 @@ function serve(lang, order, panel, remoteOnly = false, control = {}) {
     if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true } });
     if (url.pathname === "/api/usage/quotas") {
       control.reads = (control.reads || 0) + 1;
-      return route.fulfill({ json: quotas, headers: control.poll ? { "X-AgentFerry-Reading": "1" } : {} });
+      return route.fulfill({ json: quotas, headers: control.poll ? { "X-Agentferry-Reading": "1" } : {} });
     }
     if (url.pathname === "/api/usage/quotas/history") return json([]);
     if (url.pathname === "/api/usage") return json({ calls: 0, cost: 0, days: [], agents: [], models: [], keys: [] });

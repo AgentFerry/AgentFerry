@@ -86,8 +86,8 @@ func TestCindyGroupsKeepTheirIDsUnderOnly(t *testing.T) {
 		if rec.Code != 200 {
 			t.Fatalf("%s: %d %s", model, rec.Code, rec.Body.String())
 		}
-		if model == "group/fast" && rec.Header().Get("X-AgentFerry-Provider") != "b" {
-			t.Fatalf("group/fast went to %q, want its first member's b", rec.Header().Get("X-AgentFerry-Provider"))
+		if model == "group/fast" && rec.Header().Get("X-Agentferry-Provider") != "b" {
+			t.Fatalf("group/fast went to %q, want its first member's b", rec.Header().Get("X-Agentferry-Provider"))
 		}
 	}
 }

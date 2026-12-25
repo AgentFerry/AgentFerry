@@ -99,7 +99,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const errors = [];
           page.on("pageerror", (e) => errors.push(e.message));
           await page.route("**/*", f.route);
-          await page.addInitScript(() => { localStorage.setItem("agentferry.libTab", "mcp"); });
+          await page.addInitScript(() => { localStorage.setItem("agentferry.libTab", "mcp"); localStorage.setItem("agentferry.mcpPart", "discover"); });
           await page.goto("http://agentferry.test/?view=library");
           await page.locator('#view-library .mk[data-market="mcp"] .mk-card[data-id="agentferry-browser"]').click();
           const sheet = page.locator("#modal .mk-sheet");

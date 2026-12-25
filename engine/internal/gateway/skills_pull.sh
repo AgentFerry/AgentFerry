@@ -122,7 +122,7 @@ for d in $dirs; do
 done
 IFS=$oldifs
 
-left=$(sed -n 's/^[Xx]-[Mm]agpie-[Ss]kills-[Ll]eft: *//p' "$tmp/head" | tr -d '\r')
+left=$(sed -n 's/^[Xx]-[Aa]gentferry-[Ss]kills-[Ll]eft: *//p' "$tmp/head" | tr -d '\r')
 if [ -n "$left" ]; then
 	echo "too big to pull: $left"
 fi

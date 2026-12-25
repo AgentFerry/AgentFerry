@@ -45,7 +45,7 @@ import (
 // computer's conversations is the slow one.
 const Wait = 2 * time.Minute
 
-// Version is this client's release, sent as X-AgentFerry-Client so the
+// Version is this client's release, sent as X-Agentferry-Client so the
 // server can refuse a client too old for its API. The CLI sets it from
 // the build's version.
 var Version = "dev"
@@ -456,19 +456,19 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 		}
 		req.Header.Set("Accept", "application/json")
 		if Version != "" {
-			req.Header.Set("X-AgentFerry-Client", Version)
+			req.Header.Set("X-Agentferry-Client", Version)
 		}
 		protocol := c.Protocol
 		if protocol <= 0 {
 			protocol = Protocol
 		}
-		req.Header.Set("X-AgentFerry-Protocol", strconv.Itoa(protocol))
+		req.Header.Set("X-Agentferry-Protocol", strconv.Itoa(protocol))
 		feats := c.Features
 		if feats == nil {
 			feats = Features
 		}
-		req.Header.Set("X-AgentFerry-Features", strings.Join(feats, ","))
-		req.Header.Set("X-AgentFerry-Request-Id", reqID)
+		req.Header.Set("X-Agentferry-Features", strings.Join(feats, ","))
+		req.Header.Set("X-Agentferry-Request-Id", reqID)
 		if body != nil {
 			req.Header.Set("Content-Type", "application/json")
 			if compressed {
@@ -535,12 +535,12 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 // noteNegotiation keeps what an answer's headers say the two sides have in
 // common.
 func (c *Client) noteNegotiation(h http.Header) {
-	if v := h.Get("X-AgentFerry-Protocol"); v != "" {
+	if v := h.Get("X-Agentferry-Protocol"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
 			c.Protocol = n
 		}
 	}
-	if vs := h.Values("X-AgentFerry-Features"); vs != nil {
+	if vs := h.Values("X-Agentferry-Features"); vs != nil {
 		c.FeatureKnown = true
 		c.Features = nil
 		for _, f := range strings.Split(strings.Join(vs, ","), ",") {

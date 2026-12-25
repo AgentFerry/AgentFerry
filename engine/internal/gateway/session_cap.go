@@ -28,7 +28,7 @@ import (
 //
 // The conversation is the one agentferry's affinity keeps an account for
 // (affinityID): the agent's own session id (Claude Code's, Codex's
-// session_id, …), else X-AgentFerry-Session, else the hash of how the
+// session_id, …), else X-Agentferry-Session, else the hash of how the
 // conversation opens, which every later turn repeats, so a client that
 // names no session isn't counted once a request. A Claude Code subagent
 // sends its session's id and is its conversation's; a Codex subagent
@@ -263,7 +263,7 @@ func keySessionRoute(r *http.Request, pattern string) bool {
 	case strings.HasSuffix(r.URL.Path, "/count_tokens") || strings.HasSuffix(r.URL.Path, ":countTokens"):
 		return false
 	case realtimeUpgrade(r):
-		return pattern == "GET /v1/realtime" || pattern == "GET /realtime"
+		return pattern == "GET /v1/realtime" || pattern == "GET /realtime" || pattern == "GET "+voiceLivePath
 	case r.Method != http.MethodPost:
 		return false
 	}

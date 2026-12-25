@@ -42,7 +42,7 @@ const providerUsage = `usage:
   agentferry provider show <id>               the same
   agentferry provider add <preset> <key|->    add a preset vendor   e.g. agentferry provider add deepseek sk-… (- reads the key from stdin)
                                           again, it adds another (deepseek-2); k=v pairs too: id, name, header.X-Foo
-  agentferry provider add <name> k=v…         add a custom vendor   k: url, anthropic, responses, gemini, decide, key, models, catalog, icon, header.X-Foo, balance, balance.path, balance.method, balance.token, models.url, media.url, media.api, list, search, user-agent,
+  agentferry provider add <name> k=v…         add a custom vendor   k: url, anthropic, responses, gemini, decide, decisions, key, models, catalog, icon, header.X-Foo, balance, balance.path, balance.method, balance.token, models.url, media.url, media.api, list, search, user-agent,
                                           access.key, access.secret (a Volcengine access key, or a Tencent Cloud SecretId and SecretKey, for its plan's windows;
                                           on Amazon Bedrock an AWS access key, which signs requests in place of an API key),
                                           access.token (a temporary AWS access key's session token)
@@ -51,6 +51,7 @@ const providerUsage = `usage:
                                           quota.<name>.url=… quota.<name>.method=GET|POST quota.<name>.reset=…
                                           quota.<name>.period=day|week|month quota.<name>.models=a,b
                                           quota.<name>.stats=true quota.<name>.alert=80
+                                          quota.<name>.expiring=sum(a.*.expiring) quota.<name>.expires=a.*.expires_at
                                           (an allowance the vendor keeps apart under this key; quota.<name>= with
                                           an empty value removes one)
                                           codex=as-sent sends Codex's Responses requests as Codex sent them
@@ -104,9 +105,10 @@ const providerUsage = `usage:
                                           errors=pass sends the agent its errors as the vendor sent them:
                                           asked once, nothing read into them, no other provider tried;
                                           errors=agentferry, the default, has agentferry handle them
+                                          stream=only always asks the vendor streamed, gathering SSE into
+                                          JSON when a client sends stream:false (for stream-only relays);
                                           stream=off asks the vendor for every reply whole, for a relay
-                                          whose streams hang; agentferry streams it to an agent that asked
-                                          for a stream; stream=on, the default, asks replies streamed
+                                          whose streams hang; stream=on, the default, follows the request
   agentferry provider key <id> <key|->        change the API key (- or --stdin reads it from stdin, out of the shell's history)
   agentferry provider keys <id> [add [key…|-]]   print every key, one a line, or add keys (as words,
                                           or one a line on stdin), to carry them to another agentferry
@@ -115,7 +117,7 @@ const providerUsage = `usage:
   agentferry provider models <id> [ids…]      fetch the vendor's model list, or choose which models to expose:
                                           ids… replace the list, +id adds one, -id takes one out, all: the default,
                                           none: serve none of them, its balance and usage still shown,
-                                          best: only the newest of each family it lists (Opus 5.6 replaces 5.5 once listed),
+                                          best: only the newest of each family it lists (Opus 5.6 replaces 5.5 once listed; Bedrock serves both),
                                           free: only those it lists free, as they change (both fetch its list every 6h)
   agentferry provider refresh <id>            fetch the vendor's model list again (as the app's Fetch models)
   agentferry provider refresh-every <id> [6h|1d|off]
@@ -133,6 +135,10 @@ const providerUsage = `usage:
   agentferry provider account-cap <id> <account> --window <name> [percent|none|default]
                                           a share for one window alone (e.g. "5 hours" 50): none is no cap on it,
                                           default has it follow the account's cap
+  agentferry provider account-cap <id> <account> --window <name> pace|no-pace
+                                          keep a window to its pace, with or without a share: past its first 5%,
+                                          the account stops while more of it is used than its time gone by, and
+                                          goes on once time has caught up (no-pace: no longer)
   agentferry provider account-cap <id> <account> --window <name> --amount <n|off>
                                           a fixed amount of a window counted in a unit (e.g. "Daily credits" 300),
                                           by the vendor's count, spending outside agentferry included
@@ -148,10 +154,12 @@ const providerUsage = `usage:
                                           how much an API key may spend, in USD as the Usage page prices its calls,
                                           a day (the default), a month or in all from now: at it, routing takes the
                                           key for used up and goes on to the other keys and the fallbacks
-  agentferry provider budget <id> [day|week|month <amount>|off]
+  agentferry provider budget <id> [day|week|month <amount>|<n> tokens [--cache-reads]|tokens off|off]
                                           how much a provider of API keys may spend a day, a week or a month, every
-                                          key and model together, in USD (or ¥) as the Usage page prices its calls:
-                                          at one, routing skips the provider until that period renews
+                                          key and model together, in USD (or ¥) as the Usage page prices its calls,
+                                          or how many tokens it may use (100m tokens: uncached input, output and
+                                          cache writes; --cache-reads counts cache reads too), whoever asks: at one,
+                                          routing skips the provider until that period renews
   agentferry provider key-rate <id> [key [rate|default | factor <f>|default]]
                                           the price rate one API key bills at against the official price, as a relay
                                           bills its key groups apart (e.g. 0.5): the Usage page counts that key's calls
@@ -208,6 +216,14 @@ const providerUsage = `usage:
                                           off: one that fails without saying why (a relay's 5xx) doesn't
                                           rest at all, while out of quota, its key refused or rate limited
                                           still rests it
+  agentferry provider agents <id> [all|<agent>,…]
+                                          the agents that alone may use it (claude,codex; agentferry for agentferry's
+                                          own requests), or all: another agent isn't shown its models, and a
+                                          request of its for one goes to the model's fallbacks or is refused
+  agentferry provider limit-rest <id> [both|quota|never]
+                                          what sets a key or account aside: out of quota or rate limited
+                                          (both, the default), only once its quota is used up, so a 429 with
+                                          quota left doesn't, or never; for a provider you added or a plugin's
   agentferry provider limit-rest-cap <id> [5m|30m|2h|1d|default]
                                           the most a key or account sits out once the vendor says it is out of
                                           quota or credit or rate limited, a reset time it names included
@@ -215,10 +231,17 @@ const providerUsage = `usage:
   agentferry provider retry-in-place <id> yes|no
                                           no: the last one left isn't asked again after a 429, a busy moment
                                           or a dropped connection; the agent is told at once (default: yes)
+  agentferry provider retries <id> [count=0..10|default] [on=<codes>|default] [pass=<codes>|default]
+                                          how many times a failed request is asked again, at which status
+                                          codes (429, 500-599), and which go to the agent at once; default:
+                                          as in Settings (#10287)
   agentferry provider listed <id> yes|no      no: its models serve only through routing groups, not in the list
   agentferry provider this-device <id> yes|no
                                           yes: kept on this computer; sync neither sends it out nor lets
                                           another computer's copy replace or remove it
+  agentferry provider report-agents <id> yes|no
+                                          a Remote agentferry: yes lists this computer's connected agents and the
+                                          models they are set to on its Agents page (default: no)
   agentferry provider off|on <id>             switch it off (kept, but no agent or request uses it), or on again
   agentferry provider off <id> --for 1h       switch it off for a while (1h, 1d, 7d, 30d), then on again by itself
   agentferry provider test <id> [--as codex|claude-code] [model…]
@@ -249,6 +272,9 @@ const providerUsage = `usage:
                                     url=https://my-proxy.example.com asks a gateway that answers as Vertex AI does)
        agentferry provider add "My Decider" decide=https://decide.example.com/v1 key=sk-… models=my-decision-model
                                    (a System One API, POST …/systemone: it routes groups, its models are never an agent's)
+       agentferry provider set my-relay decisions=https://api.openai.com/v1
+                                   (OpenAI's Decisions API, POST …/decisions, asked there with its key, chat staying at
+                                    its url; decisions= alone asks it where chat goes again)
        agentferry provider add anthropic sk-… id=anthropic-ws2 name="Anthropic WS2" header.anthropic-workspace-id=wrkspc_…
        agentferry provider set my-relay models.url=https://relay.example.com/api/models catalog=
        agentferry provider set my-relay media.url=https://relay.example.com/v3 media.api=ark
@@ -269,12 +295,17 @@ const providerUsage = `usage:
                                     and web.run's /alpha/search: those go to it as sent, not through agentferry's search)
        agentferry provider add lmstudio address=http://192.168.1.5:1234
        agentferry provider set lmstudio address=192.168.1.5:1234
-                                   (Ollama, LM Studio, oMLX, MLX-Serve or llama.cpp on another port or computer: each
-                                    of its URLs moves there, keeping its path; address= alone puts it back at the default)
+                                   (Ollama, LM Studio, oMLX, MLX-Serve, llama.cpp, GPUStack, Strata or Magnitude on
+                                    another port or computer: each of its URLs moves there, keeping its path; address=
+                                    alone puts it back at the default)
        agentferry provider set ollama unmasked=yes
                                    (Settings' redaction leaves its requests as written, at any address: your call,
                                     so mind a relay that passes them on to a vendor; a subscription or a plugin's
                                     provider too, whose vendor gets them so; never another agentferry)
+       agentferry provider set local-model replay-reasoning=on
+                                   (a Chat upstream gets a conversation's reasoning_content back, for a local
+                                    or relayed thinking model whose host and model aren't known to want it;
+                                    turns that carry no reasoning are not filled with a space)
        agentferry provider set claude fallback-for-others=no
                                    (no other model's fallback, nor a routing group's next after one:
                                     a local model that is down or full doesn't send its requests on to it)
@@ -499,6 +530,7 @@ func models(args []string) error {
 	bad := provider.FileError() // as in providers: said, not "no models yet"
 	var hidden []provider.Entry
 	agentID := ""
+	v1 := advertisedURL() + "/v1"
 	if len(args) > 0 {
 		q := strings.TrimPrefix(args[0], "--agent=")
 		if q == "--agent" && len(args) > 1 {
@@ -509,9 +541,12 @@ func models(args []string) error {
 			return err
 		}
 		agentID = a.ID
+		v1 = a.V1(advertisedURL()) // the address agentferry writes it (#10853)
 		entries, hidden = provider.CatalogFor(agentID)
 	}
-	if _, only := provider.PickedModels(agentID); len(entries) == 0 && agentID != "" && only {
+	if _, only := provider.PickedModels(agentID); len(entries) == 0 && len(hidden) > 0 && len(provider.KeptEntries(agentID)) == len(hidden) {
+		fmt.Println(amber.Render("!"), agentID, "is shown none of them: every provider is kept to other agents", muted.Render("· agentferry provider agents <id> all"))
+	} else if len(entries) == 0 && agentID != "" && only {
 		fmt.Println(amber.Render("!"), agentID, "is shown none of them: it is shown only the models picked for it, and none is", muted.Render("· tick some in its list on the Agents page, or agentferry visible "+agentID+" --show-new"))
 	} else if len(entries) == 0 && agentID != "" {
 		names, _ := provider.VisibleTo(agentID)
@@ -565,7 +600,7 @@ func models(args []string) error {
 			fmt.Println(faint.Render("    agentferry provider models " + p.ID + " +<model> exposes one"))
 		}
 	}
-	fmt.Println(faint.Render("  " + advertisedURL() + "/v1"))
+	fmt.Println(faint.Render("  " + v1))
 	return bad
 }
 
@@ -586,8 +621,9 @@ func notExposed(p provider.Provider) ([]string, string) {
 	why := "not picked"
 	if !p.Picking() && p.BestInFamily {
 		why = "best in family: an older one of its family"
-		// a family past the first 24 is left out whole (#9871)
-		if len(shown) >= 24 && len(catalog.BestInFamily(p.Available())) > len(shown) {
+		// a family past the first 48 is left out whole (#9871,
+		// provider's bestMany)
+		if len(shown) >= 48 && len(p.BestOf(p.Available())) > len(shown) {
 			why += fmt.Sprintf(", or past the first %d", len(shown))
 		}
 	} else if !p.Picking() && p.FreeOnly {
@@ -865,6 +901,10 @@ func providerCmd(args []string) error {
 		return quotaRestCmd(rest)
 	case "rest-cap":
 		return restCapCmd(rest)
+	case "agents":
+		return onlyAgentsCmd(rest)
+	case "limit-rest":
+		return limitRestCmd(rest)
 	case "limit-rest-cap":
 		return limitRestCapCmd(rest)
 	case "retry-in-place":
@@ -887,6 +927,8 @@ func providerCmd(args []string) error {
 			fmt.Printf("%s · the last one left is asked again in place after a 429, a busy moment or a dropped connection (agentferry's own)\n", p.Name)
 		}
 		return nil
+	case "retries":
+		return retriesCmd(rest)
 	case "listed":
 		// no: the provider's models leave the list agents see and serve
 		// only through the routing groups they are in
@@ -925,6 +967,38 @@ func providerCmd(args []string) error {
 		} else {
 			fmt.Println(green.Render("✓"), p.Name, muted.Render("syncs with your other computers"))
 		}
+		return nil
+	case "report-agents":
+		// yes: this computer's connected agents, and the models they are
+		// set to, are told to the Remote agentferry for its Agents page
+		// (#8318; AGI_on_the_way on X: a server with no window has no
+		// other way to turn it on)
+		if len(rest) != 2 || (rest[1] != "yes" && rest[1] != "no") {
+			return fmt.Errorf("agentferry provider report-agents <id> yes|no")
+		}
+		p, err := provider.Find(rest[0])
+		if err != nil {
+			return err
+		}
+		if !p.IsRemoteAgentFerry() {
+			return fmt.Errorf("%s is no Remote agentferry: only another agentferry lists this computer's agents", p.Name)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 2*provider.RemoteAgentReportWait)
+		defer cancel()
+		if rest[1] == "no" {
+			if err := agent.StopReportingAgents(ctx, p.ID); err != nil {
+				fmt.Println(green.Render("✓"), p.Name, muted.Render("no longer told this computer's agents; it couldn't be told to forget them: "+err.Error()))
+				return nil
+			}
+			fmt.Println(green.Render("✓"), p.Name, muted.Render("no longer lists this computer's agents"))
+			return nil
+		}
+		agent.SetReportAgents(p.ID, true)
+		if err := agent.ReportAgentsNow(ctx, p.ID); err != nil {
+			fmt.Println(green.Render("✓"), p.Name, muted.Render("will list this computer's agents once agentferry serve runs and reaches it; now: "+err.Error()))
+			return nil
+		}
+		fmt.Println(green.Render("✓"), p.Name, muted.Render("lists this computer's agents on its Agents page"))
 		return nil
 	case "off", "on":
 		// off: kept with its keys, but agents are given none of its
@@ -997,6 +1071,7 @@ func providerCmd(args []string) error {
 			}
 			groupsByModel := routingGroupsByModel(p.ID)
 			p.Models, p.NoModels, p.BestInFamily, p.FreeOnly = picks, none, best, free
+			p.ByHand = append(p.ByHand, namedPicks(p.ID, picks, rest[1:])...)
 			if err := provider.Save(*p); err != nil {
 				return err
 			}
@@ -1224,6 +1299,10 @@ func showProviderAsking(p provider.Provider, ask bool) error {
 	kv("responses", p.Responses)
 	kv("anthropic", p.Anthropic)
 	kv("gemini", p.Gemini)
+	if p.Decide != p.Chat {
+		kv("decide", p.Decide)
+	}
+	kv("decisions", p.Decisions)
 	if p.Searches {
 		kv("search", "by itself"+muted.Render("  a client's web search goes to it as sent"))
 	}
@@ -1232,6 +1311,17 @@ func showProviderAsking(p provider.Provider, ask bool) error {
 	}
 	if p.PassesErrors() {
 		kv("errors", "pass"+muted.Render("  sent to the agent as the vendor sent them, asked once"))
+	}
+	if p.AsksWhole() {
+		kv("stream", "off"+muted.Render("  replies asked whole and streamed to the agent"))
+	} else if p.AsksStreamOnly() {
+		kv("stream", "only"+muted.Render("  non-streaming requests asked streamed and gathered into JSON"))
+	}
+	if len(p.OnlyAgents) > 0 {
+		kv("agents", strings.Join(p.OnlyAgents, ", ")+muted.Render("  no other agent may use it"))
+	}
+	if v := p.LimitRests(); v != provider.LimitRestBoth {
+		kv("limit-rest", v+muted.Render("  "+limitRestSaid(v)))
 	}
 	if p.AgentFerryUserAgent {
 		kv("user-agent", "agentferry's"+muted.Render("  not the one the agent gave"))
@@ -1242,6 +1332,9 @@ func showProviderAsking(p provider.Provider, ask bool) error {
 			why = "  but masked: no address"
 		}
 		kv("unmasked", "yes"+muted.Render(why))
+	}
+	if p.ReplayReasoning {
+		kv("replay-reasoning", "on"+muted.Render("  a Chat upstream gets the history's reasoning_content back; turns without reasoning stay without it"))
 	}
 	if p.NoStandIn {
 		kv("fallback-for-others", "no"+muted.Render("  never takes another model's request"))
@@ -1429,6 +1522,7 @@ func atAddress(p *provider.Provider, addr string) error {
 func applyPairs(p *provider.Provider, pairs []string) error {
 	workspace := ""
 	quotaEdits := map[string]quotaGroupEdit{}
+	compactionSet, decisionsSet := false, false
 	for _, kv := range pairs {
 		k, v, ok := strings.Cut(kv, "=")
 		if !ok {
@@ -1445,10 +1539,11 @@ func applyPairs(p *provider.Provider, pairs []string) error {
 			p.Vertex = &x
 			continue
 		}
-		if p.IsVertex() && slices.Contains([]string{"chat", "openai", "responses", "anthropic", "decide", "address"}, strings.ToLower(k)) {
+		if p.IsVertex() && slices.Contains([]string{"chat", "openai", "responses", "anthropic", "gemini", "decide", "decisions", "media.url", "address"}, strings.ToLower(k)) {
 			// asked only at the address its project and location make, so
-			// that its Google token goes nowhere else: one given here would
-			// be dropped without a word
+			// that its Google token goes nowhere else: one given here, any
+			// that Save clears for Vertex AI, would be dropped without a
+			// word (gaudimla, #11134)
 			return fmt.Errorf("%s is asked at its Google Cloud project's own address (project= and location= say where), or at url= with an API key", p.Name)
 		}
 		if len(k) > len("quota.") && strings.EqualFold(k[:len("quota.")], "quota.") {
@@ -1483,6 +1578,11 @@ func applyPairs(p *provider.Provider, pairs []string) error {
 			// a System One root (…/systemone is asked under it): the
 			// provider routes groups, its models any name (#647)
 			p.Decide = v
+		case "decisions":
+			// where OpenAI's Decisions API is asked with its key, apart
+			// from Chat's (#5749, #11134); empty is where Chat goes
+			p.Decisions = v
+			decisionsSet = strings.TrimSpace(v) != ""
 		case "workspace":
 			workspace = strings.TrimSpace(v)
 		case "project", "location", "credentials", "impersonate":
@@ -1543,6 +1643,7 @@ func applyPairs(p *provider.Provider, pairs []string) error {
 			p.Catalog = v
 		case "models":
 			p.Models = splitIDs(v, nil)
+			p.ByHand = append(p.ByHand, p.Models...) // named here, listed or not
 		case "website":
 			p.Website = v
 		case "keys":
@@ -1731,21 +1832,25 @@ func applyPairs(p *provider.Provider, pairs []string) error {
 			}
 			p.PassErrors = on
 		case "stream":
-			// off: every reply asked whole, streamed to the agent by
-			// agentferry, for a relay whose streams hang (Jacknam23118929 on
-			// X); on: asked streamed, the default
-			var off bool
+			// only: always ask upstream streamed and gather SSE into JSON
+			// for non-streaming requests (#10980, okerivy); off: every
+			// reply asked whole and streamed to the agent (Jacknam23118929
+			// on X); on/default: follow the request
+			var off, only bool
 			switch strings.ToLower(v) {
 			case "off", "whole", "no":
 				off = true
+			case "only", "stream-only", "always":
+				only = true
 			case "on", "default", "yes":
 			default:
-				return fmt.Errorf("stream=on|off, not %q", v)
+				return fmt.Errorf("stream=on|only|off, not %q", v)
 			}
-			if off && !p.TakesStreamOff() {
+			if (off || only) && !p.TakesStreamOff() {
 				return fmt.Errorf("%s isn't a provider with an API key; stream= is for one", p.Name)
 			}
 			p.StreamOff = off
+			p.StreamOnly = only
 		case "user-agent", "ua":
 			// agent, the default: a request goes with the User-Agent the
 			// agent that sent it gave (#1851); agentferry: agentferry's own. A
@@ -1773,6 +1878,7 @@ func applyPairs(p *provider.Provider, pairs []string) error {
 			}
 			p.Searches = v == "yes"
 		case "compaction":
+			compactionSet = true
 			// native: Codex's compaction_trigger goes to the provider as
 			// Codex sent it, its sealed compaction back to Codex as it
 			// came (#1099); agentferry: agentferry's summary, the default
@@ -1794,6 +1900,19 @@ func applyPairs(p *provider.Provider, pairs []string) error {
 				return fmt.Errorf("unmasked=yes|no, not %q", v)
 			}
 			p.Unredacted = v == "yes"
+		case "replay-reasoning", "replayreasoning":
+			// on: a Chat upstream gets the history's reasoning_content
+			// back even when its host and model aren't known to want it
+			// (provider.ReplayReasoning); a tool turn with no reasoning
+			// still goes without one
+			switch strings.ToLower(v) {
+			case "on", "yes":
+				p.ReplayReasoning = true
+			case "off", "no", "default":
+				p.ReplayReasoning = false
+			default:
+				return fmt.Errorf("replay-reasoning=on|off, not %q", v)
+			}
 		case "image-size", "imagesize":
 			// the long edge every image of a request to it is fitted to
 			// before it is sent (loved0ln on X), off for as they came
@@ -1953,8 +2072,16 @@ func applyPairs(p *provider.Provider, pairs []string) error {
 	if p.Socket != "" && p.Socket != provider.SocketOff && !p.TakesSocket() {
 		return fmt.Errorf("socket=%s: %s has no Responses API of its own to speak a WebSocket to; only ChatGPT or a provider with responses= and a key can", p.Socket, p.Name)
 	}
+	if decisionsSet && !p.TakesDecisions() {
+		// told now that the other pairs are in (url= can make it Azure's):
+		// a sign-in's Save drops it, and the rest are never asked there
+		return fmt.Errorf("decisions=: %s is asked for decisions at its own address; only a provider with an API key takes another, and not Azure, a plugin's or a Remote agentferry", p.Name)
+	}
 	if p.NativeCompaction && !p.CarriesCompaction() {
-		return fmt.Errorf("compaction=native: %s can't carry Codex's own compaction; only a provider with a Responses API (responses=), a ChatGPT account or GitHub Copilot can", p.Name)
+		if compactionSet {
+			return fmt.Errorf("compaction=native: %s can't carry Codex's own compaction; a Responses provider or account must support compaction, and plugins must declare it", p.Name)
+		}
+		p.NativeCompaction = false
 	}
 	if p.NativeFetch && !p.TakesNativeFetch() {
 		return fmt.Errorf("native-fetch=on: %s isn't DeepSeek's own Anthropic API", p.Name)
@@ -2039,6 +2166,10 @@ func setQuotaGroupPair(p *provider.Provider, rest, value string, edits map[strin
 		}
 	case "reset":
 		g.Reset = value
+	case "expiring":
+		g.RunsOut = value
+	case "expires":
+		g.RunsOutAt = value
 	case "period":
 		switch period := strings.ToLower(strings.TrimSpace(value)); period {
 		case "", "day", "week", "month":
@@ -2076,7 +2207,7 @@ func setQuotaGroupPair(p *provider.Provider, rest, value string, edits map[strin
 }
 
 func quotaGroupField(field string) bool {
-	return slices.Contains([]string{"used", "limit", "url", "method", "reset", "period", "models", "stats", "alert"}, strings.ToLower(field))
+	return slices.Contains([]string{"used", "limit", "url", "method", "reset", "expiring", "expires", "period", "models", "stats", "alert"}, strings.ToLower(field))
 }
 
 func quotaGroupText(g provider.QuotaGroup) string {
@@ -2096,6 +2227,9 @@ func quotaGroupText(g provider.QuotaGroup) string {
 	}
 	if g.Period != "" {
 		parts = append(parts, "period "+g.Period)
+	}
+	if g.RunsOut != "" || g.RunsOutAt != "" {
+		parts = append(parts, "expiring "+g.RunsOut+" at "+g.RunsOutAt)
 	}
 	if len(g.Models) > 0 {
 		parts = append(parts, "models "+strings.Join(g.Models, ","))
@@ -2178,12 +2312,22 @@ func ago(t time.Time) string {
 	}
 }
 
-// refreshLive re-fetches the model list of every ready provider not
-// switched off; `agentferry sync` calls it after the catalog download. A list
-// that changed says how, as `agentferry provider <id> models` does.
-func refreshLive(ctx context.Context) {
+// refreshLive is `agentferry sync`: models.dev's catalog, then the model list
+// of every ready provider not switched off (provider.RefreshAll). A list
+// that changed says how, as `agentferry provider <id> models` does, and one
+// that wasn't read says why; its provider keeps the list it had. A catalog
+// that wasn't read is its error, with the lists asked for all the same.
+func refreshLive(ctx context.Context) error {
+	lists, err := provider.RefreshAll(ctx)
+	if err == nil {
+		fmt.Println(green.Render("✓"), "catalog saved to", catalog.CachePath())
+	}
 	var names []string
-	for _, l := range provider.RefreshLists(ctx) {
+	for _, l := range lists {
+		if l.Err != nil {
+			fmt.Fprintf(os.Stderr, "%s %s: its list wasn't read: %v\n", amber.Render("!"), l.ID, termsafe.Text(l.Err.Error()))
+			continue
+		}
 		n := fmt.Sprint(l.Models)
 		if c := l.Change; c != nil && len(c.Added)+len(c.Removed) > 0 {
 			n += " · " + listChangeNote(c)
@@ -2193,6 +2337,10 @@ func refreshLive(ctx context.Context) {
 	if len(names) > 0 {
 		fmt.Println(green.Render("✓"), "model lists:", strings.Join(names, ", "))
 	}
+	if err != nil {
+		return fmt.Errorf("the models.dev catalog wasn't read: %w", err)
+	}
+	return nil
 }
 
 // keyNote says who the gateway takes any key from: this machine (in a
@@ -2269,6 +2417,40 @@ func advertisedURL() string {
 	return gateway.URL()
 }
 
+// printServe prints where `agentferry serve`'s gateway is, its key, and what
+// keeps it from serving well: an unreadable providers file, no models,
+// signed-out agents, agentferry's folder on a network filesystem.
+func printServe() {
+	public := advertisedURL()
+	fmt.Println(green.Render("●"), "agentferry gateway on", bold.Render(gateway.URL()))
+	fmt.Println(muted.Render("  OpenAI  "), public+"/v1/chat/completions", muted.Render("·"), public+"/v1/responses")
+	fmt.Println(muted.Render("  Anthropic"), public+"/v1/messages")
+	fmt.Println(muted.Render("  key     "), gateway.OwnKey(), muted.Render(keyNote()))
+	if l := tlsLine(); l != "" {
+		fmt.Println(l)
+	}
+	for _, l := range shareLines() {
+		fmt.Println(l)
+	}
+	n := len(provider.Catalog())
+	if err := provider.FileError(); err != nil {
+		fmt.Println(amber.Render("!"), err) // served without it, as no providers
+	}
+	if l := netfsLine(); l != "" {
+		fmt.Println(l)
+	}
+	if n == 0 {
+		fmt.Println(amber.Render("!"), "no models yet ·", "agentferry provider add deepseek sk-…")
+	} else {
+		fmt.Printf("  %d models · %s\n", n, muted.Render("agentferry models"))
+	}
+	for _, x := range provider.Excluded() {
+		if x.SignedOut {
+			fmt.Println(amber.Render("!"), x.Agent+":", x.Why)
+		}
+	}
+}
+
 // serve: `agentferry serve` — the gateway alone, in the foreground.
 func serve() error {
 	s := gateway.New()
@@ -2285,31 +2467,7 @@ func serve() error {
 	go agent.KeepAntigravityWSLFollowed(context.Background())
 	// a launch agent an older agentferry wrote, brought up to date (#2961)
 	daemon.Mend()
-	public := advertisedURL()
-	fmt.Println(green.Render("●"), "agentferry gateway on", bold.Render(gateway.URL()))
-	fmt.Println(muted.Render("  OpenAI  "), public+"/v1/chat/completions", muted.Render("·"), public+"/v1/responses")
-	fmt.Println(muted.Render("  Anthropic"), public+"/v1/messages")
-	fmt.Println(muted.Render("  key     "), gateway.OwnKey(), muted.Render(keyNote()))
-	if l := tlsLine(); l != "" {
-		fmt.Println(l)
-	}
-	for _, l := range shareLines() {
-		fmt.Println(l)
-	}
-	n := len(provider.Catalog())
-	if err := provider.FileError(); err != nil {
-		fmt.Println(amber.Render("!"), err) // served without it, as no providers
-	}
-	if n == 0 {
-		fmt.Println(amber.Render("!"), "no models yet ·", "agentferry provider add deepseek sk-…")
-	} else {
-		fmt.Printf("  %d models · %s\n", n, muted.Render("agentferry models"))
-	}
-	for _, x := range provider.Excluded() {
-		if x.SignedOut {
-			fmt.Println(amber.Render("!"), x.Agent+":", x.Why)
-		}
-	}
+	printServe()
 	// an update put in where this runs from is restarted into
 	// (serve_follow.go)
 	ctx, stop := context.WithCancel(context.Background())
@@ -2518,10 +2676,11 @@ func keyLabel(k provider.KeyInfo) string {
 // accountCapCmd shows, or sets with a share or off, the usage cap of a
 // subscription's accounts: the share of each window one is used to at most
 // (provider.AccountCaps); with --window <name>, the share of that window
-// alone (provider.AccountWindowCaps); with --amount too, a fixed amount of
+// alone (provider.AccountWindowCaps), or pace and no-pace, whether it is
+// kept to its pace too (provider.AccountWindowPaces); with --amount too, a fixed amount of
 // that window's own unit, credits or requests (provider.AccountWindowAmounts).
 func accountCapCmd(rest []string) error {
-	usage := fmt.Errorf("agentferry provider account-cap <id> [account [percent|off]]\n       agentferry provider account-cap <id> <account> --window <name> [percent|none|default]\n       agentferry provider account-cap <id> <account> --window <name> --amount <n|off>")
+	usage := fmt.Errorf("agentferry provider account-cap <id> [account [percent|off]]\n       agentferry provider account-cap <id> <account> --window <name> [percent|none|default|pace|no-pace]\n       agentferry provider account-cap <id> <account> --window <name> --amount <n|off>")
 	window, windowSet := "", false
 	amount, amountSet := "", false
 	for i := 0; i < len(rest); i++ {
@@ -2571,7 +2730,14 @@ func accountCapCmd(rest []string) error {
 		}
 	}
 	if len(rest) > 2 {
-		if windowSet {
+		if pace, ok := parseWindowPace(rest[2]); ok {
+			if !windowSet {
+				return fmt.Errorf("a pace is kept window by window: name one with --window, e.g. --window weekly pace")
+			}
+			if err := provider.SetWindowPace(p.ID, rest[1], window, pace); err != nil {
+				return err
+			}
+		} else if windowSet {
 			cap, err := parseWindowCap(rest[2])
 			if err != nil {
 				return err
@@ -2612,7 +2778,7 @@ func accountCapCmd(rest []string) error {
 		caps := p.CapsOf(r)
 		if caps.All > 0 {
 			fmt.Printf("%s · capped at %s%% of each usage window\n", name, provider.FormatCap(caps.All))
-		} else if len(caps.Windows) > 0 || len(caps.Amounts) > 0 {
+		} else if len(caps.Windows) > 0 || len(caps.Amounts) > 0 || len(caps.Paces) > 0 {
 			fmt.Println(name, muted.Render("· no cap on its other windows: used to 100%"))
 		} else {
 			fmt.Println(name, muted.Render("· no cap: used to 100%"))
@@ -2626,6 +2792,9 @@ func accountCapCmd(rest []string) error {
 		}
 		for _, w := range slices.Sorted(maps.Keys(caps.Amounts)) {
 			fmt.Printf("  %s · capped at %s of its unit\n", w, strconv.FormatFloat(caps.Amounts[w], 'f', -1, 64))
+		}
+		for _, w := range slices.Sorted(maps.Keys(caps.Paces)) {
+			fmt.Printf("  %s · kept to its pace\n", w)
 		}
 	}
 	return nil
@@ -2645,6 +2814,18 @@ func parseWindowAmount(s string) (float64, error) {
 	return n, nil
 }
 
+// parseWindowPace reads whether a window is kept to its pace as the CLI
+// takes it; ok is false for any other value.
+func parseWindowPace(s string) (on, ok bool) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "pace":
+		return true, true
+	case "no-pace":
+		return false, true
+	}
+	return false, false
+}
+
 // parseWindowCap reads a window's own share as the CLI takes it: "50",
 // "50%", "99.9", none (off, 100) for no cap on that window, default (-) to
 // follow the account's cap.
@@ -2657,7 +2838,7 @@ func parseWindowCap(s string) (float64, error) {
 	}
 	n, err := provider.ParseCap(s)
 	if err != nil {
-		return 0, fmt.Errorf("a window's cap is a share from %s to %s (percent), with one decimal place at most, none for no cap on it, or default to follow the account's cap, not %q", provider.FormatCap(provider.MinCap), provider.FormatCap(provider.MaxCap), s)
+		return 0, fmt.Errorf("a window's cap is a share from %s to %s (percent), with one decimal place at most, none for no cap on it, default to follow the account's cap, or pace or no-pace to keep it to its pace or not, not %q", provider.FormatCap(provider.MinCap), provider.FormatCap(provider.MaxCap), s)
 	}
 	return n, nil
 }
@@ -2761,8 +2942,8 @@ func accountWeightCmd(rest []string) error {
 	label := accountLabels(*p)
 	for _, r := range refs {
 		name := cmp.Or(label[r], r)
-		if w := p.AccountWeight(r); w > 1 {
-			fmt.Printf("%s · weight %d\n", name, w)
+		if w := p.AccountWeight(r); w != 1 {
+			fmt.Printf("%s · weight %s\n", name, provider.FormatWeight(w))
 		} else {
 			fmt.Println(name, muted.Render("· weight 1"))
 		}
@@ -3058,6 +3239,100 @@ func restCapCmd(rest []string) error {
 	return nil
 }
 
+// onlyAgentsCmd sets or shows the agents a provider is kept to
+// (provider.SetOnlyAgents).
+func onlyAgentsCmd(rest []string) error {
+	const usage = "agentferry provider agents <id> [all|<agent>,…]"
+	if len(rest) < 1 || len(rest) > 1 && strings.HasPrefix(rest[1], "-") {
+		return errors.New(usage)
+	}
+	p, err := provider.Find(rest[0])
+	if err != nil {
+		return err
+	}
+	if len(rest) > 1 {
+		only, err := agentIDsOf(strings.Join(rest[1:], ","))
+		if err != nil {
+			return err
+		}
+		if err := provider.SetOnlyAgents(p.ID, only); err != nil {
+			return err
+		}
+		if p, err = provider.Find(p.ID); err != nil {
+			return err
+		}
+	}
+	if len(p.OnlyAgents) == 0 {
+		fmt.Println(green.Render("✓"), bold.Render(p.ID), muted.Render("every agent may use it"))
+		return nil
+	}
+	fmt.Println(green.Render("✓"), bold.Render(p.ID), strings.Join(p.OnlyAgents, ", "), muted.Render("no other agent may use it"))
+	return nil
+}
+
+// agentIDsOf is the agents named in a comma-separated list by their ids,
+// nil for "all" alone. One agentferry doesn't know is refused: kept to a name
+// misspelled, a provider would serve nobody.
+func agentIDsOf(list string) ([]string, error) {
+	var out []string
+	all := false
+	for _, w := range strings.Split(list, ",") {
+		switch w = strings.TrimSpace(w); {
+		case w == "":
+		case strings.EqualFold(w, "all"):
+			all = true
+		case strings.EqualFold(w, gateway.OwnAgent):
+			out = append(out, gateway.OwnAgent)
+		default:
+			a, err := agent.Find(w)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, a.ID)
+		}
+	}
+	if all && len(out) > 0 {
+		return nil, errors.New("all, or the agents by name, not both")
+	}
+	if !all && len(out) == 0 {
+		return nil, errors.New("which agents? all for every one")
+	}
+	return out, nil
+}
+
+// limitRestCmd sets or shows what a provider's keys and accounts rest for
+// (provider.LimitRests).
+func limitRestCmd(rest []string) error {
+	if len(rest) < 1 || len(rest) > 2 {
+		return fmt.Errorf("agentferry provider limit-rest <id> [both|quota|never]")
+	}
+	p, err := provider.Find(rest[0])
+	if err != nil {
+		return err
+	}
+	if len(rest) > 1 {
+		if err := provider.SetLimitRests(p.ID, strings.ToLower(rest[1])); err != nil {
+			return err
+		}
+		if p, err = provider.Find(p.ID); err != nil {
+			return err
+		}
+	}
+	fmt.Printf("%s · %s\n", p.Name, limitRestSaid(p.LimitRests()))
+	return nil
+}
+
+// limitRestSaid says what a provider's keys and accounts rest for.
+func limitRestSaid(v string) string {
+	switch v {
+	case provider.LimitRestQuota:
+		return "a key or account rests only once its quota is used up: rate limited with quota left, the next request asks it as usual"
+	case provider.LimitRestNever:
+		return "a key or account never rests for a limit: the next request asks it as usual"
+	}
+	return "a key or account rests when it is out of quota or rate limited (agentferry's own)"
+}
+
 // limitRestCapCmd sets or shows the most a provider's keys and accounts
 // sit out for a limit, a time the vendor names included (#1421).
 func limitRestCapCmd(rest []string) error {
@@ -3195,6 +3470,23 @@ func editPicks(p provider.Provider, args []string) ([]string, error) {
 		return nil, fmt.Errorf("that leaves no model exposed · to serve none of %s's models: agentferry provider models %s none; to keep them for routing groups alone: agentferry provider listed %s no", p.Name, p.ID, p.ID)
 	}
 	return picks, nil
+}
+
+// namedPicks are the picks args names, for Provider.ByHand: every id of a
+// whole list, and each +id of a change. Those of them a ChatGPT or Copilot
+// account's list doesn't have are offered as typed (provider.Save), where
+// a pick kept from before is not once the list drops it.
+func namedPicks(pid string, picks, args []string) []string {
+	var out []string
+	for _, a := range args {
+		if len(a) > 1 && a[0] == '+' {
+			a = strings.TrimPrefix(a[1:], pid+"/")
+		}
+		if slices.Contains(picks, a) {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 // routingGroupsByModel records the groups routing to a provider's models
@@ -3409,4 +3701,66 @@ func listChangeNote(c *provider.ListChange) string {
 		return "same as last time"
 	}
 	return strings.Join(parts, " · ")
+}
+
+// retriesCmd shows or sets a provider's own retry rules (#10287, HeavenZhi
+// on X): count= how many times a failed request is asked again, on= the
+// status codes asked again, pass= those handed to the agent at once; each
+// default to go back to Settings'.
+func retriesCmd(rest []string) error {
+	const usage = "agentferry provider retries <id> [count=0..10|default] [on=<codes>|default] [pass=<codes>|default]"
+	if len(rest) < 1 {
+		return errors.New(usage)
+	}
+	p, err := provider.Find(rest[0])
+	if err != nil {
+		return err
+	}
+	count, on, pass := p.RetryCount, p.RetryCodes, p.PassCodes
+	for _, a := range rest[1:] {
+		k, v, ok := strings.Cut(a, "=")
+		v = strings.TrimSpace(v)
+		if v == "default" {
+			v = ""
+		}
+		switch {
+		case !ok:
+			return errors.New(usage)
+		case k == "count" && v == "":
+			count = nil
+		case k == "count":
+			n, err := strconv.Atoi(v)
+			if err != nil {
+				return fmt.Errorf("count is 0 to %d or default, not %q", settings.RetryCountMost, v)
+			}
+			count = &n
+		case k == "on":
+			on = v
+		case k == "pass":
+			pass = v
+		default:
+			return errors.New(usage)
+		}
+	}
+	if err := settings.RetryRulesOK(count, on, pass); err != nil {
+		return err
+	}
+	if len(rest) > 1 {
+		p.RetryCount, p.RetryCodes, p.PassCodes = count, on, pass
+		if err := provider.Save(*p); err != nil {
+			return err
+		}
+	}
+	times := "as in Settings"
+	if count != nil {
+		times = strconv.Itoa(*count)
+	}
+	or := func(s string) string {
+		if s == "" {
+			return "as in Settings"
+		}
+		return s
+	}
+	fmt.Printf("%s · asked again: %s · on: %s · to the agent at once: %s\n", p.Name, times, or(on), or(pass))
+	return nil
 }

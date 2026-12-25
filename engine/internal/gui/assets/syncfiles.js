@@ -102,6 +102,18 @@ window.davForm = function (v) {
   gdFolder.setAttribute("aria-label", t("Folder in My Drive"));
   const gdFolderL = el("div", "sync-gdrive-folder");
   gdFolderL.append(el("span", "", t("Folder in My Drive")), gdFolder);
+  // the User-Agent an S3 or WebDAV server is sent, for one whose key or app
+  // password works only from the app it was made for (zxg1350480 on X,
+  // #11241). Sent only when there is one, or was before
+  const agentRow = (saved, example) => {
+    const i = input(saved || "", example), l = el("div", "sync-user-agent");
+    i.setAttribute("aria-label", t("User-Agent"));
+    l.append(el("span", "", t("User-Agent")), i);
+    return [l, i];
+  };
+  const [bkAgentL, bkAgent] = agentRow(bk.userAgent, "rclone/v1.71.0");
+  const [davAgentL, davAgent] = agentRow(dav.userAgent, "Zotero/8.0");
+  const agentOf = (i, was) => i.value.trim() || was ? { userAgent: i.value.trim() } : {};
   const gdDraw = (waiting) => {
     const who = gdEmail || gdAccount;
     gdWho.textContent = waiting ? t("Finish signing in in the browser") : who ? t("Signed in as {email}", { email: who }) : t("Not signed in");
@@ -200,7 +212,7 @@ window.davForm = function (v) {
   si.onchange = siShow;
   // the agents' own settings files, key by key (library.CollectAgentFiles):
   // off unless picked, and what never goes is said beside it
-  const [afL, af] = tick(t("Agents' own settings: Claude Code, Codex and Pi"), !!v.agentFiles);
+  const [afL, af] = tick(t("Agents' own settings: Claude Code, Codex, Pi and omp"), !!v.agentFiles);
   const afSay = el("div", "hint sync-agentfiles-say", t("Without keys, sign-ins, models or agentferry's own entries. Nothing here is taken out, and a file is copied aside before it changes."));
   const afShow = () => { afSay.hidden = !af.checked; };
   afShow();
@@ -225,8 +237,8 @@ window.davForm = function (v) {
   asDefault.onclick = () => { gitName.value = def.name || ""; gitEmail.value = def.email || ""; defShow(); };
   const what = el("div", "stack");
   what.append(provL, keysL, setL, agentsL, libL, memL);
-  const [adv, advIn] = advFold({ cls: "advanced sync-advanced", editor: true, inner: "stack", open: v.profiles === false || v.skills === false || v.mcp === false || !!v.usage || !!v.signIns || !!v.agentFiles || !!v.providerSettingsHere || !!gh.gitName || !!az.accountKey || !!gdParts?.[2] });
-  advIn.append(commitL, commitSay, azKeyL, gdFolderL, ownL, profL, skL, mcpL, useL, siL, exL, pkL, siSay, afL, afSay, el("div", "hint", t("Usage goes as a file a day: times, tokens, models and costs, never what was said. Turn it on on each computer that shares its own.")));
+  const [adv, advIn] = advFold({ cls: "advanced sync-advanced", editor: true, inner: "stack", open: v.profiles === false || v.skills === false || v.mcp === false || !!v.usage || !!v.signIns || !!v.agentFiles || !!v.providerSettingsHere || !!gh.gitName || !!az.accountKey || !!gdParts?.[2] || !!bk.userAgent || !!dav.userAgent });
+  advIn.append(commitL, commitSay, azKeyL, gdFolderL, bkAgentL, davAgentL, ownL, profL, skL, mcpL, useL, siL, exL, pkL, siSay, afL, afSay, el("div", "hint", t("Usage goes as a file a day: times, tokens, models and costs, never what was said. Turn it on on each computer that shares its own.")));
   const davFields = [...field(t("Address"), url, t("A folder named agentferry is made in it.")),
     ...field(t("User"), user),
     ...field(t("Password"), pass)];
@@ -259,6 +271,8 @@ window.davForm = function (v) {
     for (const x of gdFields) x.hidden = kind !== "drive";
     azKeyL.hidden = kind !== "azure";
     gdFolderL.hidden = kind !== "drive";
+    bkAgentL.hidden = kind !== "s3";
+    davAgentL.hidden = kind !== "webdav";
     commitL.hidden = commitSay.hidden = kind !== "github";
     where.textContent = !active ? ""
       : kind === active ? (other ? t("Syncing here now. The {other} settings are kept, not synced to: pick {other} to see them.", { other }) : t("Syncing here now."))
@@ -296,6 +310,8 @@ window.davForm = function (v) {
       const m = /^s3:\/\/([^/]*)\/?(.*)$/i.exec(s.url);
       bucket.value = m[1]; prefix.value = m[2];
       endpoint.value = s.endpoint || ""; region.value = s.region || ""; keyID.value = s.user || ""; secret.value = s.password || ""; pathStyle.checked = !!s.pathStyle;
+      bkAgent.value = s.userAgent || "";
+      if (bkAgent.value) adv.open = true;
     } else if (kind === "github") {
       const m = /^github:\/\/([^/]+\/[^/]+)\/?(.*)$/i.exec(s.url);
       repo.value = m?.[1] || ""; ghPrefix.value = m?.[2] || ""; branch.value = s.branch || ""; token.value = s.password || "";
@@ -320,7 +336,10 @@ window.davForm = function (v) {
       gdFolder.value = m[2] || "";
       if (gdFolder.value) adv.open = true;
       gdDraw();
-    } else { url.value = s.url; user.value = s.user || ""; pass.value = s.password || ""; }
+    } else {
+      url.value = s.url; user.value = s.user || ""; pass.value = s.password || ""; davAgent.value = s.userAgent || "";
+      if (davAgent.value) adv.open = true;
+    }
     keys.checked = !!s.keys; agents.checked = !!s.agents; lib.checked = !!s.library; mem.checked = !!s.memory; use.checked = !!s.usage; si.checked = !!s.signIns; af.checked = !!s.agentFiles;
     // left out only when the setup says so: one from before the choice syncs them
     prov.checked = s.providers !== false; sets.checked = s.settings !== false; prof.checked = s.profiles !== false;
@@ -386,8 +405,8 @@ window.davForm = function (v) {
       : kind === "drive"
       ? { url: "gdrive://" + (gdEmail || gdAccount) + (gdDir ? "/" + gdDir : ""), ...(gdEmail ? { googleSignIn: gdSignIn } : {}) }
       : kind === "s3"
-      ? { url: "s3://" + b + (p ? "/" + p : ""), user: keyID.value.trim(), password: secret.value, endpoint: endpoint.value.trim(), region: region.value.trim(), pathStyle: pathStyle.checked }
-      : { url: url.value.trim(), user: user.value.trim(), password: pass.value };
+      ? { url: "s3://" + b + (p ? "/" + p : ""), user: keyID.value.trim(), password: secret.value, endpoint: endpoint.value.trim(), region: region.value.trim(), pathStyle: pathStyle.checked, ...agentOf(bkAgent, bk.userAgent) }
+      : { url: url.value.trim(), user: user.value.trim(), password: pass.value, ...agentOf(davAgent, dav.userAgent) };
     // a part left out is said; one synced only when it was left out before,
     // so a setup from before the choice is saved as it was
     const outs = {};
@@ -417,7 +436,7 @@ window.davForm = function (v) {
       refreshAfterSync();
     } catch (e) {
       save.classList.remove("busy");
-      say(e.message);
+      say(t(e.message));
     }
   };
   return ed;
@@ -457,7 +476,7 @@ window.exportForm = function () {
   // sign-ins: off unless picked (qianxunji, curtinp118 on Discord)
   const [siL, si] = tick(t("With the sign-ins: subscription accounts and plugin sign-ins"), false);
   // the agents' own settings: off unless picked, never a key or agentferry's own
-  const [afL, af] = tick(t("With the agents' own settings: Claude Code, Codex and Pi"), false);
+  const [afL, af] = tick(t("With the agents' own settings: Claude Code, Codex, Pi and omp"), false);
   const what = el("div", "stack");
   what.append(keysL, libL, memL, useL, siL, afL);
   // moving the sign-ins a copy can't carry: this computer lets them go
@@ -564,7 +583,7 @@ window.importForm = function () {
       if (r.Library) lines.push(t("Library brought in and written into the agents"));
       if (r.Usage != null) lines.push(t("Usage history: {n} calls added", { n: r.Usage }));
       for (const p of r.LibraryProblems || []) lines.push(t("{agent} couldn't get {what}: {error}", { agent: p.agent, what: p.what, error: p.error }));
-      const ar = r.AgentFiles, agentName = (id) => ({ claude: "Claude Code", codex: "Codex", pi: "Pi" })[id] || state?.agents?.find((a) => a.id === id)?.name || id;
+      const ar = r.AgentFiles, agentName = (id) => ({ claude: "Claude Code", codex: "Codex", pi: "Pi", omp: "omp" })[id] || state?.agents?.find((a) => a.id === id)?.name || id;
       const names = ar?.written?.map(agentName).join(t(", "));
       if (names) lines.push(ar.backup ? t("Agents' settings put in: {names}. The files as they were are in {path}", { names, path: ar.backup }) : t("Agents' settings put in: {names}", { names }));
       else if (ar) lines.push(t("Agents' settings: the same as here"));
@@ -836,4 +855,17 @@ window.askPreviewRows = function (at, v, sub) {
     undo.onclick = () => askUndoSync(v);
     row(t("Undo the last sync"), t("It brought {parts} here {when}. Undo puts back what was here before, on this computer only.", { parts: syncParts(v.applied.parts), when: syncWhen(v.applied.at) }), undo, "sync-undo-row");
   }
+  // how often it syncs by itself, or never: a free 坚果云 account is
+  // allowed only so many requests (#847), and longer intervals save
+  // traffic on metered networks (#10960)
+  const every = v.auto ?? 3;
+  const autoSay = (n) => !n ? t("Off: only Sync now syncs")
+    : n === 60 ? t("Every hour while agentferry runs")
+    : n > 60 && n % 60 === 0 ? t("Every {n} hours while agentferry runs", { n: n / 60 })
+    : t("Every {n} minutes while agentferry runs", { n });
+  const choices = [[0, t("Off")], [3, t("3 min")], [15, t("15 min")], [30, t("30 min")], [60, t("1 hour")], [360, t("6 hours")], [720, t("12 hours")]];
+  row(t("Sync by itself"), autoSay(every),
+    segsSay(segs(choices, every, async (m) => {
+      renderSync(await api("davsync/auto", { minutes: m || -1 }).catch((x) => ({ ...v, error: x.message })));
+    }), choices.map(([m]) => autoSay(m))), "sync-auto-row");
 };

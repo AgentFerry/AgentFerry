@@ -43,7 +43,7 @@ function server(lang, posts) {
       const row = { id, name: b.name, url: "", members: b.members, mode: b.mode || undefined, using: b.members[0] };
       const proxies = cur.proxies.filter((p) => p.id !== id).map((p) => ({ ...p, uses: b.members.includes(p.id) ? [{ where: "group", group: id }] : undefined }));
       cur = { ...cur, proxies: [...proxies, row] };
-      return route.fulfill({ json: cur, headers: { "X-AgentFerry-Proxy": id } });
+      return route.fulfill({ json: cur, headers: { "X-Agentferry-Proxy": id } });
     }
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/usage/quotas") return json([]);

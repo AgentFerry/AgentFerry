@@ -33,7 +33,7 @@ import (
 const GoroutinesPath = "/v1/agentferry/goroutines"
 
 // GoroutineStatsHeader carries GoroutineStats, as JSON, beside the dump.
-const GoroutineStatsHeader = "X-AgentFerry-Goroutine-Stats"
+const GoroutineStatsHeader = "X-Agentferry-Goroutine-Stats"
 
 // GoroutineStats says which process the dump is of.
 type GoroutineStats struct {

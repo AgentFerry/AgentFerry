@@ -18,6 +18,7 @@ import (
 
 	"github.com/agentferry/agentferry/engine/internal/gateway"
 	"github.com/agentferry/agentferry/engine/internal/lazyre"
+	"github.com/agentferry/agentferry/engine/internal/netguard"
 	"github.com/agentferry/agentferry/engine/internal/netproxy"
 	"github.com/agentferry/agentferry/engine/internal/wslrun"
 )
@@ -43,7 +44,7 @@ var reachProbe = realReachProbe
 func realReachProbe(base string) bool {
 	// a certificate agentferry made itself isn't one this computer trusts, and
 	// whether something answers is all that is asked here
-	c := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
+	c := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, DialContext: netguard.Dial(nil)}}
 	res, err := c.Get(strings.TrimSuffix(base, "/") + "/v1/models")
 	if err != nil {
 		return false

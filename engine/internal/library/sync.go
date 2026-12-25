@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -32,9 +33,16 @@ type Result struct {
 	// Gone are, for an update of skills, the ones their sources no longer
 	// have: removed there, not failed (skill_gone.go)
 	Gone []string `json:"gone,omitempty"`
-	// Unimported are, for skills or servers brought in together, the ones
-	// that couldn't be (What is skill:<name> or mcp:<name>)
+	// Warned are, for an update of skills, the ones not updated, or not
+	// added, for the warnings that would bring (skill_update_check.go)
+	Warned []HeldUpdate `json:"warned,omitempty"`
+	// Unimported are, for skills, servers or hooks brought in together,
+	// the ones that couldn't be (What is skill:<name>, mcp:<name> or
+	// hook:<key>)
 	Unimported []Problem `json:"unimported,omitempty"`
+	// Brought is, for hooks brought in from the agents, the library hook
+	// each found one's key is now
+	Brought map[string]string `json:"brought,omitempty"`
 	// Unremoved are, for skills or servers taken out together, the ones
 	// that couldn't be (What is skill:<name> or mcp:<name>)
 	Unremoved []Problem `json:"unremoved,omitempty"`
@@ -78,6 +86,25 @@ type Problem struct {
 	// Own is a skill the agent has a folder of its own for, not the
 	// library's: the page offers to use the library's or keep the agent's
 	Own bool `json:"own,omitempty"`
+	// Unfit is an agent that can't take the item by what it is, not a
+	// write that failed: Claude Desktop off agentferry's gateway and a remote
+	// server, an agent with no SSE and an SSE one, one with no hooks and a
+	// hook. Its item's row says why; the list of what couldn't be written
+	// leaves it out (WaiooT on X: five servers with Claude Desktop ticked
+	// on them read as five failures)
+	Unfit bool `json:"unfit,omitempty"`
+}
+
+// Failed is ps without those an agent can't take by what it is (Unfit):
+// the writes that failed.
+func Failed(ps []Problem) []Problem {
+	out := []Problem{}
+	for _, p := range ps {
+		if !p.Unfit {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 func (r *Result) changed(agent string) {
@@ -88,6 +115,22 @@ func (r *Result) changed(agent string) {
 
 func (r *Result) fail(agent, what string, err error) {
 	r.Problems = append(r.Problems, Problem{Agent: agent, What: what, Error: err.Error()})
+}
+
+// unfit records an agent that can't take what by what it is (Problem.Unfit).
+func (r *Result) unfit(agent, what string, err error) {
+	r.Problems = append(r.Problems, Problem{Agent: agent, What: what, Error: err.Error(), Unfit: true})
+}
+
+// cant records why an agent can't reach a server (mcpFile.supports): unfit,
+// unless it is this computer's WSL that wouldn't start agentferry, which the
+// user mends there (wslUnready).
+func (r *Result) cant(agent, what string, err error) {
+	if errors.As(err, new(wslUnready)) {
+		r.fail(agent, what, err)
+		return
+	}
+	r.unfit(agent, what, err)
 }
 
 // sync writes the library into every agent on this machine.
@@ -139,7 +182,7 @@ func (l *Library) syncMCPOnly() *Result {
 			l.syncMCP(t, b, res)
 		}
 	}
-	l.syncProjects(res)
+	l.syncProjectsWith(res, all, true)
 	res.Backup = b.dir
 	if b.dir != "" {
 		pruneBackups()
@@ -268,29 +311,58 @@ func syncSteps(all, gone []*Target, b *backups, res *Result) []func(*Library) {
 	}
 	// agentferry's copies in a WSL distro no agent there is linked to any more
 	steps = append(steps, func(l *Library) { l.sweepWSLStores(append(slices.Clone(all), gone...), res) })
-	return append(steps, func(l *Library) { l.syncProjects(res) }, func(l *Library) { l.writeSubagentFiles() })
+	return append(steps, func(l *Library) { l.syncProjectsWith(res, all, true) }, func(l *Library) { l.writeSubagentFiles() })
 }
 
-// Sync writes the library into the agents again: after an agent is
-// installed, or a profile brings another library in. agentferry does one at
-// every start, and the Library page waits on the lock for each read and
-// change: held for the whole sync, through every agent's skills, the
-// first operations after opening agentferry took seconds (#1624, Hipple).
-// It lets go after each agent's part, for whatever waits to go first.
-// resyncs are the syncs resync started that haven't ended: a test waits
-// them out before its folder and environment go, or one still writing
-// into .config/agentferry fails its TempDir's removal (#9117)
+// resyncs are the syncs resync started that haven't ended: a command
+// waits them out before it ends (Settled), and a test before its folder
+// and environment go, or one still writing into .config/agentferry fails its
+// TempDir's removal (#9117)
 var resyncs sync.WaitGroup
+
+// resyncFailed is what the last sync resync started couldn't do in the
+// agents' own plugin systems, for Settled to say.
+var (
+	resyncMu     sync.Mutex
+	resyncFailed []Problem
+)
 
 // resync syncs in the background, after what why names
 func resync(why string) {
 	resyncs.Add(1)
 	go func() {
 		defer resyncs.Done()
-		if _, err := Sync(); err != nil {
+		res, err := Sync()
+		var failed []Problem
+		if err != nil {
 			log.Printf("library: syncing after %s: %v", why, err)
+			failed = []Problem{{Agent: "library", What: "sync", Error: err.Error()}}
+		} else {
+			for _, p := range Failed(res.Problems) {
+				if p.What == "plugins" || strings.HasPrefix(p.What, "plugin:") {
+					failed = append(failed, p)
+				}
+			}
 		}
+		resyncMu.Lock()
+		resyncFailed = failed
+		resyncMu.Unlock()
 	}()
+}
+
+// Settled waits for the syncs a change left running, and says what they
+// couldn't install in an agent's own plugin system or take out of it. A
+// command that does its work and ends is to wait for it: ended before,
+// `agentferry library plugin rm` left the plugin in Claude Code's and Codex's
+// plugins until the next sync, for the commands that take it out ran
+// behind it and went with it (ylorn on Discord).
+func Settled() []Problem {
+	resyncs.Wait()
+	resyncMu.Lock()
+	defer resyncMu.Unlock()
+	failed := resyncFailed
+	resyncFailed = nil
+	return failed
 }
 
 // KeyHereChanged gives what the Library wrote with the gateway's key the
@@ -306,6 +378,12 @@ func KeyHereChanged() error {
 	return err
 }
 
+// Sync writes the library into the agents again: after an agent is
+// installed, or a profile brings another library in. agentferry does one at
+// every start, and the Library page waits on the lock for each read and
+// change: held for the whole sync, through every agent's skills, the
+// first operations after opening agentferry took seconds (#1624, Hipple).
+// It lets go after each agent's part, for whatever waits to go first.
 func Sync() (*Result, error) {
 	// a plugin's tools, a server of their own (plugin_tools.go)
 	if _, err := adoptPluginTools(); err != nil {
@@ -326,7 +404,13 @@ func Sync() (*Result, error) {
 			return err
 		}
 		if memo != nil && mu.held == heldAt+1 {
-			l.hashes, l.untouched = memo.hashes, memo.untouched
+			memo.cacheMu.Lock()
+			hashes := memo.hashes
+			memo.cacheMu.Unlock()
+			l.cacheMu.Lock()
+			l.hashes = hashes
+			l.cacheMu.Unlock()
+			l.untouched = memo.untouched
 		}
 		f(l)
 		if err := l.save(); err != nil {
@@ -423,6 +507,15 @@ func (l *Library) syncMCP(t *Target, b *backups, res *Result) {
 		}
 	}
 	hubbed := func(s *Server) bool { return hub != nil && inHub(s, id) }
+	if t.MCP.Format == fmtCodex {
+		hubForms.Lock()
+		if hub != nil && !t.Gone {
+			hubForms.m[t.MCP.Path] = hubForm{t: t, base: strings.TrimRight(gatewayOf(t), "/"), bridged: hub.Command != ""}
+		} else {
+			delete(hubForms.m, t.MCP.Path)
+		}
+		hubForms.Unlock()
+	}
 	var mine []string
 	for _, name := range a.MCP {
 		if s := l.server(name); s != nil && slices.Contains(s.Agents, id) && t.MCP.supports(s) == nil && t.MCP.takes(s) && !hubbed(s) {
@@ -481,11 +574,12 @@ func (l *Library) syncMCP(t *Target, b *backups, res *Result) {
 			}
 			continue
 		}
-		if s != hub {
+		isHub := s == hub
+		if !isHub {
 			s = through(s, base)
 		}
 		if err := t.MCP.supports(s); err != nil {
-			res.fail(id, "mcp:"+s.Name, err)
+			res.cant(id, "mcp:"+s.Name, err)
 			continue
 		}
 		// before side, which names its variables for WSL; an app's own
@@ -500,7 +594,7 @@ func (l *Library) syncMCP(t *Target, b *backups, res *Result) {
 		s = forSerena(s, id)
 		// a server the user keeps direct is started by Codex itself, in
 		// the thread's folder (#4382): agentferry would start it from home
-		if run && s.Hub != HubDirect {
+		if run && s.Hub != HubDirect && !isHub {
 			if via, spec, ok := runVia(s, base); ok {
 				if res.run == nil {
 					res.run = map[string]runSpec{}
@@ -518,6 +612,15 @@ func (l *Library) syncMCP(t *Target, b *backups, res *Result) {
 		// the tools turned off, in the list its entry has of them
 		var off *toolsEdit
 		prev := a.ToolsOff[s.Name]
+		if isHub && t.MCP.Format == fmtCodex && old != nil && !hubShaped(old) {
+			// the router's entry in Codex as the user made it, neither its
+			// address nor `agentferry mcp hub` (hubBridged): theirs, never
+			// written over, while agentferry still has it down as its own
+			mine = append(mine, s.Name)
+			toolsOff[s.Name] = prev
+			startup[s.Name] = wroteOf(a.Startup, a.Calls, s.Name)
+			continue
+		}
 		offMine := prev
 		if how == toolsInEntry {
 			e, m, err := entryToolsEdit(t.MCP, old, prev, s.DisabledTools)
@@ -601,7 +704,11 @@ type AgentView struct {
 	// Covers are the agents plugins add that are this very client
 	// (one_client.go), which the page lists no more: one of them hidden
 	// on the Agents page hides this one
-	Covers   []string `json:"covers,omitempty"`
+	Covers []string `json:"covers,omitempty"`
+	// SharedBy are the detected host agents that read this agent's shared
+	// folder when the agent itself isn't installed (#10798): hiding every
+	// one of them on the Agents page hides this entry in the Library too
+	SharedBy []string `json:"sharedBy,omitempty"`
 	Note     string   `json:"note,omitempty"`
 	NoSSE    bool     `json:"noSSE,omitempty"`
 	NoRemote bool     `json:"noRemote,omitempty"`
@@ -689,6 +796,9 @@ type ServerView struct {
 	// set them up while a Remote agentferry's router is in the Library: the
 	// router gives its copy of them (deadOwn), and its row says so
 	Dead []string `json:"dead,omitempty"`
+	// Past are the agents given it that reach it with no agentferry between
+	// them: its tools' defaults aren't filled in for those (reachesItself)
+	Past []string `json:"past,omitempty"`
 }
 
 // SkillView is a library skill as the page shows it.
@@ -740,6 +850,9 @@ type SkillView struct {
 	// Back are the agents it was brought in from: Remove gives it back
 	// to them as they had it (Skill.Home)
 	Back []string `json:"back,omitempty"`
+	// Calls are skills of its repository it calls that the library
+	// doesn't have, or doesn't give the agents it goes to (skill_calls.go)
+	Calls []CallView `json:"calls,omitempty"`
 }
 
 // View is the Library page.
@@ -778,12 +891,12 @@ type View struct {
 	// has a skill of too, which FoundSkills leaves out (skill_samename.go)
 	SameNameSkills []SameNameSkill `json:"sameNameSkills,omitempty"`
 	// NewFoundSkills are the names of those the page offers to take over
-	// in one click, and TakeOverAgents and TakeOverDirect what each is
-	// given then besides the agents that had it (skill_takeover.go)
+	// in one click, and TakeOverDirect whether each is kept out of the
+	// skill router then; each stays with the agents that had it
+	// (skill_takeover.go)
 	NewFoundSkills []string `json:"newFoundSkills,omitempty"`
 	// FoundSkip are the agents left out of FoundSkills (Library.FoundSkip)
 	FoundSkip      []string `json:"foundSkip,omitempty"`
-	TakeOverAgents []string `json:"takeOverAgents,omitempty"`
 	TakeOverDirect bool     `json:"takeOverDirect,omitempty"`
 	// NewSkills are skills a check found its skills' repositories, or
 	// the folders they were added from, to have beside them since, to
@@ -995,7 +1108,7 @@ func readView(problems []Problem, kind readKind) (*View, error) {
 	}
 	for _, t := range targets {
 		av := AgentView{ID: t.Agent.ID, Name: t.Agent.Name, Icon: t.Agent.Icon, Instructions: t.Instructions, Skills: t.Skills,
-			SkillsAlso: t.SkillsAlso, SameSkills: t.SameSkills, SameMCP: t.SameMCP, Covers: t.Covers, Note: t.Note, MCPVia: t.MCPVia, ProjectSkills: ProjectSkillsDir(t.Agent.ID), ProjectMCP: ProjectMCPFile(t.Agent.ID), ProjectSubagents: ProjectSubagentsDir(t.Agent.ID), ProjectHooks: ProjectHooksFile(t.Agent.ID),
+			SkillsAlso: t.SkillsAlso, SameSkills: t.SameSkills, SameMCP: t.SameMCP, Covers: t.Covers, SharedBy: t.SharedBy, Note: t.Note, MCPVia: t.MCPVia, ProjectSkills: ProjectSkillsDir(t.Agent.ID), ProjectMCP: ProjectMCPFile(t.Agent.ID), ProjectSubagents: ProjectSubagentsDir(t.Agent.ID), ProjectHooks: ProjectHooksFile(t.Agent.ID),
 			ProjectInstructions: ProjectInstrFile(t.Agent.ID),
 			ProjectOff:          slices.Contains(projectOffAgents, t.Agent.ID), ProjectSkillOff: slices.Contains(projectSkillOffAgents, t.Agent.ID),
 			ProjectNoSSE: ProjectNoSSE(t.Agent.ID)}
@@ -1106,6 +1219,10 @@ func readView(problems []Problem, kind readKind) (*View, error) {
 		return m
 	}
 	bridged := slices.ContainsFunc(l.MCP, func(s *Server) bool { return s.Bridge != "" })
+	onHub := map[string]bool{}
+	for _, a := range v.Agents {
+		onHub[a.ID] = l.MCPHub && a.Hub == "on"
+	}
 	for _, s := range l.MCP {
 		// one on no agent yet has none, not null, for the page to look in
 		if s.Agents == nil {
@@ -1128,6 +1245,9 @@ func readView(problems []Problem, kind readKind) (*View, error) {
 						sv.Problems = map[string]string{}
 					}
 					sv.Problems[t.Agent.ID] = err.Error()
+				}
+				if reachesItself(s, t, onHub[t.Agent.ID], sv.SignIn != nil && sv.SignIn.SignedIn) {
+					sv.Past = append(sv.Past, t.Agent.ID)
 				}
 			}
 		}
@@ -1193,8 +1313,10 @@ func readView(problems []Problem, kind readKind) (*View, error) {
 			// says it came from (#4645)
 			sv.Origin = o.String()
 		}
-		if m, ok := readMeta(skillDir(s.Name)); ok {
+		if b, err := os.ReadFile(filepath.Join(skillDir(s.Name), "SKILL.md")); err == nil {
+			m := parseMeta(b)
 			sv.Description, sv.Manual, sv.FrontmatterError = m.Description, m.Manual, m.FrontmatterError
+			sv.Calls = l.callViews(s, b)
 		} else {
 			sv.Missing = true
 		}
@@ -1233,7 +1355,7 @@ func readView(problems []Problem, kind readKind) (*View, error) {
 	v.FoundSkills = foundSkills(l)
 	v.SameNameSkills = sameNameSkills(l)
 	v.NewFoundSkills = l.newFound(v.FoundSkills)
-	v.TakeOverAgents, v.TakeOverDirect = l.takeOverDefaults()
+	v.TakeOverDirect = l.takeOverDirect()
 	return v, nil
 }
 
@@ -1265,6 +1387,9 @@ func SaveServer(old string, s Server) (*Result, error) {
 			// the tools turned off stay, the editor not sending them
 			if s.DisabledTools == nil {
 				s.DisabledTools = l.MCP[i].DisabledTools
+			}
+			if s.ToolDefaults == nil {
+				s.ToolDefaults = l.MCP[i].ToolDefaults
 			}
 			// so do the accounts, which have calls of their own
 			if s.Accounts == nil && s.Account == "" {
@@ -1377,8 +1502,9 @@ func serversAgents(names, agents []string, on bool) (*Result, error) {
 // supports it, a stopped distro's by what agentferry last knew of them, and
 // one on another computer (remote_agents.go) any the router serves.
 type reach struct {
-	mcp    map[string]*mcpFile
-	shapes map[string]*shape
+	mcp     map[string]*mcpFile
+	targets map[string]*Target
+	shapes  map[string]*shape
 	// away are the agents on another computer syncing this library
 	// (elsewhere.go), in shapes: a server kept to this one (Local) never
 	// reaches them
@@ -1389,10 +1515,18 @@ type reach struct {
 	hubReady map[string]bool
 }
 
+func (r reach) hidden(id string, hidden []string) bool {
+	if t := r.targets[id]; t != nil {
+		return hiddenTarget(t, hidden)
+	}
+	return slices.Contains(hidden, id)
+}
+
 func reachNow(l *Library) reach {
-	r := reach{mcp: map[string]*mcpFile{}, shapes: map[string]*shape{}, away: map[string]bool{}, hub: l.MCPHub, hubReady: map[string]bool{}}
+	r := reach{mcp: map[string]*mcpFile{}, targets: map[string]*Target{}, shapes: map[string]*shape{}, away: map[string]bool{}, hub: l.MCPHub, hubReady: map[string]bool{}}
 	ts, asleep := targetsAsleep(false)
 	for _, t := range ts {
+		r.targets[t.Agent.ID] = t
 		if t.MCP != nil {
 			r.mcp[t.Agent.ID] = t.MCP
 			r.order = append(r.order, t.Agent.ID)

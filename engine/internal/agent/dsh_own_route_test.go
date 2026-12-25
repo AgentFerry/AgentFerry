@@ -236,9 +236,9 @@ func TestDshOnlyOurRouteByMark(t *testing.T) {
 	for raw, want := range map[string]bool{
 		"llm-pi-ai:\n  providers:\n    agentferry:\n      apiKeyEnv: AGENTFERRY_GATEWAY_KEY\n      baseURL: http://127.0.0.1:17625/v1\n":           true,
 		"llm-pi-ai:\n  providers:\n    agentferry-gateway:\n      apiKeyEnv: AGENTFERRY_GATEWAY_KEY\n      baseURL: http://127.0.0.1:17625/v1\n":   true,
-		"llm-pi-ai:\n  providers:\n    agentferry:\n      api: openai-responses\n":                                                            true,
+		"llm-pi-ai:\n  providers:\n    agentferry:\n      api: openai-responses\n":                                                                 true,
 		"llm-pi-ai:\n  providers:\n    agentferry:\n      apiKeyEnv: AGENTFERRY_API_KEY\n      baseURL: http://nas.lan:17625/v1\n":                 false,
-		"llm-pi-ai:\n  providers:\n    agentferry:\n      baseURL: http://nas.lan:17625/v1\n":                                                  false,
+		"llm-pi-ai:\n  providers:\n    agentferry:\n      baseURL: http://nas.lan:17625/v1\n":                                                      false,
 		"llm-pi-ai:\n  providers:\n    agentferry-gateway:\n      apiKeyEnv: AGENTFERRY_GATEWAY_API_KEY\n      baseURL: http://nas.lan:17625/v1\n": false,
 	} {
 		if got := dshOnlyOurRoute([]byte(raw)); got != want {

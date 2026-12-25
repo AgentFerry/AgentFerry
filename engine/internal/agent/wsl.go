@@ -2,16 +2,19 @@ package agent
 
 import (
 	"bufio"
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/netip"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -78,6 +81,12 @@ type place struct {
 	// gen: a place made for a headless generation (gen.go), whose files
 	// go to another computer
 	gen bool
+	// held is what the change going on there does to the stash, kept until
+	// its file is written (once); nil with none
+	held *heldStash
+	// drafts are the files that change is made in, their text in memory
+	// (edit.Once) to their path
+	drafts map[string]string
 }
 
 func here(home string) place { return place{home: home} }
@@ -896,16 +905,24 @@ var wslKinds = []wslKind{
 	{id: "antigravity", name: "Antigravity", file: ".antigravity-server/bin/*/language_server", in: antigravityIn,
 		restart: newNotice("{agent} in WSL {distro} reads its gateway as its language server starts there — restart Antigravity, still in WSL mode, to use agentferry's models."),
 		asleep: func(key string) func(map[string]string) []Option {
-			if key != "effort" {
-				return nil
-			}
-			// the live one's asks the distro's files whether it is wired
-			return func(cur map[string]string) []Option {
-				if !prefixed(cur["model"]) {
-					return nil
+			// the live one's ask the distro's files whether it is wired
+			switch key {
+			case "effort":
+				return func(cur map[string]string) []Option {
+					if !prefixed(cur["model"]) {
+						return nil
+					}
+					return pickedEfforts("antigravity")
 				}
-				return pickedEfforts("antigravity")
+			case "flash", "flashlite":
+				return func(cur map[string]string) []Option {
+					if !prefixed(cur["model"]) {
+						return nil
+					}
+					return withVia(nil, "antigravity", agentferryID+"/")
+				}
 			}
+			return nil
 		}},
 	// Block's goose, by its folder alone: a goose command may be pressly's
 	// database migration tool
@@ -1212,17 +1229,26 @@ func wslAgent(k wslKind, d distro) *Agent {
 	}
 	// what a set leaves is kept at once, in case the distro stops before
 	// the next look
+	kept := func(set func(string) error) func(string) error {
+		if set == nil {
+			return nil
+		}
+		return func(v string) error {
+			err := set(v)
+			for _, g := range a.Fields {
+				g.Get()
+			}
+			wslSave()
+			return err
+		}
+	}
 	for i := range a.Fields {
 		f := &a.Fields[i]
-		if set := f.Set; set != nil {
-			f.Set = func(v string) error {
-				err := set(v)
-				for _, g := range a.Fields {
-					g.Get()
-				}
-				wslSave()
-				return err
-			}
+		f.Set, f.Back = kept(f.Set), kept(f.Back)
+	}
+	if whole := a.whole; whole != nil {
+		a.whole = func(do func(in *Agent) error) error {
+			return kept(func(string) error { return whole(do) })("")
 		}
 	}
 	return a
@@ -1239,9 +1265,15 @@ func unreached(a *Agent, err error) *Agent {
 		if a.Fields[i].Set != nil {
 			a.Fields[i].Set = func(string) error { return err }
 		}
+		if a.Fields[i].Back != nil {
+			a.Fields[i].Back = func(string) error { return err }
+		}
 	}
 	if a.Sync != nil {
 		a.Sync = func() error { return err }
+	}
+	if a.whole != nil {
+		a.whole = func(func(in *Agent) error) error { return err }
 	}
 	return a
 }
@@ -1577,6 +1609,23 @@ var wslRun = func(timeout time.Duration, args ...string) ([]byte, error) {
 	// one that says WSL must be updated isn't run again for hours
 	proc.WSLSaid(out, err)
 	return out, err
+}
+
+// wslRunTo is wslRun, with what wsl.exe prints told to w as it comes.
+func wslRunTo(timeout time.Duration, w io.Writer, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := proc.CommandContext(ctx, "wsl.exe", args...)
+	cmd.Env = append(os.Environ(), "WSL_UTF8=1")
+	var out, errOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = io.MultiWriter(&out, w), &errOut
+	err := cmd.Run()
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		ee.Stderr = errOut.Bytes() // as cmd.Output() keeps it
+	}
+	proc.WSLSaid(out.Bytes(), err)
+	return out.Bytes(), err
 }
 
 // wslRootWait is how long wslRoot waits for Windows to open a distro's
@@ -2632,6 +2681,9 @@ var wslViaCandidates = func() []string {
 // another process looks for new vias every 3s. A var for the tests.
 var wslViaListening = func(ip string) bool {
 	addr := net.JoinHostPort(ip, gateway.Port())
+	if netguard.Held(addr) != nil {
+		return false
+	}
 	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(250 * time.Millisecond) {
 		if c, err := net.DialTimeout("tcp", addr, time.Second); err == nil {
 			c.Close()

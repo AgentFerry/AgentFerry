@@ -84,7 +84,7 @@ A key held to some models is listed those alone. Requests go to
 ## GET /v1/agentferry/route
 
 Where a session's latest turn went: name the session with `?session=<id>`
-or an `X-AgentFerry-Session: <id>` header. Send the same `X-AgentFerry-Session`
+or an `X-Agentferry-Session: <id>` header. Send the same `X-Agentferry-Session`
 header on your own model requests to give them a session; an agent's own
 session header (Claude Code's, Codex's…) counts too. It answers before the
 reply's first token. `after=<seq>&wait=<seconds>` waits, up to 60 seconds,

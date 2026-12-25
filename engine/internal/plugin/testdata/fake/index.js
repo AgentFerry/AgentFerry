@@ -238,6 +238,9 @@ export const FakePlugin = async ({ client, agentferry }) => ({
     // tools in place, as Anthropic's API does (#7350)
     if (process.env.FAKE_DEFERRED) cfg.provider[ID].deferredTools = true
     // $FAKE_PASSTHROUGH: the provider wants the agent's request as sent
+    if (process.env.FAKE_COMPACTION) cfg.provider[ID].compaction = true
+    // $FAKE_SEALS: its upstream seals Codex's subagent tasks (#10456)
+    if (process.env.FAKE_SEALS) cfg.provider[ID].seals = true
     if (process.env.FAKE_PASSTHROUGH) cfg.provider[ID].passthrough = true
     // $FAKE_DECIDE: the provider serves a decision API too (#1514), asked
     // at its base /systemone through the loader's fetch: fake-clef is a
@@ -278,6 +281,8 @@ export const FakePlugin = async ({ client, agentferry }) => ({
   },
   auth: {
     provider: ID,
+    // FAKE_KEYSURL: the page its keys are made on (keysUrl, agentferry's own)
+    keysUrl: process.env.FAKE_KEYSURL,
     single: process.env.FAKE_KEYLESS === "1",
     // FAKE_USAGE_CMD_ONLY: the usage hook takes usageCmdOnly, as agy-cli's
     // declares it (#9577)
@@ -298,7 +303,13 @@ export const FakePlugin = async ({ client, agentferry }) => ({
         // and Kiro's plugins sign in
         // $FAKE_SIGNIN: the sign-in asks the vendor there, as a device
         // sign-in asks for its code and trades it for the tokens (#1663)
-        authorize: async (inputs) => process.env.FAKE_LOOPBACK ? loopbackSignIn(inputs) : (process.env.FAKE_SIGNIN && (await fetch(process.env.FAKE_SIGNIN + "/device").catch(() => {})), {
+        // team "keep": a sign-in again that changes one field of the
+        // account's saved sign-in (agentferry's ctx.account) and keeps the rest
+        authorize: async (inputs, ctx) => inputs?.team === "keep" ? {
+          url: "",
+          method: "auto",
+          callback: async () => (ctx?.account ? { ...ctx.account, type: "success", web: "fresh-web" } : { type: "failed", error: "no account to keep" }),
+        } : process.env.FAKE_LOOPBACK ? loopbackSignIn(inputs) : (process.env.FAKE_SIGNIN && (await fetch(process.env.FAKE_SIGNIN + "/device").catch(() => {})), {
           url: "https://fake.invalid/auth?where=" + inputs.where,
           instructions: "Paste the code",
           method: "code",
@@ -453,10 +464,12 @@ export const FakePlugin = async ({ client, agentferry }) => ({
           { name: "5 hours", used: full ? 100 : 25, resetsAt: born + 3600e3, span: 5 * 3600, models: ["fake-claude"] },
           // 80 of its credits are lost in two days, after it resets (#2265)
           { name: "Week", used: 10, resetsAt: Math.floor(born / 1000) + 86400, span: 7 * 86400, amount: 120, limit: 1200, unit: "credits",
-            runsOutAt: Math.floor(born / 1000) + 2 * 86400, runsOut: 80 },
+            runsOutAt: Math.floor(born / 1000) + 2 * 86400, runsOut: 80,
+            // begun as the vendor says, not a span before its reset
+            startsAt: Math.floor(born / 1000) - 3 * 86400 },
           // a run-out the host can't read is not told; what outlasts the
           // reset is passed on (plugins#1731), and that it was given free
-          { name: "Extra", used: 250, display: "$2.50", aside: true, runsOutAt: "not a date", runsOut: "12", outlasts: 7, free: true },
+          { name: "Extra", used: 250, display: "$2.50", aside: true, startsAt: "not a date", runsOutAt: "not a date", runsOut: "12", outlasts: 7, free: true },
         ],
       }
     },

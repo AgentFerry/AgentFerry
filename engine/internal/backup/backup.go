@@ -97,6 +97,11 @@ type Bundle struct {
 	// GroupOrder is the order the user put the routing groups in (#779),
 	// by id; none from a agentferry before it, or when never arranged.
 	GroupOrder []string `json:"groupOrder,omitempty"`
+	// AutoGroups are the user's choices about the groups agentferry finds
+	// (provider.AutoGroupChoices): off, of one provider too, the
+	// providers kept out. Nil from a agentferry before them, which leaves the
+	// choices where it is put back as they are.
+	AutoGroups *provider.AutoGroupChoices `json:"autoGroups,omitempty"`
 	// Plugins are the OpenCode plugins and middlewares added from npm or
 	// git (provider.Carried), installed where the backup is put back:
 	// the providers they serve come with them. Their sign-ins don't, as a
@@ -124,7 +129,8 @@ type Bundle struct {
 	// what is there. Nil when left out, and from a agentferry before it.
 	Usage *Usage `json:"usage,omitempty"`
 	// AgentFiles are the agents' own settings (Claude Code's
-	// settings.json, Codex's config.toml, Pi's settings.json), key by key,
+	// settings.json, Codex's config.toml, Pi's settings.json, omp's
+	// config.yml), key by key,
 	// with agentferry's own keys, the Library's and every secret left out
 	// (library.CollectAgentFiles): only when the user asked for them
 	// (WithAgentFiles). Nil otherwise, and from a agentferry before them.
@@ -281,6 +287,11 @@ func Collect(keys bool, app string) (Bundle, error) {
 	if b.GroupOrder, err = provider.StoredGroupOrder(); err != nil {
 		return b, err
 	}
+	auto, err := provider.StoredAutoGroupChoices()
+	if err != nil {
+		return b, err
+	}
+	b.AutoGroups = &auto
 	if keys {
 		access.MigrateLegacyLANKeyBestEffort()
 		if _, err := os.Stat(access.Path()); err == nil {
@@ -402,7 +413,7 @@ func Collect(keys bool, app string) (Bundle, error) {
 func Secret(name string) bool { return provider.SecretHeader(name) }
 
 func withoutKeys(p provider.Provider) provider.Provider {
-	p.Key, p.KeyName, p.Keys, p.KeyProtocol, p.KeyWeight, p.KeyPlan = "", "", nil, "", 0, ""
+	p.Key, p.KeyName, p.Keys, p.KeyProtocol, p.KeyWeight, p.KeyWeightTenths, p.KeyPlan = "", "", nil, "", 0, 0, ""
 	p.BalanceToken, p.KeyBalanceAuth, p.KeyAccessKeys = "", nil, nil
 	p.AccessKeyID, p.SecretAccessKey, p.SessionToken = "", "", ""
 	if len(p.Headers) > 0 {
@@ -683,6 +694,11 @@ func Restore(b Bundle, parts Parts) (Result, error) {
 		}
 		if err := provider.MirrorGroupOrder(b.GroupOrder); err != nil {
 			return r, err
+		}
+		if b.AutoGroups != nil {
+			if err := provider.MirrorAutoGroupChoices(*b.AutoGroups); err != nil {
+				return r, err
+			}
 		}
 		if b.Searches != nil {
 			if err := provider.RestoreSearchAPIs(*b.Searches); err != nil {

@@ -111,29 +111,32 @@ func markSolid(img image.Image) bool {
 	b := img.Bounds()
 	alpha := func(x, y int) uint8 { return color.NRGBAModel.Convert(img.At(x, y)).(color.NRGBA).A }
 	x0, y0, x1, y1 := b.Max.X, b.Max.Y, b.Min.X, b.Min.Y
+	var ink int
+	var strong uint8
 	for y := b.Min.Y; y < b.Max.Y; y++ {
 		for x := b.Min.X; x < b.Max.X; x++ {
-			if alpha(x, y) > 0 {
+			if a := alpha(x, y); a > 0 {
 				x0, y0, x1, y1 = min(x0, x), min(y0, y), max(x1, x), max(y1, y)
+				if a > 128 {
+					ink++
+				}
+				if a > strong {
+					strong = a
+				}
 			}
 		}
 	}
 	if x1 < x0 || y1 < y0 {
 		return false
 	}
-	k := float64(x1-x0+1) / 31 // the mark is 31 units wide
-	ox, oy := float64(x0)-9*k, float64(y0)-6*k
-	at := func(u, v float64) uint8 {
-		x, y := int(ox+u*k), int(oy+v*k)
-		if x < b.Min.X || x >= b.Max.X || y < b.Min.Y || y >= b.Max.Y {
-			return 0
-		}
-		return alpha(x, y)
-	}
-	if at(12, 22) < 200 || at(12, 34) < 200 || at(36, 22) < 80 {
+	w, h := x1-x0+1, y1-y0+1
+	// the mark fills most of its square and keeps a solid core and a
+	// recognisable silhouette (not a thin frame, not a solid tile)
+	if w < b.Dx()*6/10 || h < b.Dy()*5/10 || strong < 200 {
 		return false
 	}
-	return b.Dx() < 24 || at(20, 15) < 100
+	ratio := float64(ink) / float64(w*h)
+	return ratio > 0.10 && ratio < 0.45
 }
 
 // The portal's color-scheme: 1 prefers dark, 2 light, 0 neither; Read

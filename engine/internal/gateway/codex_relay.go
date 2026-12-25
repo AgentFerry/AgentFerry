@@ -144,7 +144,7 @@ func relayRefuses(r *http.Request, body []byte) string {
 		return AccountHeader + " names one of agentferry's Codex accounts, and agentferry isn't running. Open agentferry to go on with this thread."
 	}
 	if masking.Wanted(settings.Shared()) {
-		return "agentferry isn't running, and Settings › Privacy masks what is sent: this turn is not sent unmasked. Open agentferry to go on with this thread."
+		return "agentferry isn't running, and Settings › Privacy & Security masks what is sent: this turn is not sent unmasked. Open agentferry to go on with this thread."
 	}
 	return ""
 }

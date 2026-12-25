@@ -196,7 +196,9 @@ function buildMacOS() {
   cpSync(path.join(engineDir, "THIRD_PARTY_NOTICES"), path.join(resources, "THIRD_PARTY_NOTICES"));
   const plist = readFileSync(path.join(engineDir, "build", "darwin", "Info.plist"), "utf8").replaceAll("@VERSION@", version);
   writeFileSync(path.join(app, "Contents", "Info.plist"), plist);
-  run("ditto", ["-c", "-k", "--keepParent", app, path.join(releaseDir, `agentferry-macos-${arch}.zip`)]);
+  // --norsrc: macOS 26's signing leaves com.apple.provenance xattrs that
+  // ditto would carry as ._ AppleDouble entries a delta Tree rejects
+  run("ditto", ["-c", "-k", "--norsrc", "--keepParent", app, path.join(releaseDir, `agentferry-macos-${arch}.zip`)]);
   rmSync(app, { recursive: true, force: true });
 }
 

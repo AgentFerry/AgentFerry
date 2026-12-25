@@ -19,7 +19,7 @@ func hearCall(h http.Handler, ref, tok string, audio []byte, hdr ...string) (int
 	r := httptest.NewRequest(http.MethodPost, ArtifactPagePath+ref+"/_api/dictation", bytes.NewReader(audio))
 	r.RemoteAddr, r.Host = "127.0.0.1:50001", "127.0.0.1:17625"
 	r.Header.Set("Content-Type", "audio/webm;codecs=opus")
-	r.Header.Set("X-AgentFerry-Token", tok)
+	r.Header.Set("X-Agentferry-Token", tok)
 	for i := 0; i+1 < len(hdr); i += 2 {
 		switch hdr[i] {
 		case "RemoteAddr":
@@ -58,7 +58,7 @@ func TestArtifactDictationHearsAPhrase(t *testing.T) {
 	h, sc := hearUp(t)
 	id := publishFor(t, h, map[string]any{"dictation": map[string]any{}})
 	tok := shellTokenOf(t, h, id)
-	code, body, ec := hearCall(h, id, tok, voice, "X-AgentFerry-Language", "es-MX", "X-AgentFerry-Version", "1")
+	code, body, ec := hearCall(h, id, tok, voice, "X-Agentferry-Language", "es-MX", "X-Agentferry-Version", "1")
 	var out struct{ Text string }
 	if code != 200 || json.Unmarshal(body, &out) != nil || out.Text != "Hello from the agentferry." {
 		t.Fatalf("%d %s %s", code, ec, body)
@@ -108,13 +108,13 @@ func TestArtifactDictationRefuses(t *testing.T) {
 		{"no token", id, "", voice, nil, 403, "not_granted"},
 		{"another artifact's shell", plain, tok, voice, nil, 403, "not_granted"},
 		{"a version without dictation", plain, shellTokenOf(t, h, plain), voice, nil, 403, "not_granted"},
-		{"a version that isn't there", id, tok, voice, []string{"X-AgentFerry-Version", "9"}, 403, "not_granted"},
+		{"a version that isn't there", id, tok, voice, []string{"X-Agentferry-Version", "9"}, 403, "not_granted"},
 		{"not audio", id, tok, voice, []string{"Content-Type", "text/plain"}, 400, "invalid_argument"},
 		{"a type no recorder makes", id, tok, voice, []string{"Content-Type", "audio/flac"}, 400, "invalid_argument"},
 		{"empty", id, tok, nil, nil, 400, "invalid_argument"},
 		{"over 8 MiB", id, tok, big, nil, 400, "invalid_argument"},
-		{"a language that isn't one", id, tok, voice, []string{"X-AgentFerry-Language", "spanish"}, 400, "invalid_argument"},
-		{"a language with a header in it", id, tok, voice, []string{"X-AgentFerry-Language", "es\r\nX: y"}, 400, "invalid_argument"},
+		{"a language that isn't one", id, tok, voice, []string{"X-Agentferry-Language", "spanish"}, 400, "invalid_argument"},
+		{"a language with a header in it", id, tok, voice, []string{"X-Agentferry-Language", "es\r\nX: y"}, 400, "invalid_argument"},
 		{"another computer", id, tok, voice, []string{"RemoteAddr", "192.168.1.9:50001"}, 403, ""},
 		{"a rebound name", id, tok, voice, []string{"Host", "evil.example:17625"}, 403, ""},
 		{"no artifact", "nope", tok, voice, nil, 404, "unavailable"},
@@ -139,7 +139,7 @@ func TestArtifactDictationRefuses(t *testing.T) {
 		r := httptest.NewRequest(http.MethodPost, ArtifactPagePath+id+"/_api/dictation", bytes.NewReader(voice))
 		r.RemoteAddr, r.Host = "127.0.0.1:50001", "127.0.0.1:17625"
 		r.Header.Set("Content-Type", "audio/ogg")
-		r.Header.Set("X-AgentFerry-Token", tok)
+		r.Header.Set("X-Agentferry-Token", tok)
 		h.ServeHTTP(w, r)
 		if i <= 2 && w.Code != 200 || i == 3 && (w.Code != 429 || w.Header().Get("Retry-After") == "" || !strings.Contains(w.Body.String(), "rate_limited")) {
 			t.Fatalf("piece %d: %d %s", i, w.Code, w.Body)
@@ -156,7 +156,7 @@ func TestArtifactDictationNoModel(t *testing.T) {
 	noAgents(t)
 	h := artifacts(t)
 	id := publishFor(t, h, map[string]any{"dictation": map[string]any{}})
-	code, body, ec := hearCall(h, id, shellTokenOf(t, h, id), voice, "X-AgentFerry-Version", strconv.Itoa(1))
+	code, body, ec := hearCall(h, id, shellTokenOf(t, h, id), voice, "X-Agentferry-Version", strconv.Itoa(1))
 	if code != 503 || ec != "unavailable" || !strings.Contains(string(body), "speech-to-text model") {
 		t.Fatalf("%d %q %s", code, ec, body)
 	}

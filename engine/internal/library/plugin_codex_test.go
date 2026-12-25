@@ -154,7 +154,7 @@ func TestPluginCodexNowledgeMem(t *testing.T) {
 		return
 	}
 	run := exec.Command(sh, "-c", got["SessionStart"][0])
-	run.Env = append(os.Environ(), "PATH="+filepath.Dir(py)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	run.Env = append(os.Environ(), "PATH="+hookPath(py))
 	out, err := run.CombinedOutput()
 	if s := strings.TrimSpace(string(out)); err != nil || s != root+"|"+data {
 		t.Errorf("session start printed %q (%v), want %q", s, err, root+"|"+data)

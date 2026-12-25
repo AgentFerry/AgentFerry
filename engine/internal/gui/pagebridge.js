@@ -25,6 +25,14 @@
 //                                 in it (call it from the handler).
 //                                 An older agentferry has none, so test
 //                                 for it first
+//   await agentferry.open(url)        opens an external http(s) address in
+//                                 the browser (the frame's sandbox has
+//                                 no popups), and answers { ok: true }.
+//                                 Only while the page is seen, on the
+//                                 reader's click or key in it, one at a
+//                                 time; plain clicks on external
+//                                 <a target="_blank"> links call it for
+//                                 the page
 //   await agentferry.image.copy(png)  puts a PNG (a Blob, as a canvas's
 //                                 toBlob makes it) on the clipboard
 //   await agentferry.image.save(png, name)
@@ -67,7 +75,8 @@
 //                                 takes the reader back to it
 //
 // A panel (agentferry.panels) is as tall as what it draws: the window is told
-// its height as it changes.
+// its height as it changes. It sits in a card, and the card is its ground:
+// the bridge gives it none, where a page gets the window's (--agentferry-bg).
 //
 // What the page leaves unstyled takes agentferry's look: the bridge adds a
 // stylesheet of no weight (:where()) for the font, colours, headings,
@@ -233,6 +242,7 @@
     },
     read: (name, params) => call("read", { name, params }),
     openPlugin: (name) => call("plugin.open", { name }),
+    open: (url) => call("url.open", { url }),
     copy: (text) => call("text.copy", { text }),
     // nothing answers: an older agentferry, which has no pill, says it has no
     // such call to an id no one waits on
@@ -242,8 +252,9 @@
       save: (png, name) => call("image.save", { png, name }),
     },
   };
-  api.ready = call("hello").then(({ context, service, visible, ...theme }) => {
+  api.ready = call("hello").then(({ context, service, visible, panel, ...theme }) => {
     api.theme = theme;
+    document.documentElement.toggleAttribute("data-agentferry-panel", !!panel);
     if (visible === false) api.visible = false;
     api.context = context || {};
     api.service = "";
@@ -267,6 +278,18 @@
     }).observe(document.documentElement);
     size();
   };
+  // An external <a target="_blank"> in a sandboxed frame is dropped by the
+  // browser (sandbox="allow-scripts" has no allow-popups); hand plain
+  // left-clicks on http(s) links to the window's url.open bridge.
+  document.addEventListener("click", (e) => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const a = e.target?.closest?.("a[href]");
+    if (!a || String(a.target || "").toLowerCase() !== "_blank") return;
+    const raw = (a.getAttribute("href") || "").trim();
+    if (!/^https?:\/\//i.test(raw)) return;
+    e.preventDefault();
+    api.open(a.href).catch(() => {});
+  });
   if (document.readyState === "loading") addEventListener("DOMContentLoaded", watch); else watch();
   // agentferry's look for what the page leaves unstyled: its font, colours,
   // headings, buttons, fields and tables, so a page with no stylesheet of
@@ -276,6 +299,7 @@
   base.dataset.agentferry = "base";
   base.textContent = `
 :where(html) { background: var(--agentferry-bg, Canvas); color: var(--agentferry-fg, CanvasText); font: 13px/1.45 var(--agentferry-font, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif); -webkit-font-smoothing: antialiased; }
+:where(html[data-agentferry-panel]) { background: transparent; }
 :where(body) { margin: 0; padding: 20px 24px; }
 :where(h1, h2, h3, h4) { font-weight: 600; margin: 0 0 8px; letter-spacing: -.01em; }
 :where(h1) { font-size: 20px; } :where(h2) { font-size: 15px; } :where(h3, h4) { font-size: 13px; }

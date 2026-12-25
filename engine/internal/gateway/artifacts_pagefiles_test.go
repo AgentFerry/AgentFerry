@@ -159,7 +159,7 @@ func TestArtifactFilesListPages(t *testing.T) {
 func TestArtifactFilesReads(t *testing.T) {
 	h, id, tok, dir := filesPage(t)
 	w := pageFilesCall(h, id, map[string]any{"t": tok, "op": "read", "path": "README.md", "offset": 2, "length": 4})
-	if w.Code != 200 || w.Body.String() != "Plan" || w.Header().Get("X-AgentFerry-Size") != "12" || w.Header().Get("X-AgentFerry-Revision") == "" {
+	if w.Code != 200 || w.Body.String() != "Plan" || w.Header().Get("X-Agentferry-Size") != "12" || w.Header().Get("X-Agentferry-Revision") == "" {
 		t.Fatalf("read: %d %q %v", w.Code, w.Body.String(), w.Header())
 	}
 	if w := pageFilesCall(h, id, map[string]any{"t": tok, "op": "read", "path": "README.md", "offset": 99}); w.Code != 200 || w.Body.Len() != 0 {

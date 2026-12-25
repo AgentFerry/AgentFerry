@@ -258,7 +258,7 @@ func TestSkillsPullScript(t *testing.T) {
 			t.Error(err)
 		}
 		if len(left) > 0 {
-			w.Header().Set("X-AgentFerry-Skills-Left", strings.Join(left, ","))
+			w.Header().Set("X-Agentferry-Skills-Left", strings.Join(left, ","))
 		}
 		w.Write(b)
 	}))

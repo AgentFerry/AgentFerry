@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/agentferry/agentferry/engine/internal/provider"
+	"github.com/agentferry/agentferry/engine/internal/redact"
 	"github.com/agentferry/agentferry/engine/internal/routes"
 	"github.com/agentferry/agentferry/engine/internal/testenv"
 )
@@ -39,16 +40,10 @@ func fresh(t *testing.T) {
 	t.Helper()
 	// an allowance or usage read an earlier test left running (a key's
 	// windows read for restingOf) reads http.DefaultClient and HOME as
-	// this test sets them (#9373); registered first, the wait after this
-	// test runs after every other cleanup, with its fakes let go
+	// this test sets them (#9373)
 	if n := provider.ReadsOutEnded(time.Minute); n > 0 {
 		t.Errorf("%d allowance or usage reads an earlier test began still ran a minute later", n)
 	}
-	t.Cleanup(func() {
-		if n := provider.ReadsOutEnded(time.Minute); n > 0 {
-			t.Errorf("%d allowance or usage reads this test began still ran a minute after it ended", n)
-		}
-	})
 	// an image description an earlier test began, its request canceled,
 	// records its call when it stops, under whatever HOME is set then: a
 	// call to "eye" in this test's usage.jsonl (#6487)
@@ -62,13 +57,9 @@ func fresh(t *testing.T) {
 	t.Setenv("USERPROFILE", home) // Windows finds the home there
 	t.Setenv("XDG_CONFIG_HOME", testenv.TempDir(t))
 	t.Setenv("XDG_CACHE_HOME", testenv.TempDir(t))
-	// after the test's own cleanups have let its vendors answer, and
-	// before HOME is given back
-	t.Cleanup(func() {
-		if !describedAll(describedWithin) {
-			t.Error("an image description this test began was still being made 10s after it ended")
-		}
-	})
+	// a test that goes on 5s after its gateway masked something has its own
+	// save of redact-sent come due as its folder is removed (#11315)
+	t.Cleanup(func() { redact.SetSentPath("") })
 	// a rest recorded here is let go when the test ends too: the next test
 	// in the process may not come through fresh (#6717)
 	noRests()
@@ -83,9 +74,30 @@ func fresh(t *testing.T) {
 	sticks.Unlock()
 	provider.ForgetReorders()
 	t.Cleanup(provider.ForgetReorders)
+	// Registered after TempDir, Setenv, and cache-reset cleanups so LIFO
+	// runs it after the test's own cleanups (fake vendors closed,
+	// plugin.Settle) and before caches are cleared and HOME/XDG_CONFIG_HOME
+	// are restored or removed (#10942: prevents late quotas.json writes
+	// into a TempDir being removed).
+	t.Cleanup(func() {
+		if n := provider.ReadsOutEnded(time.Minute); n > 0 {
+			t.Errorf("%d allowance or usage reads this test began still ran a minute after it ended", n)
+		}
+		if !describedAll(describedWithin) {
+			t.Error("an image description this test began was still being made 10s after it ended")
+		}
+	})
+	// and before those, a page's session turn, which may begin such reads
+	t.Cleanup(func() { endPageWork(t) })
 	refusedSeals.Lock()
 	refusedSeals.m = map[string]sealsRefused{}
 	refusedSeals.Unlock()
+	poolRefused.Lock()
+	poolRefused.m = map[string]time.Time{}
+	poolRefused.Unlock()
+	refusedConvs.Lock()
+	refusedConvs.m = map[string]convRefusals{}
+	refusedConvs.Unlock()
 	sealedWho.Lock()
 	sealedWho.m = map[[sha256.Size]byte]sealing{}
 	sealedWho.Unlock()
@@ -227,7 +239,7 @@ func TestOpenRouterSharedPoolRateLimitRestsOneModel(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "from b") {
 		t.Fatalf("group reply: %d %s", rec.Code, rec.Body.String())
 	}
-	if rec.Header().Get("X-AgentFerry-OpenRouter-Limit-Source") != "" {
+	if rec.Header().Get("X-Agentferry-OpenRouter-Limit-Source") != "" {
 		t.Fatal("internal OpenRouter routing detail reached the client")
 	}
 	if first := s.trace.routes[len(s.trace.routes)-1].Tries[0]; first.Rest == nil || first.Rest.Key != "orf/x/a:free" {
@@ -263,7 +275,7 @@ func TestOpenRouterSharedPoolDirectReplyHidesRoutingHeader(t *testing.T) {
 	if rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("direct reply: %d %s", rec.Code, rec.Body.String())
 	}
-	if got := rec.Header().Get("X-AgentFerry-OpenRouter-Limit-Source"); got != "" {
+	if got := rec.Header().Get("X-Agentferry-OpenRouter-Limit-Source"); got != "" {
 		t.Fatalf("internal routing header leaked: %q", got)
 	}
 }

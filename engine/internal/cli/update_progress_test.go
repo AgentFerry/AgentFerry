@@ -26,7 +26,7 @@ import (
 // terminal one line redrawn in place and ended, elsewhere plain lines; a
 // file of no known size shows its bytes without a percent.
 func TestUpdateDownloadShowsProgress(t *testing.T) {
-	body := bytes.Repeat([]byte("agentferry-"), 3_000_000/7)
+	body := bytes.Repeat([]byte("agentferry-"), 3_000_000/len("agentferry-"))
 	sum := sha256.Sum256(body)
 	for _, c := range []struct {
 		name  string

@@ -5,8 +5,8 @@ package gateway
 // names neither the provider nor the group's member, so an agent that
 // counts usage by it puts every provider's glm-5.3-flash in one bucket.
 //
-// Every reply carries X-AgentFerry-Provider (the provider's id) and
-// X-AgentFerry-Model (agentferry's provider/model id of the member that answered),
+// Every reply carries X-Agentferry-Provider (the provider's id) and
+// X-Agentferry-Model (agentferry's provider/model id of the member that answered),
 // except one to a caller the gateway is shared with (routingUntold).
 // The body's model is the one the agent asked for whenever the request
 // went out under another name — a group's member, an alias, a fallback,
@@ -26,7 +26,7 @@ package gateway
 // asked-for name). Both were asked for by ZoeCats on Discord, whose
 // Claude Code was given the name asked for under "member" until it named
 // the member to Claude Code, Claude Desktop and Codex too: the user's
-// pick wins, and the id is a provider/model as a name asked for is. A request's X-AgentFerry-Response-Model (asked,
+// pick wins, and the id is a provider/model as a name asked for is. A request's X-Agentferry-Response-Model (asked,
 // member or vendor) says it for that request alone. The vendor's
 // own name is still in the usage log (Record.Served) and on the Routing
 // page: the request's capture is inside this writer.
@@ -48,9 +48,9 @@ import (
 )
 
 const (
-	providerHeader      = "X-AgentFerry-Provider"
-	modelHeader         = "X-AgentFerry-Model"
-	responseModelHeader = "X-AgentFerry-Response-Model" // a request's: asked, member or vendor
+	providerHeader      = "X-Agentferry-Provider"
+	modelHeader         = "X-Agentferry-Model"
+	responseModelHeader = "X-Agentferry-Response-Model" // a request's: asked, member or vendor
 )
 
 type memberKey struct{}
@@ -77,7 +77,7 @@ func noteMember(w http.ResponseWriter, r *http.Request, p provider.Provider, mod
 // replyNaming is what the reply to r has its body's model say: the
 // member's id, the vendor's own text, or else the model
 // the agent asked for, when the request went out under another name.
-// The request's X-AgentFerry-Response-Model says which, else Settings'
+// The request's X-Agentferry-Response-Model says which, else Settings'
 // ReplyModel.
 type replyNaming int
 

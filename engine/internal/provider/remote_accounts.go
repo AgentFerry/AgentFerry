@@ -30,11 +30,11 @@ const RemoteAccountsPath = "/v1/agentferry/accounts"
 // accounts of its own the request is held to: "<provider>/<ref>" to use
 // and "<provider>/!<ref>" to keep out, comma-separated. RemoteHoldsAsk
 // alone asks only whether it would hold them.
-const RemoteHeldHeader = "X-AgentFerry-Held-Accounts"
+const RemoteHeldHeader = "X-Agentferry-Held-Accounts"
 
 // RemoteHoldsHeader is a agentferry's answer, on its reply to a request that
 // carried RemoteHeldHeader, that it holds the request to those accounts.
-const RemoteHoldsHeader = "X-AgentFerry-Holds-Accounts"
+const RemoteHoldsHeader = "X-Agentferry-Holds-Accounts"
 
 // RemoteHoldsAsk is RemoteHeldHeader's value that holds to nothing and
 // only asks.

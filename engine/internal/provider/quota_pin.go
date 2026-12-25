@@ -4,7 +4,7 @@ import "strings"
 
 // A quota card's Pin is the account or key it is of, as GET
 // /v1/agentferry/accounts lists it (pin, "<provider>/<id>") and
-// X-AgentFerry-Account takes it (#9883, Infinitary): a client showing what is
+// X-Agentferry-Account takes it (#9883, Infinitary): a client showing what is
 // left of a model's allowance finds the accounts that serve the model in
 // that list (?models=1), and the card of each by its pin. A card's name
 // alone (User) didn't do: two keys may share a name, and a provider's one

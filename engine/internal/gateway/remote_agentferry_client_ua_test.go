@@ -18,7 +18,7 @@ import (
 
 // Claude Code's and Codex's requests, through this agentferry, reach a Remote
 // agentferry as agentferry's own (linkaww: #179's copy of Claude Code's headers put
-// claude-cli/… over agentferry/…, so the remote, which takes X-AgentFerry-* from a
+// claude-cli/… over agentferry/…, so the remote, which takes X-Agentferry-* from a
 // agentferry alone, dropped the cache lifetime, the agent, the computer, the
 // hops and the agent's User-Agent). The remote takes each of them, and
 // still sends its relay the agent's own client headers (#179) and ?beta=true.

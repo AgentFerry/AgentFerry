@@ -27,7 +27,7 @@ var clientPrefixes = []string{
 	"/v1", "/v1beta",
 	"/models", "/chat/completions", "/responses", "/messages",
 	"/images", "/embeddings", "/rerank", "/decisions", "/audio", "/videos", "/realtime",
-	"/muse-code/models", CodexPath, AlphaSearchPath, "/mcp",
+	"/muse-code/models", CodexPath, AlphaSearchPath, "/mcp", FirecrawlPath,
 	// CLIProxyAPI's management API, which a hub's limits reader asks at
 	// the address its agents are sent to (cliproxy_mgmt.go)
 	"/v0/management",
@@ -91,7 +91,7 @@ func ClientPath(p string) bool {
 // answered client routes. The header only ever takes a request's
 // locality away, so one a client sends itself costs nobody else; lanGuard
 // moves it into the request's context, so it never goes on upstream.
-const PagePortHeader = "X-AgentFerry-Page-Port"
+const PagePortHeader = "X-Agentferry-Page-Port"
 
 // pagePort is the context key of a request the page's port handed over.
 type pagePort struct{}

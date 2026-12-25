@@ -109,6 +109,7 @@ func TestSessionsListMakesOnlyTheGatewayRowsItShows(t *testing.T) {
 		json.Unmarshal(b, &out)
 		for i := range out {
 			out[i].Path = tilde(out[i].Path)
+			out[i].NoteOrigin()
 		}
 		return out
 	}

@@ -41,6 +41,12 @@ type ShellConfig struct {
 	Origin string `json:"origin"`
 	// Lang is agentferry's language setting (system, en, zh, zh-TW, ja, de)
 	Lang string `json:"lang,omitempty"`
+	// Theme is agentferry's theme setting (system, light, dark)
+	Theme string `json:"theme,omitempty"`
+	// Base is the folder holding this artifact's versions (e.g. "/a/", or
+	// agentferry web's signed-in token prefix), for switching between <id>/
+	// and <id>@<n>/ under the same viewer prefix
+	Base string `json:"base,omitempty"`
 	// App is the newest page's _api, where its app manifest, icons and
 	// service worker are (app.go): a pinned version's shell takes its
 	// icon, and only the newest's installs
@@ -54,7 +60,11 @@ func ShellPage(c ShellConfig) (page []byte, nonce string) {
 	nonce = base64.RawURLEncoding.EncodeToString(b)
 	cfg, _ := json.Marshal(c) // escapes < > &, so no </script> ends it early
 	var p bytes.Buffer
-	p.WriteString(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer"><title>`)
+	p.WriteString(`<!doctype html><html`)
+	if c.Theme == "light" || c.Theme == "dark" {
+		p.WriteString(` data-theme="` + c.Theme + `"`)
+	}
+	p.WriteString(`><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer"><title>`)
 	p.WriteString(html.EscapeString(c.Title))
 	p.WriteString(`</title>`)
 	if c.App != "" {

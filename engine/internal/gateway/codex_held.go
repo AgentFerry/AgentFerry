@@ -66,7 +66,10 @@ func codexHoldKey(base string, on *provider.Provider) string {
 // the window renews with its credits unspent.
 // most, when not 0, is the most the user set a limit rests the account
 // (provider.LimitRestCap, #1421).
-func noteCodexHold(who string, status int, header http.Header, body []byte, onCredits bool, most time.Duration) {
+// onlySpent: the user has it rest only for a quota used up
+// (provider.RateRestOff), so a rate limit back within farWait holds
+// nothing, as the accounts loop rests nothing for one.
+func noteCodexHold(who string, status int, header http.Header, body []byte, onCredits, onlySpent bool, most time.Duration) {
 	if who == "" || status != http.StatusTooManyRequests || !vendorSaidWhen(header, body) {
 		return
 	}
@@ -77,6 +80,9 @@ func noteCodexHold(who string, status int, header http.Header, body []byte, onCr
 	now := time.Now()
 	d := retryAfter(header, now)
 	d = max(d, min(resetsNoted(header, now), longestQuota), min(resetsAt(body, now), longestQuota))
+	if onlySpent && why == failRate && passingRate(header, body, now) {
+		return
+	}
 	if onCredits && why == failQuota {
 		d = min(d, fallbackCooldown)
 	}
@@ -116,6 +122,7 @@ func codexOverKey(who, model string) string {
 // is overloaded (vendorOverloaded) and the turn's retries were spent, on
 // the accounts loop's ladder for it (restOverload): overloadRest() the
 // first time, doubling each time after its rest, a Retry-After honoured
+// (the one its body carries too, withCarriedWait, #9332)
 // up to overloadRestMost. Overloaded again while it still rests keeps
 // the step. Before, Codex's one account was asked again every turn, up
 // to 1+lastRetries times each, for as long as the overload lasted
@@ -139,7 +146,7 @@ func noteCodexOverload(who, model string, status int, header http.Header, body [
 	run := codexHolds.over[key]
 	overloadStep(&run, resting, now)
 	codexHolds.over[key] = run
-	until := onWall(now.Add(overloadRestFor(run, header, now)))
+	until := onWall(now.Add(overloadRestFor(run, withCarriedWait(header, body), now)))
 	if resting && h.until.After(until) {
 		return // a longer hold stands
 	}

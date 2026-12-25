@@ -114,7 +114,7 @@ async function fakeAgentFerry(t, lang, caps) {
         if (!file) return json(404, { error: { code: "not_found", message: b.path + " isn't in the folder" } });
         if (b.op === "read") {
           const off = b.offset || 0, n = b.length === undefined ? file.length : b.length;
-          res.writeHead(200, { "Content-Type": "application/octet-stream", "X-AgentFerry-Size": String(file.length), "X-AgentFerry-Revision": site.rev });
+          res.writeHead(200, { "Content-Type": "application/octet-stream", "X-Agentferry-Size": String(file.length), "X-Agentferry-Revision": site.rev });
           return res.end(file.subarray(off, off + n));
         }
         if (b.op === "stat") return json(200, { name: path.posix.basename(b.path), size: file.length, revision: site.rev });

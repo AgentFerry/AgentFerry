@@ -14,6 +14,7 @@ import (
 
 	"github.com/agentferry/agentferry/engine/internal/gateway"
 	"github.com/agentferry/agentferry/engine/internal/handoff"
+	"github.com/agentferry/agentferry/engine/internal/provider"
 	"github.com/agentferry/agentferry/engine/internal/redact"
 	"github.com/agentferry/agentferry/engine/internal/settings"
 	"github.com/agentferry/agentferry/engine/internal/update"
@@ -206,6 +207,9 @@ func (ho *handover) run() {
 	// new one sends a conversation's earlier turns as they went
 	gateway.FlushSticks()
 	redact.FlushSent()
+	provider.FlushQuotaHistory() // the accounts' readings, which the new one goes on from
+	provider.FlushServed()       // who answered last, which the new one's status lines star
+	provider.FlushClientShapes() // the headers a test asked as an agent goes with
 	// the tool calls of this one's Claude Code runs, which their helper
 	// sends to the port the new one will serve, come back here
 	cbSock := filepath.Join(ho.offer.Dir(), "cb")

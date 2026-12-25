@@ -42,8 +42,8 @@ func deltaServer(t *testing.T, features string, staleOnce *bool) (*httptest.Serv
 	)
 	h := http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		if features != "" {
-			rw.Header().Set("X-AgentFerry-Protocol", "2")
-			rw.Header().Set("X-AgentFerry-Features", features)
+			rw.Header().Set("X-Agentferry-Protocol", "2")
+			rw.Header().Set("X-Agentferry-Features", features)
 		}
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/v2/info":

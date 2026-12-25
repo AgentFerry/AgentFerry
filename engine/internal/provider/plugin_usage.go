@@ -197,10 +197,18 @@ func pluginLoginQuota(ctx context.Context, l Login) SubscriptionQuota {
 	pp, ok := pluginOfAgent(l.Agent)
 	name, icon := pluginCard(pp)
 	q := SubscriptionQuota{Provider: PluginID(pp.ID), Name: name, Icon: icon, Plan: l.Plan, User: l.User, Windows: []QuotaWindow{}}
+	if WalletPastPlan(pp.ID) {
+		q.Wallet = pp.ID
+	}
 	if !ok {
 		q.Error = "no such plugin provider"
 		return q
 	}
+	// asked through the account's own proxy, whoever called: loginQuota
+	// sets it for its own reads, and a refresh of agy-tui's or agy-cli's
+	// card (agyTUICardFetches, agyAskedCard) and Switch automatically's
+	// read come here with the provider's alone (#10413)
+	ctx = ViaLogin(ctx, PluginID(pp.ID), l.User)
 	asked := readWhenAsked(pp.ID) && isAgyAsked(ctx)
 	autoOnly := pp.ID == agyCLIID && isAgyAutoReadCtx(ctx)
 	if usageWithheld[pp.ID] && !isAgySwitchReading(ctx) && !autoOnly && !asked {
@@ -328,6 +336,9 @@ func namedModelWindows(q SubscriptionQuota, models []plugin.Model) SubscriptionQ
 
 // quotaOfPlugin fills q with what the plugin told.
 func quotaOfPlugin(q SubscriptionQuota, u plugin.Usage) SubscriptionQuota {
+	if k := quotaKind(u.Kind, ""); k != "" {
+		q.Kind = k
+	}
 	if u.Plan != "" {
 		q.Plan = u.Plan
 	}
@@ -406,6 +417,12 @@ func quotaOfPlugin(q SubscriptionQuota, u plugin.Usage) SubscriptionQuota {
 		}
 		if t, err := time.Parse(time.RFC3339, x.ResetsAt); err == nil {
 			w.ResetsAt = &t
+		}
+		// when the window began, in the vendor's words: a subscription's
+		// month has no length its name or span tells (plugins#2849). One
+		// that isn't before the reset says nothing.
+		if t, err := time.Parse(time.RFC3339, x.StartsAt); err == nil && (w.ResetsAt == nil || t.Before(*w.ResetsAt)) {
+			w.StartsAt = &t
 		}
 		if t, err := time.Parse(time.RFC3339, x.RunsOutAt); err == nil {
 			w.RunsOutAt, w.RunsOut = &t, x.RunsOut
@@ -526,5 +543,5 @@ func PluginAllowanceForTest(usage []byte, now time.Time) Allowance {
 	if json.Unmarshal(usage, &u) != nil {
 		return nil
 	}
-	return allowanceOf(quotaOfPlugin(SubscriptionQuota{}, u).Windows, now)
+	return allowanceOf(aheadWindows(quotaOfPlugin(SubscriptionQuota{}, u), "", now, false), now)
 }

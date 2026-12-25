@@ -7,7 +7,7 @@ package gateway
 // has no bucket and RequestArchiveLocal is on, in the same file on this
 // computer (archive_local.go): the call's date,
 // in UTC, and an id of its own, sent back on the response as
-// X-AgentFerry-Archive-Id. The call, and its rows in the usage log, carry
+// X-Agentferry-Archive-Id. The call, and its rows in the usage log, carry
 // "<date>/<id>", for the Gateway and Usage pages to read it back by.
 //
 // The bodies are kept whole, not as Recent calls has them (the first 256

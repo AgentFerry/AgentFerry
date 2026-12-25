@@ -38,9 +38,18 @@ type localIDs struct {
 	own   map[string]string // the id it is listed by → own id
 }
 
+// sharedModelIDs returns ModelIDs from the held settings during a Hold so a
+// freshly written settings.json is not re-read from disk for every model.
+func sharedModelIDs() map[string]string {
+	if s := heldSettingsRef(); s != nil {
+		return s.ModelIDs
+	}
+	return settings.SharedModelIDs()
+}
+
 // modelIDsOf are the ids the user gave the provider pid's models.
 func modelIDsOf(pid string) localIDs {
-	return idsIn(settings.SharedModelIDs(), pid)
+	return idsIn(sharedModelIDs(), pid)
 }
 
 func idsIn(all map[string]string, pid string) localIDs {
@@ -164,8 +173,17 @@ func (p Provider) ids() localIDs {
 
 // OwnModelID is the provider's own id of its model listed as model: the
 // id the vendor is asked for it by, the same as model unless the user
-// lists it by another (SetModelID).
-func (p Provider) OwnModelID(model string) string { return p.ids().ownOf(model) }
+// lists it by another (SetModelID). One the user gave no id is told from
+// the settings' map as it is: the Providers page asks this of every model
+// it lists, and few have one.
+func (p Provider) OwnModelID(model string) string {
+	if all := sharedModelIDs(); len(all) == 0 {
+		return model
+	} else if _, given := all[p.ID+"/"+model]; !given {
+		return model
+	}
+	return p.ids().ownOf(model)
+}
 
 // OwnModelIDs is OwnModelID with pid's model ids read once, for a ledger
 // scan whose records all keep the ids their providers list them by
@@ -354,7 +372,7 @@ func moveModelRefs(pid, from, to string, account bool) error {
 	}
 	if i >= 0 {
 		q := &f.Providers[i]
-		q.Models, q.PickedFrom, q.Delisted = moved(q.Models), moved(q.PickedFrom), moved(q.Delisted)
+		q.Models, q.PickedFrom, q.Delisted, q.ByHand = moved(q.Models), moved(q.PickedFrom), moved(q.Delisted), moved(q.ByHand)
 		for i := range q.RateWindows {
 			q.RateWindows[i].Models = moved(q.RateWindows[i].Models)
 		}
@@ -390,7 +408,7 @@ func moveModelRefs(pid, from, to string, account bool) error {
 		}
 		return m
 	}
-	mapModelRefs(&f, ref)
+	mapModelRefs(&f, ref, true)
 	return store(f)
 }
 

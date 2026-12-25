@@ -25,7 +25,7 @@ import (
 //     plugin knows it (rewriteModel keeps every other byte);
 //   - the path agentferry sends the API at, with the agent's query;
 //   - the agent's headers but its key, cookies, the connection's and
-//     agentferry's own (asSentHeader), and agentferry's X-AgentFerry-* for the plugin
+//     agentferry's own (asSentHeader), and agentferry's X-Agentferry-* for the plugin
 //     (who asked, the folder, the session), which its host never sends
 //     on.
 //
@@ -144,7 +144,12 @@ func asSentQuery(raw string) string {
 func (s *Server) relayAsSent(w http.ResponseWriter, r *http.Request, p provider.Provider, proto provider.Protocol, model string, a *agentRequest, u *Usage) (status int, msg string, done bool) {
 	r = r.WithContext(provider.WithModel(r.Context(), p.ID, model))
 	upstream := provider.UpstreamNameAsIn(wiresOf(r.Context()), p.ID, model, p.SentIDAt(model, sentEffortIf(p, model, proto, a.body)))
-	body := rewriteModel(a.body, upstream)
+	body := heldBody(r, p, proto, upstream, a.body)
+	if proto == provider.Anthropic && keyHeldAt(r, p) != nil {
+		// as sent, but for an advisor the key may not use (advisor.go)
+		body = advisorTools(r, body, p, upstream, wiresOf(r.Context()), keyAllows(r, p))
+	}
+	body = rewriteModel(body, upstream)
 	r = r.WithContext(provider.WithSentName(r.Context(), p.ID, upstream))
 	path := upstreamPath(p, proto, model, upstream)
 	if q := asSentQuery(r.URL.RawQuery); q != "" {
@@ -153,7 +158,7 @@ func (s *Server) relayAsSent(w http.ResponseWriter, r *http.Request, p provider.
 	ctx := context.WithValue(r.Context(), sendingAsSentKey{}, true)
 	res, err := s.forward(ctx, p, proto, model, path, body, r.Header)
 	if err != nil {
-		return writeError(w, proto, 502, nameOnce(p, err.Error())), err.Error(), true
+		return writeForwardDone(w, proto, p, err)
 	}
 	defer res.Body.Close()
 	u.RequestID = requestID(res.Header)

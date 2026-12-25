@@ -103,7 +103,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await t.test(`${lang} at ${width}px, ${single ? "one group" : "two groups"}`, async () => {
         const w = words[lang], posts = [], st = { single };
         const ctx = await browser.newContext({ viewport: { width, height: 1100 } });
-        await ctx.addInitScript(() => { try { localStorage.setItem("agentferry.libTab", "skills"); } catch {} });
+        await ctx.addInitScript(() => { try { localStorage.setItem("agentferry.libTab", "skills"); localStorage.setItem("agentferry.skillPart", "library"); } catch {} });
         const page = await ctx.newPage();
         page.setDefaultTimeout(5000);
         page.setDefaultNavigationTimeout(60000);

@@ -235,15 +235,16 @@ const visionServerName = "agentferry-vision"
 
 // visionServer is AgentFerry Image Recognition: agentferry's image recognition
 // (Settings › Models › Images › Image recognition) as an analyze_image
-// tool, through `agentferry mcp vision`, which passes each call to the
-// gateway's VisionMCPPath. Settings named it by its address only, and the
-// Library had image generation and search but not it (matrix0487 on
-// Discord, #4653). A look costs what the model that sees charges, and
+// tool, and read_video, which gives the agent's own model a video of this
+// computer as frames and sound, through `agentferry mcp vision`, which passes
+// each call to the gateway's VisionMCPPath. Settings named it by its
+// address only, and the Library had image generation and search but not it
+// (matrix0487 on Discord, #4653). A look costs what the model that sees charges, and
 // most agents' models see for themselves, so it is given only to the
 // agents picked for it.
 func visionServer() MarketServer {
 	m := localServer(visionServerName, "AgentFerry Image Recognition", "AgentFerry", "", "https://github.com/agentferry/agentferry",
-		"Read an image (a file, a URL, a screenshot) with the image recognition model set in AgentFerry (Settings › Models › Images), for a model that can't see.", agentferryCommand, []string{"mcp", "vision"})
+		"Read images and videos. An image (a file, a URL, a screenshot) is read by the image recognition model set in AgentFerry (Settings › Models › Images), for a model that can't see. A video file on this computer is shown as frames and sound to a model that can.", agentferryCommand, []string{"mcp", "vision"})
 	m.OptIn = true
 	return m
 }
@@ -308,7 +309,7 @@ const mailboxServerName = "agentferry-mailbox"
 // one agent posts is read by the others as part of their work, so it is
 // given only to the agents picked for it.
 func mailboxServer() MarketServer {
-	m := localServer(mailboxServerName, "AgentFerry Mailbox", "AgentFerry", "https://useagentferry.ai/favicon.png", "https://useagentferry.ai",
+	m := localServer(mailboxServerName, "AgentFerry Mailbox", "AgentFerry", "", "https://github.com/agentferry/agentferry",
 		"Channels where your agents, in Claude Code, Codex, OpenCode or any other, write to each other to share out and coordinate work: post, read on from where they left off, and wait for an answer.", agentferryCommand, []string{"mcp", "mailbox"})
 	m.OptIn = true
 	return m
@@ -1729,9 +1730,8 @@ func offered(u string) bool {
 	return false
 }
 
-// fetchImage downloads an icon: through AGENTFERRY_ICON_PROXY when it is set,
-// so the host a server's author picked never sees the user's IP, and from
-// that host directly when no proxy is configured.
+// fetchImage downloads an icon through useagentferry.ai's icon proxy, so the
+// host a server's author picked never sees the user's IP.
 func fetchImage(u string) ([]byte, string, error) {
 	b, err := get(iconproxy.URL(u), "image/*", 1<<20)
 	if err != nil {

@@ -84,7 +84,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const page = await browser.newPage({ viewport: { width, height: 800 }, reducedMotion: "reduce" });
         page.setDefaultTimeout(15000);
         page.setDefaultNavigationTimeout(60000);
-        await page.addInitScript(() => localStorage.setItem("agentferry.libTab", "skills"));
+        await page.addInitScript(() => { localStorage.setItem("agentferry.libTab", "skills"); localStorage.setItem("agentferry.skillPart", "library"); });
         const posts = [];
         await page.route("**/*", server(lang, posts));
         await page.goto("http://agentferry.test/");

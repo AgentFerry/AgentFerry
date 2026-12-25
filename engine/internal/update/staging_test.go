@@ -147,7 +147,10 @@ func TestStageUnpacksNoApp(t *testing.T) {
 	src := filepath.Join(root, "src")
 	fakeApp(t, filepath.Join(src, "agentferry.app"), "2.0")
 	zip := filepath.Join(root, "a.zip")
-	cmd := exec.Command("ditto", "-c", "-k", "--keepParent", "agentferry.app", zip)
+	// --norsrc: macOS 26's codesign leaves com.apple.provenance on the
+	// signed files, which ditto would carry as ._ AppleDouble entries,
+	// while a release zip has none
+	cmd := exec.Command("ditto", "-c", "-k", "--norsrc", "--keepParent", "agentferry.app", zip)
 	cmd.Dir = src
 	if b, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("ditto: %v: %s", err, b)

@@ -127,7 +127,7 @@ func writeApp(t *testing.T, app string, links bool) {
 		mode fs.FileMode
 	}{
 		"Contents/Info.plist":                          {"<plist/>", 0o644},
-		"Contents/MacOS/agentferry":                        {"#!/bin/sh\nexit 0\n", 0o755},
+		"Contents/MacOS/agentferry":                    {"#!/bin/sh\nexit 0\n", 0o755},
 		"Contents/Resources/a/b/c.txt":                 {"deep", 0o644},
 		"Contents/_CodeSignature/CodeResources":        {"sig", 0o644},
 		"Contents/Resources/empty":                     {"", 0o644},

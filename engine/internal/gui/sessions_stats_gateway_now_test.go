@@ -30,14 +30,14 @@ func TestStatsNameANewGatewaySessionAtOnce(t *testing.T) {
 		t.Helper()
 		r := httptest.NewRequest("GET", path, nil)
 		if had != "" {
-			r.Header.Set("X-AgentFerry-Had", had)
+			r.Header.Set("X-Agentferry-Had", had)
 		}
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, r)
 		if w.Code != 200 {
 			t.Fatalf("%s: %d %s", path, w.Code, w.Body)
 		}
-		if w.Header().Get("X-AgentFerry-Same") == "1" {
+		if w.Header().Get("X-Agentferry-Same") == "1" {
 			return w, nil
 		}
 		var v struct {
@@ -64,7 +64,7 @@ func TestStatsNameANewGatewaySessionAtOnce(t *testing.T) {
 		}
 	}
 	w, _ := ask("/api/sessions/stats?days=0", "")
-	tag := w.Header().Get("X-AgentFerry-Tag")
+	tag := w.Header().Get("X-Agentferry-Tag")
 
 	// a new conversation, the page polling again within seconds: the
 	// list has it, and so do the stats, asked with the tag of the last
@@ -73,8 +73,8 @@ func TestStatsNameANewGatewaySessionAtOnce(t *testing.T) {
 		t.Fatalf("the list doesn't have the new session: %v", keys)
 	}
 	w, keys := ask("/api/sessions/stats?days=0", tag)
-	if w.Header().Get("X-AgentFerry-Same") == "1" || !slices.Contains(keys, "opencode:second") || !slices.Contains(keys, "opencode:first") {
-		t.Fatalf("asked after the new session's call: same %q, keys %v", w.Header().Get("X-AgentFerry-Same"), keys)
+	if w.Header().Get("X-Agentferry-Same") == "1" || !slices.Contains(keys, "opencode:second") || !slices.Contains(keys, "opencode:first") {
+		t.Fatalf("asked after the new session's call: same %q, keys %v", w.Header().Get("X-Agentferry-Same"), keys)
 	}
 	if _, keys := ask("/api/sessions/stats?days=7", ""); !slices.Contains(keys, "opencode:second") {
 		t.Fatalf("days=7 asked after the new session's call: %v", keys)
@@ -98,12 +98,12 @@ func TestStatsNameANewGatewaySessionAtOnce(t *testing.T) {
 	settleStats(t)
 	_, gen := statsForGen(0)
 	w, _ = ask("/api/sessions/stats?days=0", "")
-	tag = w.Header().Get("X-AgentFerry-Tag")
+	tag = w.Header().Get("X-Agentferry-Tag")
 	if _, again := statsForGen(0); again != gen {
 		t.Errorf("with no call written, gen %d went to %d", gen, again)
 	}
-	if w, _ := ask("/api/sessions/stats?days=0", tag); w.Header().Get("X-AgentFerry-Same") != "1" {
-		t.Errorf("with no call written, asked with its own tag: same %q", w.Header().Get("X-AgentFerry-Same"))
+	if w, _ := ask("/api/sessions/stats?days=0", tag); w.Header().Get("X-Agentferry-Same") != "1" {
+		t.Errorf("with no call written, asked with its own tag: same %q", w.Header().Get("X-Agentferry-Same"))
 	}
 }
 

@@ -122,8 +122,10 @@ var evalCases = []evalCase{
 	},
 	{
 		ID: "home-path", From: "611b9e173",
-		Text: "cd /Users/jdoe/workspace/projects/agentferry && go test ./internal/redact",
-		Keep: []evalValue{{V: "jdoe", Kind: "PERSON"}, {V: "agentferry", Kind: "PERSON"}},
+		// upstream's text: testdata/eval-model.json was recorded on it, and the
+		// brand map's magpie→agentferry would stale its text hash
+		Text: "cd /Users/jdoe/workspace/projects/magpie && go test ./internal/redact",
+		Keep: []evalValue{{V: "jdoe", Kind: "PERSON"}, {V: "magpie", Kind: "PERSON"}},
 	},
 	{
 		ID: "grep-pattern", From: "611b9e173",
@@ -132,7 +134,8 @@ var evalCases = []evalCase{
 	},
 	{
 		ID: "sizes-versions", From: "611b9e173",
-		Text: "Screenshot 1624x1487 at 2x; agentferry v0.1.1513 built with go1.26.8 on darwin/arm64.",
+		// upstream's text: testdata/eval-model.json was recorded on it
+		Text: "Screenshot 1624x1487 at 2x; magpie v0.1.1513 built with go1.26.8 on darwin/arm64.",
 		Keep: []evalValue{{V: "1624x1487", Kind: "PHONE"}, {V: "v0.1.1513", Kind: "ACCOUNT"}, {V: "1.26.8", Kind: "PHONE"}},
 	},
 	{
@@ -152,7 +155,8 @@ var evalCases = []evalCase{
 	},
 	{
 		ID: "colors-ports", From: "true",
-		Text: ".btn { color: #1a2b3c; } server listening on 127.0.0.1:17625, retry in 30000ms",
+		// upstream's text and port: testdata/eval-model.json was recorded on it
+		Text: ".btn { color: #1a2b3c; } server listening on 127.0.0.1:3425, retry in 30000ms",
 		Keep: []evalValue{{V: "#1a2b3c", Kind: "SECRET"}, {V: "30000", Kind: "PHONE"}},
 	},
 	{
@@ -194,7 +198,8 @@ var evalCases = []evalCase{
 	},
 	{
 		ID: "user-path", From: "d3db461bb",
-		Text: "read /Users/yetone/workspace/projects/agentferry/AGENTS.md and C:\\Users\\vdxz\\notes.txt, then /home/rina/.config/app.toml",
+		// upstream's text: testdata/eval-model.json was recorded on it
+		Text: "read /Users/yetone/workspace/projects/magpie/AGENTS.md and C:\\Users\\vdxz\\notes.txt, then /home/rina/.config/app.toml",
 		Keep: []evalValue{{V: "yetone", Kind: "PERSON"}, {V: "AGENTS.md", Kind: "PERSON"}, {V: "vdxz", Kind: "PERSON"}, {V: "rina", Kind: "PERSON"}},
 	},
 	{

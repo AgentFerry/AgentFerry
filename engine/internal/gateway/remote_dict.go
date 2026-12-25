@@ -54,18 +54,18 @@ import (
 const (
 	// KeepBodyHeader on a request to another agentferry offers its body as a
 	// dictionary for the next ("dcz")
-	KeepBodyHeader = "X-AgentFerry-Keep-Body"
+	KeepBodyHeader = "X-Agentferry-Keep-Body"
 	// KeptBodyHeader on a agentferry's reply is the SHA-256 of the request
 	// body it kept, as an RFC 8941 byte sequence
-	KeptBodyHeader = "X-AgentFerry-Kept-Body"
+	KeptBodyHeader = "X-Agentferry-Kept-Body"
 	// availableDictHeader is RFC 9842's: the SHA-256 of the dictionary a
 	// "dcz" body was compressed against
 	availableDictHeader = "Available-Dictionary"
 	// BodyDigestHeader is the SHA-256 of the decoded body, checked after
 	// decoding
-	BodyDigestHeader = "X-AgentFerry-Body-Digest"
+	BodyDigestHeader = "X-Agentferry-Body-Digest"
 	// DictMissHeader on a 400 says the body wasn't decoded: send it whole
-	DictMissHeader = "X-AgentFerry-Dictionary-Miss"
+	DictMissHeader = "X-Agentferry-Dictionary-Miss"
 
 	// dictMin is the smallest body offered as a dictionary or compressed
 	dictMin = 16 << 10

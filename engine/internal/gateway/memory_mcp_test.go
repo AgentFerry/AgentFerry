@@ -91,7 +91,7 @@ func TestMemoryMCPSharedAcrossAgents(t *testing.T) {
 	h := lanGuard(New().Handler())
 	d := t.TempDir()
 	clone := gitRepo(t, filepath.Join(d, "agentferry"), "git@github.com:agentferry/agentferry.git")
-	other := gitRepo(t, filepath.Join(d, "copy"), "https://github.com/agentferry/agentferry/engine")
+	other := gitRepo(t, filepath.Join(d, "copy"), "https://github.com/agentferry/agentferry")
 	elsewhere := gitRepo(t, filepath.Join(d, "site"), "https://github.com/yetone/site.git")
 	claude := []string{"User-Agent", "claude-cli/2.1.314 (external, cli)", MemoryCwdHeader, filepath.Join(clone, "internal")}
 

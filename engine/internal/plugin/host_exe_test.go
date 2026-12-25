@@ -3,6 +3,7 @@ package plugin
 import (
 	"os"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -19,5 +20,27 @@ func TestHostToldAgentFerryExe(t *testing.T) {
 	}
 	if slices.Contains(env, "AGENTFERRY_EXE=/somewhere/else") {
 		t.Errorf("the environment's own AGENTFERRY_EXE passed on: %q", env)
+	}
+}
+
+// A plugin is told the small program a release runs tui-helper as
+// (internal/helperexe) where there is one, and never one from agentferry's
+// own environment.
+func TestHostToldHelperExe(t *testing.T) {
+	old := helperExe
+	t.Cleanup(func() { helperExe = old })
+	helperExe = func() string { return "/tmp/agentferry-helper-501/0123456789abcdef/agentferry" }
+	env := hostEnv([]string{"PATH=/usr/bin", "AGENTFERRY_HELPER_EXE=/somewhere/else"})
+	if !slices.Contains(env, "AGENTFERRY_HELPER_EXE=/tmp/agentferry-helper-501/0123456789abcdef/agentferry") {
+		t.Errorf("no AGENTFERRY_HELPER_EXE in %q", env)
+	}
+	if slices.Contains(env, "AGENTFERRY_HELPER_EXE=/somewhere/else") {
+		t.Errorf("the environment's own AGENTFERRY_HELPER_EXE passed on: %q", env)
+	}
+	helperExe = func() string { return "" }
+	for _, e := range hostEnv([]string{"PATH=/usr/bin", "AGENTFERRY_HELPER_EXE=/somewhere/else"}) {
+		if strings.HasPrefix(e, "AGENTFERRY_HELPER_EXE=") {
+			t.Errorf("a build without the small program passed %s", e)
+		}
 	}
 }

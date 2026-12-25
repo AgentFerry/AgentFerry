@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tidwall/gjson"
 	"github.com/agentferry/agentferry/engine/internal/plugin"
 	"github.com/agentferry/agentferry/engine/internal/testenv"
+	"github.com/tidwall/gjson"
 )
 
 // A plugin's Gemini model on Vertex AI (the GCP AI plugin's project

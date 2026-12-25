@@ -42,6 +42,72 @@ func mediaMembers(ref, kind string) (provider.Group, []provider.Member, bool) {
 	return provider.Group{}, nil, false
 }
 
+// mediaGroupKinds are the APIs that are no chat a routing group of the
+// user's is served on by its id, besides the images API (GroupDraws):
+// each one's route finds the group's members by mediaMembers.
+var mediaGroupKinds = []string{provider.KindVideo, catalog.ServesEmbedding, catalog.ServesRerank, catalog.ServesSpeech, catalog.ServesTranscription}
+
+// GroupMakesMedia is whether the routing group ref ("group/<id>") is
+// served on an API that is no chat: it has a member that draws
+// (GroupDraws), or one its provider serves on the videos, embeddings,
+// rerank, speech or transcriptions API (mediaMembers, servesKind). A
+// group of such members only is none agents are offered, so the
+// catalog leaves it out, yet each of those routes holds a gateway key to
+// it by its id (groupGiven): the Gateway page lists it for a key's
+// models from this (ati121 on GitHub, #10926).
+func GroupMakesMedia(ref string) bool {
+	if !provider.IsGroupRef(ref) {
+		return false
+	}
+	if GroupDraws(ref) {
+		return true
+	}
+	for _, kind := range mediaGroupKinds {
+		_, ms, ok := mediaMembers(ref, kind)
+		if !ok {
+			continue
+		}
+		serves := servesKind(kind)
+		if slices.ContainsFunc(ms, func(m provider.Member) bool { return serves(m.Provider, m.Model) }) {
+			return true
+		}
+	}
+	return false
+}
+
+// MediaMember is the provider and model a routing group's member
+// ("provider/model") is sent to on an API that is no chat, and which one
+// serves it (mediaGroupKinds), by the rule that API's route finds the
+// group's members by (servesKind). Such a model is in no chat list, so
+// provider.ResolveRoute doesn't find it: the Routing page and `agentferry
+// groups` read an embedding model the group answers with as served by
+// none (小八 on Discord).
+func MediaMember(ref string) (p provider.Provider, model, kind string, ok bool) {
+	pid, model, cut := strings.Cut(ref, "/")
+	if !cut {
+		return provider.Provider{}, "", "", false
+	}
+	found, err := provider.Find(pid)
+	if err != nil || !found.On() {
+		return provider.Provider{}, "", "", false
+	}
+	if kind = MediaKind(*found, model); kind == "" {
+		return provider.Provider{}, "", "", false
+	}
+	return *found, model, kind, true
+}
+
+// MediaKind is the API that is no chat p serves model on, one of
+// mediaGroupKinds; "" for none.
+func MediaKind(p provider.Provider, model string) string {
+	for _, kind := range mediaGroupKinds {
+		if servesKind(kind)(p, model) {
+			return kind
+		}
+	}
+	return ""
+}
+
 // keptByMediaGroup is FindGroupAlso's test for a model beside its provider's
 // chat picks. Select none has no media picks either, so its member is kept
 // only when servesKind says that provider still serves the model's own API.
@@ -76,7 +142,7 @@ func bareRef(ref string) bool {
 // preset names it (PlanRetrieval).
 func servesKind(kind string) func(p provider.Provider, model string) bool {
 	is := func(m catalog.Model, model string) bool { return m.ID == model }
-	if kind == kindDecision {
+	if kind == KindDecision {
 		return servesDecision
 	}
 	if kind == provider.KindVideo {
@@ -133,7 +199,7 @@ func retrievalKind(operation string) string {
 	case "transcriptions", "translations":
 		return catalog.ServesTranscription
 	case "decisions":
-		return kindDecision
+		return KindDecision
 	}
 	return catalog.ServesEmbedding
 }

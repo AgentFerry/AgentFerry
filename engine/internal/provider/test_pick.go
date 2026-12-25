@@ -163,7 +163,7 @@ type OffPick struct {
 
 // OffNamed is p's account or key named ref that the user turned off: an
 // account by its user, a key by its fingerprint or its name. It is built
-// for one request a caller pins to it (X-AgentFerry-Account), as a test is
+// for one request a caller pins to it (X-Agentferry-Account), as a test is
 // (testAccounts, keyNamed): tmr11235 on X wanted a plugin to send with an
 // account before turning it on, as Test on account… does. Routing still
 // leaves it out (AlsoOn, KeysOn). ok is false for one that is on, or none

@@ -297,6 +297,31 @@ func claudeName(model string) string {
 	return name
 }
 
+// ClaudeNative1M reports whether model is a Claude model that Claude Code
+// runs with a native 1M context window by default without a [1m] suffix
+// (Fable models, Sonnet 5+, Haiku 5.5+, and Opus 4.7+). Opus 4.6 and
+// Sonnet 4.6 reach 1M only through [1m] and return false here.
+func ClaudeNative1M(model string) bool {
+	m := claudeNameRe.FindStringSubmatch(strings.ToLower(provider.ClaudeDashed(model)))
+	if m == nil {
+		return false
+	}
+	major, _ := strconv.Atoi(m[2])
+	minor, _ := strconv.Atoi(m[3])
+	switch m[1] {
+	case "fable":
+		return true
+	case "sonnet":
+		return major >= 5
+	case "haiku":
+		return major > 5 || (major == 5 && minor >= 5)
+	case "opus":
+		return major > 4 || (major == 4 && minor >= 7)
+	default:
+		return false
+	}
+}
+
 // claudeEffortsFor is the levels Claude Code sends a model at, as 2.1.285
 // sends them: Opus 4.5 takes up to high, Opus and Sonnet 4.6 skip xhigh, the
 // Haiku and older Claude models none; any higher level runs as the highest
@@ -706,6 +731,13 @@ func claudeSameModel(a, b string) bool {
 	return strings.EqualFold(strings.TrimSuffix(ma, "[1m]"), strings.TrimSuffix(mb, "[1m]"))
 }
 
+// claudeModelKey normalizes a Claude picker model ID into an O(1) dedup key
+// matching claudeSameModel (ignoring fixed effort suffix, [1m], and case).
+func claudeModelKey(m string) string {
+	base, _ := tierAt(m)
+	return strings.ToLower(strings.TrimSuffix(base, "[1m]"))
+}
+
 // A tier (and the subagents' model) may run at an effort of its own (#536):
 // the model it is on, as Claude Code is given it, is "<model>:<level>"
 // (before a [1m] mark, which Claude Code takes off), and agentferry's gateway
@@ -766,6 +798,7 @@ func claude(home string) *Agent {
 	a.otherCopy = func() bool { return claudeOnlyCindys(a, home) }
 	a.shared = a.Name
 	a.sharedApp = cindyClaudeHere
+	a.sharedApps = []string{"cindy"}
 	return a
 }
 
@@ -783,6 +816,27 @@ func claudeRouted(at place, path string) bool {
 // reaches it from there.
 func claudeIn(at place) *Agent {
 	path := filepath.Join(at.claudeDir(), "settings.json")
+	// what was last written that an open Claude Code session doesn't see:
+	// it reads settings.json at start-up, only its env as it goes
+	var stale string
+	// a write asks a proxy in front of agentferry first (claudeAsk): each
+	// field's Set, Sync and Unwire. Follow writes only once routed, so a
+	// first look there leaves it for the next one, as reads do.
+	ask := func() {
+		u, _ := edit.GetJSON(path, "env.ANTHROPIC_BASE_URL")
+		claudeAsk(at, path, u)
+	}
+	return oneWrite(at, path, ask, func(at place, file string) *Agent {
+		return claudeAt(at, file, &stale)
+	})
+}
+
+// claudeAt is claudeIn's agent with its settings.json at path: the file's
+// own, or its text in memory while a change to it is made (oneWrite).
+func claudeAt(at place, path string, stale *string) *Agent {
+	// what a change being made does to the stash is held with it
+	stash, forget, peek, forgetValues := at.stash, at.forget, at.peek, at.forgetValues
+	stashShared, stashLoad, stashLoadChecked := at.stashShared, at.stashLoad, at.stashLoadChecked
 	// a model in the env is read as agentferry serves it, its dashed spelling
 	// taken back (claudeModelEnv)
 	rawEnv := func(k string) string { v, _ := edit.GetJSON(path, "env."+k); return v }
@@ -906,15 +960,19 @@ func claudeIn(at place) *Agent {
 		if at.id == ClaudeLaunchID || wiredKey() == "" {
 			return
 		}
-		if claudeOnboard(claudeGlobal(at, filepath.Dir(path))) {
-			stash(map[string]string{onboardKey: "1"})
-		}
+		// .claude.json is another file, written once settings.json is
+		at.then(func() error {
+			if claudeOnboard(claudeGlobal(at, filepath.Dir(at.real(path)))) {
+				stash(map[string]string{onboardKey: "1"})
+			}
+			return nil
+		})
 	}
 	unonboard := func() {
 		if stashShared()[onboardKey] == "" {
 			return
 		}
-		claudeUnonboard(claudeGlobal(at, filepath.Dir(path)))
+		claudeUnonboard(claudeGlobal(at, filepath.Dir(at.real(path))))
 		forget(onboardKey)
 	}
 	// a tier (or the subagents, "subagent") the user gave a model of their
@@ -1270,24 +1328,56 @@ func claudeIn(at place) *Agent {
 	// runs on agentferry, that is every one of agentferry's models, the routing
 	// groups first as viaAgentFerry lists them, so the user picks among them
 	// in Claude Code itself. Groups were left out, so one agentferry had just
-	// made the main model and every tier wasn't in /model (#1575). One the
-	// user wrote is theirs. One whose every row says "via agentferry" is
-	// agentferry's though its mark is gone (an older agentferry's stash lost it),
-	// so it is kept up to date rather than left as the user's: a WSL
-	// Claude Code's /model kept a list without the models added since
-	// (#2046, cjyrainbow).
+	// made the main model and every tier wasn't in /model (#1575). A row
+	// is agentferry's when its description ends "via agentferry", as every row
+	// writePicker writes does; any other row is the user's, or another
+	// tool's, and stays as it is, agentferry's rows going beside it. A list
+	// with a row of the user's was left whole, so Claude Code on agentferry
+	// listed none of agentferry's models beside the user's own (#2046,
+	// Flandern1211), and before that a list whose mark an older agentferry's
+	// stash lost kept every model added since out (#2046, cjyrainbow).
+	// A list that can't be read is the user's and left alone.
 	pickerKey := at.key("claude.model_picker")
-	pickerOurs := func() bool { return stashShared()[pickerKey] != "" || agentferrysPicker(path) }
 	dropPicker := func() error {
-		defer forget(pickerKey)
-		if edit.HasJSON(path, "modelPicker") && pickerOurs() {
-			return edit.DelJSON(path, "modelPicker")
+		picker, options, exists, err := claudePicker(path)
+		if err != nil {
+			return nil // a list that can't be read is left as it is
 		}
+		if !exists {
+			return nil
+		}
+		kept := make([]json.RawMessage, 0, len(options))
+		removed := false
+		for _, option := range options {
+			if claudePickerAgentFerryRow(option) {
+				removed = true
+				continue
+			}
+			kept = append(kept, option)
+		}
+		if !removed {
+			forget(pickerKey)
+			return nil
+		}
+		// the mark goes once the list is written without agentferry's rows
+		if len(kept) == 0 {
+			err = edit.DelJSON(path, "modelPicker")
+		} else if picker["options"], err = json.Marshal(kept); err == nil {
+			err = edit.SetJSON(path, edit.KV{Path: "modelPicker", Value: picker})
+		}
+		if err != nil {
+			return err
+		}
+		forget(pickerKey)
 		return nil
 	}
 	writePicker := func() error {
-		if edit.HasJSON(path, "modelPicker") && !pickerOurs() {
-			return nil
+		picker, existingRows, _, err := claudePicker(path)
+		if err != nil {
+			return nil // a list that can't be read is left as it is
+		}
+		if picker == nil {
+			picker = map[string]json.RawMessage{}
 		}
 		mark1M := claude1M()
 		// a model a tier is on is in /model as that tier: Claude Code
@@ -1314,7 +1404,17 @@ func claudeIn(at place) *Agent {
 		ownOption := func() bool {
 			return env(claudeCustomOptionEnv) != "" || at.spell == nil && claudeShellEnv(claudeCustomOptionEnv) != ""
 		}
+		hasUserRows := slices.ContainsFunc(existingRows, func(row json.RawMessage) bool {
+			return !claudePickerAgentFerryRow(row)
+		})
 		replace := provider.OwnModelsHidden("claude") || claudeNarrowed() && !ownOption()
+		if hasUserRows {
+			// replaceBuiltInOptions is the user's then, and agentferry's rows
+			// follow what it is: tier rows beside a built-in lineup still
+			// shown named each tier twice in /model
+			var own bool
+			replace = json.Unmarshal(picker["replaceBuiltInOptions"], &own) == nil && own
+		}
 		// With the lineup replaced, each tier a model is on gets a row of
 		// its own too, its model the tier's word, as the lineup's tier rows
 		// are: without one, "sonnet" named no row, and an app that runs
@@ -1347,7 +1447,7 @@ func claudeIn(at place) *Agent {
 		// changed /model (love1sbug on X). Its description is what the
 		// label doesn't say (pickerNote).
 		labels := listLabels("claude")
-		rows := []any{}
+		rows := []map[string]any{}
 		via := viaAgentFerryShared(at.list("claude"), "")
 		alike := map[string]int{}
 		for _, o := range via {
@@ -1380,27 +1480,58 @@ func claudeIn(at place) *Agent {
 		if len(rows) == 0 {
 			return dropPicker()
 		}
-		// the switch that leaves a picker's own models out (#1642) reaches
-		// here too (#4548, raclen): /model is fed by agentferry all the same, so
-		// with the switch off it says replaceBuiltInOptions, which takes
-		// Claude Code's built-in lineup rows back out of /model — the Default
-		// row stays, Claude Code keeping it as its own fallback. The flag
-		// goes again with the switch on, the whole picker written either way.
-		picker := map[string]any{"options": rows}
-		if replace {
-			picker["replaceBuiltInOptions"] = true
+		// Keep user-owned rows, replace only agentferry-owned rows, and avoid
+		// adding a agentferry row for a model the user already listed.
+		merged := make([]json.RawMessage, 0, len(existingRows)+len(rows))
+		seen := make(map[string]struct{}, len(existingRows)+len(rows))
+		for _, row := range existingRows {
+			if !claudePickerAgentFerryRow(row) {
+				merged = append(merged, row)
+				var old struct {
+					Model string `json:"model"`
+				}
+				if json.Unmarshal(row, &old) == nil && old.Model != "" {
+					seen[claudeModelKey(old.Model)] = struct{}{}
+				}
+			}
+		}
+		for _, row := range rows {
+			model, _ := row["model"].(string)
+			if model != "" {
+				key := claudeModelKey(model)
+				if _, dup := seen[key]; dup {
+					continue
+				}
+				seen[key] = struct{}{}
+			}
+			raw, err := json.Marshal(row)
+			if err != nil {
+				return err
+			}
+			merged = append(merged, raw)
+		}
+		picker["options"], err = json.Marshal(merged)
+		if err != nil {
+			return err
+		}
+		if !hasUserRows {
+			if replace {
+				picker["replaceBuiltInOptions"], _ = json.Marshal(true)
+			} else {
+				delete(picker, "replaceBuiltInOptions")
+			}
 		}
 		stash(map[string]string{pickerKey: "1"})
 		return edit.SetJSON(path, edit.KV{Path: "modelPicker", Value: picker})
 	}
 	// pickerRefs are the models writePicker lists in /model, as it lists
-	// them ("[1m]" on a 1M one), none while the picker is the user's.
+	// them ("[1m]" on a 1M one), none while the list can't be read.
 	// Claude Code runs a model picked there on the window it was told, and
 	// beside a Claude main it was told none: a routing group of a 500K GPT
 	// and a 1M Claude picked in /model ran at Claude Code's own 200K
 	// (young02036 on Discord)
 	pickerRefs := func() []string {
-		if edit.HasJSON(path, "modelPicker") && !pickerOurs() {
+		if _, _, _, err := claudePicker(path); err != nil {
 			return nil
 		}
 		mark1M := claude1M()
@@ -1690,10 +1821,13 @@ func claudeIn(at place) *Agent {
 			if s.CompactAt == 0 && typed {
 				return -1
 			}
-			// a model Desktop lists by its 1M id alone, which the user asked
-			// for with Only each model's largest window, runs to that 1M:
-			// held to the working window, Desktop's 1M entry compacted at
-			// 272K (henglu486729 on X). A threshold they typed still wins
+			// a model of 1M or more runs to that 1M: Desktop offers it by its
+			// 1M entry (agentferry's own "[1m]" id under Only each model's
+			// largest window, else Desktop's, which Use 1M wherever it's
+			// available, seeded on, shows alone) and says "1M context
+			// window". Held to the working window, that entry compacted and
+			// showed at 272K (henglu486729 on X; an auto glm-5.4 group of
+			// WorkBuddy's 1M, Grandly4604 on X). A threshold typed wins
 			if s.CompactAt == 0 && listed1M {
 				return -1
 			}
@@ -1716,7 +1850,7 @@ func claudeIn(at place) *Agent {
 			for _, e := range shown {
 				for _, id := range append([]string{gateway.DesktopID(e)}, again[e.ID]...) {
 					long := gateway.DesktopListed1M(e)
-					b := claudeBudget{id: id, window: e.Context, long: long, compact: work(e.ID, long && e.Context >= claudeLong, e.WindowSet || provider.WindowTyped(e.ID)), behaves: behaves[id] != ""}
+					b := claudeBudget{id: id, window: e.Context, long: long, compact: work(e.ID, e.Context >= claudeLong, e.WindowSet || provider.WindowTyped(e.ID)), behaves: behaves[id] != ""}
 					switch {
 					case claudeName(id) == "":
 						models = append(models, b)
@@ -2055,9 +2189,6 @@ func claudeIn(at place) *Agent {
 		}
 		return putCaps(false)
 	}
-	// what was last written that an open Claude Code session doesn't see:
-	// it reads settings.json at start-up, only its env as it goes
-	stale := ""
 	// the model a subagent runs on when neither its definition nor the
 	// call names one, if the user gave it one of its own: Claude Code
 	// takes the Agent call's model, then the agent's frontmatter, then
@@ -2657,12 +2788,12 @@ func claudeIn(at place) *Agent {
 				return err
 			}
 			if v == "max" {
-				stale = ""
+				*stale = ""
 				return edit.SetJSON(path, edit.KV{Path: "env." + claudeEffortEnv, Value: v})
 			}
 			// what an open session reads is its env: the level written below
 			// waits for the next one
-			stale = "effort"
+			*stale = "effort"
 			if env(claudeEffortEnv) != "" {
 				if err := edit.DelJSON(path, "env."+claudeEffortEnv); err != nil {
 					return err
@@ -2715,13 +2846,13 @@ func claudeIn(at place) *Agent {
 		Set: func(v string) error {
 			switch v {
 			case "", "off":
-				stale = "ultracode"
+				*stale = "ultracode"
 				return edit.DelJSON(path, "ultracode")
 			case "on":
 				if m := get(); !contains(claudeEffortsFor(m), "xhigh") {
 					return fmt.Errorf("Claude Code has ultracode only on a model that takes xhigh effort, and %s doesn't", orDefault(m))
 				}
-				stale = "ultracode"
+				*stale = "ultracode"
 				return edit.SetJSON(path, edit.KV{Path: "ultracode", Value: true})
 			}
 			return fmt.Errorf("ultracode is on or off, not %q", v)
@@ -2736,9 +2867,10 @@ func claudeIn(at place) *Agent {
 	for _, tier := range claudeTiers {
 		fields = append(fields, Field{
 			Key: tier, Label: tier, Quiet: true, Follows: "model",
-			// empty while the tier follows the main model
+			// empty while the tier follows the main model (including haiku
+			// auto-following the provider's Haiku, #10861)
 			Get: func() string {
-				if w, _ := tierAt(env(tierEnv(tier))); routed() && w != "" && (w != wroteMain() || own(tier)) {
+				if w, _ := tierAt(env(tierEnv(tier))); routed() && w != "" && !follows(tier, w) {
 					return w
 				}
 				return ""
@@ -2842,7 +2974,7 @@ func claudeIn(at place) *Agent {
 
 	// each tier's effort, and the subagents', fixed by agentferry's gateway on
 	// the model it is on (#536); empty, the session's effort as before
-	effortField := func(key, label, who string, at func() (string, string), put func(model, effort string) error) Field {
+	effortField := func(key, label, who string, at func() (string, string), def func() string, put func(model, effort string) error) Field {
 		return Field{
 			Key: key, Label: label, Quiet: true,
 			Get: func() string {
@@ -2871,17 +3003,21 @@ func claudeIn(at place) *Agent {
 					return nil
 				}
 				m, _ := at()
-				return static(tierEfforts(cmp.Or(m, mainModel()))...)
+				return static(tierEfforts(cmp.Or(m, def()))...)
 			},
 		}
 	}
 	for _, tier := range claudeTiers {
 		at := func() (string, string) {
 			m, e := tierAt(env(tierEnv(tier)))
-			if m == wroteMain() {
+			if follows(tier, m) {
 				m = ""
 			}
 			return m, e
+		}
+		def := func() string {
+			main := mainModel()
+			return cmp.Or(follow(tier, main), main)
 		}
 		put := func(model, effort string) error {
 			main, tiers := curTiers()
@@ -2892,9 +3028,9 @@ func claudeIn(at place) *Agent {
 			}
 			return writeTiers(main, tiers)
 		}
-		fields = append(fields, effortField(tier+"_effort", tier+" effort", tier, at, put))
+		fields = append(fields, effortField(tier+"_effort", tier+" effort", tier, at, def, put))
 	}
-	fields = append(fields, effortField("subagent_effort", "subagent effort", "its subagents", subagentAt, setSubagent))
+	fields = append(fields, effortField("subagent_effort", "subagent effort", "its subagents", subagentAt, mainModel, setSubagent))
 	// auto mode: the model Claude Code's client-side auto mode classifier
 	// runs on (claudeAutoModeEnv). Unset, Claude Code's own pick; it
 	// follows no field, so it isn't Follows "model". The env is read as a
@@ -3031,16 +3167,8 @@ func claudeIn(at place) *Agent {
 		},
 	})
 	// agentferry's status line, offered where the user has none (claude_statusline.go)
-	statusField := claudeStatusField(at, path, func() { stale = "" })
+	statusField := claudeStatusField(at, path, func() { *stale = "" })
 	fields = append(fields, statusField)
-	// a write asks a proxy in front of agentferry first (claudeAsk): each
-	// field's Set, Sync and Unwire. Follow writes only once routed, so a
-	// first look there leaves it for the next one, as reads do.
-	ask := func() { claudeAsk(at, path, env("ANTHROPIC_BASE_URL")) }
-	for i := range fields {
-		s := fields[i].Set
-		fields[i].Set = func(v string) error { ask(); return s(v) }
-	}
 
 	var self *Agent
 	self = &Agent{
@@ -3056,7 +3184,6 @@ func claudeIn(at place) *Agent {
 		// installed, on Anthropic's endpoint, where this brings back the
 		// endpoint, token and model the user had
 		Unwire: func() error {
-			ask()
 			was, err := unroute()
 			if err != nil {
 				return err
@@ -3098,7 +3225,6 @@ func claudeIn(at place) *Agent {
 		// the catalog's models, with their levels, as Claude Code is told
 		// them, while agentferry's are the ones it has
 		Sync: func() error {
-			ask()
 			if !routed() {
 				if err := dropStray(); err != nil {
 					return err
@@ -3214,7 +3340,7 @@ func claudeIn(at place) *Agent {
 			if !edit.HasJSON(path, "env.ANTHROPIC_MODEL") && main == stashShared()[mainKey] && stays {
 				return nil
 			}
-			return set(bare)
+			return self.Field("model").Set(bare)
 		},
 		Check: func() string {
 			if !isAgentFerry(get()) {
@@ -3289,10 +3415,10 @@ func claudeIn(at place) *Agent {
 		// level taken away, only when started again. Windows can't be asked
 		// what runs.
 		Notice: func() string {
-			if stale == "" || !claudeRunning() {
+			if *stale == "" || !claudeRunning() {
 				return ""
 			}
-			if stale == "ultracode" {
+			if *stale == "ultracode" {
 				return noticeClaudeUltracode.String()
 			}
 			return noticeClaudeEffort.String()
@@ -3399,14 +3525,14 @@ func claudeDated(opts []Option) []Option {
 	type key struct{ group, value string }
 	alias := map[key]int{}
 	for i, o := range opts {
-		if !dated.MatchString(bare(o.Value)) {
-			alias[key{o.Group, bare(o.Value)}] = i
+		if v := bare(o.Value); catalog.TrimDated(v) == v {
+			alias[key{o.Group, v}] = i
 		}
 	}
 	twins := map[key][]int{}
 	for i, o := range opts {
 		v := bare(o.Value)
-		if base := dated.ReplaceAllString(v, ""); base != v && claudeName(base) != "" {
+		if base := catalog.TrimDated(v); base != v && claudeName(base) != "" {
 			if _, ok := alias[key{o.Group, base}]; ok {
 				twins[key{o.Group, base}] = append(twins[key{o.Group, base}], i)
 			}
@@ -3896,7 +4022,7 @@ func claudeKeyed(at place, path string) bool {
 	if tok, _ := edit.GetJSON(path, "env.ANTHROPIC_AUTH_TOKEN"); tok != "" {
 		return keyHolds(tok, at.gwKey()) || keyHolds(tok, at.claudeKey())
 	}
-	st := stashLoad()
+	st := at.stashLoad()
 	if st[at.key("claude.login")] != "claudeai" || st[at.key("claude"+wiredAt)] == "" {
 		return false
 	}
@@ -4002,29 +4128,40 @@ var (
 	noticeClaudeCloudShell  = newNotice("{var} is set in your shell's environment, so Claude Code started there sends its requests to {cloud}, not to agentferry: take it out of your shell's profile to go through agentferry.")
 )
 
-// agentferrysPicker says whether settings.json's modelPicker is one agentferry
-// wrote: it has rows, and each one's description is agentferry's, which ends
-// "via agentferry" (writePicker in claudeIn).
-func agentferrysPicker(path string) bool {
-	raw, has := edit.GetJSON(path, "modelPicker")
-	if !has {
-		return false
+// claudePicker reads modelPicker while keeping each option's original JSON.
+func claudePicker(path string) (map[string]json.RawMessage, []json.RawMessage, bool, error) {
+	raw, exists := edit.GetJSON(path, "modelPicker")
+	if !exists {
+		return nil, nil, false, nil
 	}
-	var p struct {
-		Options []struct {
-			Model       string `json:"model"`
-			Description string `json:"description"`
-		} `json:"options"`
+	var picker map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &picker); err != nil {
+		return nil, nil, true, err
 	}
-	if json.Unmarshal([]byte(raw), &p) != nil || len(p.Options) == 0 {
-		return false
-	}
-	for _, o := range p.Options {
-		if o.Model == "" || !strings.HasSuffix(o.Description, "via agentferry") {
-			return false
+	var options []json.RawMessage
+	if rawOptions, ok := picker["options"]; ok {
+		if err := json.Unmarshal(rawOptions, &options); err != nil {
+			return nil, nil, true, err
 		}
 	}
-	return true
+	return picker, options, true, nil
+}
+
+func claudePickerAgentFerryRow(raw json.RawMessage) bool {
+	var option struct {
+		Model       string `json:"model"`
+		Description string `json:"description"`
+	}
+	return json.Unmarshal(raw, &option) == nil && option.Model != "" && strings.HasSuffix(option.Description, "via agentferry")
+}
+
+// agentferrysPicker says whether every row in settings.json's modelPicker is
+// one agentferry wrote, as the mixed picker can contain both agentferry and user rows.
+func agentferrysPicker(path string) bool {
+	_, options, exists, err := claudePicker(path)
+	return err == nil && exists && len(options) > 0 && !slices.ContainsFunc(options, func(raw json.RawMessage) bool {
+		return !claudePickerAgentFerryRow(raw)
+	})
 }
 
 // claudePickerLists says whether model, as Claude Code asks for it, is a

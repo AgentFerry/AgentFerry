@@ -368,7 +368,7 @@ export async function onResponse(reply,ctx){await fetch(ctx.options.url,{method:
 			t.Setenv("AGENTFERRY_ADDR", "0.0.0.0:17625")
 			req := httptest.NewRequest("POST", "http://127.0.0.1/v1/chat/completions", strings.NewReader(`{"model":"fake/m1","origin":"local","messages":[{"role":"user","content":"hello"}]}`))
 			req.RemoteAddr = tc.peer
-			req.Header.Set("X-AgentFerry-Origin", "local")
+			req.Header.Set("X-Agentferry-Origin", "local")
 			if tc.header != "" {
 				req.Header.Set(tc.header, "remote-client")
 			}

@@ -368,7 +368,7 @@ func TestAgentFerryAPISkillMatchesTheHandlers(t *testing.T) {
 	})
 
 	// a turn of session s1 on the group: ra refuses, rb answers
-	if !strings.Contains(doc, "`X-AgentFerry-Session: <id>`") || SessionHeader != "X-AgentFerry-Session" {
+	if !strings.Contains(doc, "`X-Agentferry-Session: <id>`") || SessionHeader != "X-Agentferry-Session" {
 		t.Fatalf("the skill names the session header otherwise than %s", SessionHeader)
 	}
 	turn := func(t *testing.T, session string, hdr string) {

@@ -207,8 +207,25 @@ func offLoopback(p int) (at string, tried bool) {
 // off ends with nothing taking connections off loopback, the bind refused
 // or not; and the gateway listens on loopback once the port is free,
 // without a change to wake it.
+// offLoopbackIntercepted skips a test whose point is that nothing off
+// loopback takes connections when this machine (a sandbox proxy or
+// firewall) accepts every address and port unconditionally.
+func offLoopbackIntercepted(t *testing.T) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "0.0.0.0:0")
+	if err != nil {
+		t.Skip("can't listen to find a closed port:", err)
+	}
+	p := ln.Addr().(*net.TCPAddr).Port
+	ln.Close()
+	if at, tried := offLoopback(p); tried && at != "" {
+		t.Skipf("this machine accepts connections off loopback with nothing listening (%s)", at)
+	}
+}
+
 func TestSharingOffNeverStaysShared(t *testing.T) {
 	fresh(t)
+	offLoopbackIntercepted(t)
 	t.Setenv("AGENTFERRY_ADDR", "")
 	s := New()
 	ln, err := s.listen("0.0.0.0:0")
@@ -281,6 +298,7 @@ func TestSharingOffNeverStaysShared(t *testing.T) {
 // alone keeps it where it was.
 func TestSharingOffWithAPortRefusedNeverStaysShared(t *testing.T) {
 	fresh(t)
+	offLoopbackIntercepted(t)
 	t.Setenv("AGENTFERRY_ADDR", "")
 	s := New()
 	ln, err := s.listen("0.0.0.0:0")
@@ -331,6 +349,7 @@ func TestSharingOffWithAPortRefusedNeverStaysShared(t *testing.T) {
 // wait.
 func TestGatewayLeavesTheNetworkThoughLoopbackIsRefused(t *testing.T) {
 	fresh(t)
+	offLoopbackIntercepted(t)
 	t.Setenv("AGENTFERRY_ADDR", "")
 	var (
 		s     *Server

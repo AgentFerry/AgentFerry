@@ -28,7 +28,7 @@ type Originals struct {
 	MessageID string `json:"message_id,omitempty"`
 	// SessionID: the conversation, as the agent names it
 	SessionID string `json:"session_id,omitempty"`
-	// NativeSessionID: the agent's own session header when X-AgentFerry-Session
+	// NativeSessionID: the agent's own session header when X-Agentferry-Session
 	// named the conversation instead
 	NativeSessionID string `json:"native_session_id,omitempty"`
 }

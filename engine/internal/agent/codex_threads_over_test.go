@@ -70,7 +70,9 @@ func TestCodexThreadsFollowAgentFerryIn(t *testing.T) {
 			t.Fatalf("rollout still on OpenAI:\n%s", b)
 		}
 		after, _ := os.Stat(plainPath)
-		if !after.ModTime().Equal(before.ModTime()) || after.Size() != before.Size() {
+		// agentferry's name is longer than OpenAI's, so the rewritten head
+		// shifts the rest of the file; the time stays and nothing is copied
+		if !after.ModTime().Equal(before.ModTime()) || after.Size() != before.Size()+int64(len("agentferry")-len("openai")) {
 			t.Fatalf("file changed beyond its provider: %v %d, was %v %d", after.ModTime(), after.Size(), before.ModTime(), before.Size())
 		}
 		// a sync leaves them so
@@ -125,7 +127,7 @@ func TestCodexThreadsFollowAgentFerryIn(t *testing.T) {
 				t.Errorf("connected: thread %s on %q, want %q", id, p, want)
 			}
 		}
-		// "custom" is agentferry's length: in place, no copy
+		// relabeled in place (its head rewritten, of any name length), no copy
 		if l, _ := filepath.Glob(filepath.Join(settings.Dir(), "trash", "codex-provider", "*"+theirs)); len(l) > 0 {
 			t.Fatalf("copied: %v", l)
 		}
@@ -180,8 +182,11 @@ func TestCodexThreadsFollowAgentFerryIn(t *testing.T) {
 		if p := zstMetaProvider(t, packedPath+".zst"); p != "agentferry" {
 			t.Fatalf("packed rollout on %q, want agentferry", p)
 		}
-		if l, _ := filepath.Glob(filepath.Join(settings.Dir(), "trash", "codex-provider", "*"+theirs, "move.json")); len(l) != 1 {
-			t.Fatalf("rewritten with no copy kept: %v", l)
+		if l, _ := filepath.Glob(filepath.Join(settings.Dir(), "trash", "codex-provider", "*"+theirs+"/move.json")); len(l) > 0 {
+			t.Fatalf("plain rollout rewritten with a copy kept: %v", l)
+		}
+		if l, _ := filepath.Glob(filepath.Join(settings.Dir(), "trash", "codex-provider", "*"+packed+"/move.json")); len(l) != 1 {
+			t.Fatalf("packed rollout rewritten with no copy kept: %v", l)
 		}
 		if err := cx.Unwire(); err != nil {
 			t.Fatal(err)

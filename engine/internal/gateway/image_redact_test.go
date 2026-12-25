@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/agentferry/agentferry/engine/internal/imgmask"
+	"github.com/agentferry/agentferry/engine/internal/masking"
 	"github.com/agentferry/agentferry/engine/internal/maskrec"
 	"github.com/agentferry/agentferry/engine/internal/provider"
 	"github.com/agentferry/agentferry/engine/internal/settings"
@@ -116,4 +117,35 @@ func TestImageInARequestIsMasked(t *testing.T) {
 			t.Fatal("the vendor was sent the request")
 		}
 	})
+}
+
+// A long request's pictures are looked for when it says "image/" anywhere,
+// with its slash escaped or not, and only then.
+func TestLongBodyImagesAreMasked(t *testing.T) {
+	m := image.NewRGBA(image.Rect(0, 0, 240, 40))
+	draw.Draw(m, m.Rect, image.White, image.Point{}, draw.Src)
+	var pb bytes.Buffer
+	if err := png.Encode(&pb, m); err != nil {
+		t.Fatal(err)
+	}
+	shot := base64.StdEncoding.EncodeToString(pb.Bytes())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	if err := settings.Save(settings.Settings{Redact: true, RedactPersonal: true, RedactModelOff: true}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(imgmask.SetEngine(mailReader{}))
+	long := strings.Repeat("a long talk ", validMemoMin/10)
+	for _, picture := range []string{"image/png", `image\/png`} {
+		body := []byte(`{"messages":[{"role":"user","content":[{"type":"text","text":"` + long + `"},{"type":"image_url","image_url":{"url":"data:` + picture + `;base64,` + shot + `"}}]}]}`)
+		off := holdBodyScoped(body, nil)
+		out, _, err := maskJSONHits(t.Context(), masking.Masker{}, body)
+		off()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(out, []byte(shot)) || !bytes.Contains(out, []byte(long)) {
+			t.Errorf("%s: went as it came", picture)
+		}
+	}
 }

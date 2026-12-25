@@ -263,8 +263,8 @@ func TestCopilotAutoFallsBackToBase(t *testing.T) {
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "hello from gpt-4.1") {
 		t.Fatalf("copilot/auto: %d %s", rec.Code, rec.Body.String())
 	}
-	if got := rec.Header().Get("X-AgentFerry-Model"); got != "copilot/gpt-4.1" {
-		t.Errorf("X-AgentFerry-Model %q, want copilot/gpt-4.1", got)
+	if got := rec.Header().Get("X-Agentferry-Model"); got != "copilot/gpt-4.1" {
+		t.Errorf("X-Agentferry-Model %q, want copilot/gpt-4.1", got)
 	}
 	mu.Lock()
 	defer mu.Unlock()

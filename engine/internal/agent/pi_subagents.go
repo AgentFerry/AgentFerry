@@ -50,7 +50,7 @@ func piSubagentsInstalled(dir, settings string) bool {
 // piPackageListed says settings.json's "packages" has a source match
 // takes: a string, or an object's "source".
 func piPackageListed(settings string, match func(string) bool) bool {
-	raw, err := os.ReadFile(settings)
+	raw, err := edit.Read(settings)
 	if err != nil {
 		return false
 	}
@@ -116,7 +116,7 @@ func piSubagentField(at place, id, dir, path string, writeAgentFerry func() erro
 			// after it); what the sync left, moved to a renamed
 			// provider's or group's new id, is no pick (#9115)
 			if g := piSubagentGoneLoad(gone); v == "" || v != g.Left {
-				forget(gone)
+				at.forget(gone)
 			}
 			// anything under agentferry's provider is agentferry's, one whose
 			// provider or group is gone too: what it replaced is the
@@ -124,14 +124,14 @@ func piSubagentField(at place, id, dir, path string, writeAgentFerry func() erro
 			onAgentFerry := strings.HasPrefix(cur, agentferryID+"/")
 			if v == "" {
 				if onAgentFerry {
-					v = unstash(was)
+					v = at.unstash(was)
 				}
-				forget(was)
+				at.forget(was)
 				if v == "" {
 					if err := edit.DelJSON(path, piSubagentKey); err != nil {
 						return err
 					}
-					if err := piDropMade(path, made); err != nil {
+					if err := piDropMade(at, path, made); err != nil {
 						return err
 					}
 				} else if err := edit.SetJSON(path, edit.KV{Path: piSubagentKey, Value: v}); err != nil {
@@ -142,9 +142,9 @@ func piSubagentField(at place, id, dir, path string, writeAgentFerry func() erro
 			if piOnAgentFerry(v) {
 				if !onAgentFerry {
 					// the user's own, put back on reset
-					stash(map[string]string{was: cur})
+					at.stash(map[string]string{was: cur})
 					if !edit.HasJSON(path, "subagents") {
-						stash(map[string]string{made: "1"})
+						at.stash(map[string]string{made: "1"})
 					}
 				}
 				if err := writeAgentFerry(); err != nil {
@@ -154,7 +154,7 @@ func piSubagentField(at place, id, dir, path string, writeAgentFerry func() erro
 				// a model of the user's own is theirs from now on; the
 				// subagents object agentferry made stays agentferry's, so a reset
 				// to the model's own takes it out again (#8551)
-				forget(was)
+				at.forget(was)
 			}
 			if err := edit.SetJSON(path, edit.KV{Path: piSubagentKey, Value: v}); err != nil {
 				return err
@@ -196,13 +196,13 @@ func piSubagentEffortField(at place, id, dir, path string) Field {
 				if err := edit.DelJSON(path, piSubagentThinkingKey); err != nil {
 					return err
 				}
-				return piDropMade(path, made)
+				return piDropMade(at, path, made)
 			}
 			if !slices.Contains(piLevels, v) {
 				return fmt.Errorf("%q is not one of Pi's thinking levels", v)
 			}
 			if !edit.HasJSON(path, "subagents") {
-				stash(map[string]string{made: "1"})
+				at.stash(map[string]string{made: "1"})
 			}
 			return edit.SetJSON(path, edit.KV{Path: piSubagentThinkingKey, Value: v})
 		},
@@ -217,15 +217,15 @@ func piSubagentEffortField(at place, id, dir, path string) Field {
 
 // piDropMade takes out the subagents object agentferry made once nothing is
 // left in it; one with a key of the user's, or theirs from the start, stays.
-func piDropMade(path, made string) error {
-	if unstashPeek(made) != "1" {
+func piDropMade(at place, path, made string) error {
+	if at.stashShared()[made] != "1" {
 		return nil
 	}
 	raw, ok := edit.GetJSONRaw(path, "subagents")
 	if ok && strings.TrimSpace(raw) != "{}" {
 		return nil
 	}
-	forget(made)
+	at.forget(made)
 	if !ok {
 		return nil
 	}

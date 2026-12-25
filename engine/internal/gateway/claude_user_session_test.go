@@ -155,7 +155,7 @@ func TestClaudeUserSessionThroughGateway(t *testing.T) {
 		t.Errorf("override lost: reply %q route %q", rec.Header().Get(SessionHeader), route.Session)
 	}
 	// a caller can't name agentferry's header for itself past an agent's
-	if got := sessionOf(http.Header{"X-Session-Id": {"a"}, "X-AgentFerry-Claude-Session": {"b"}}); got != "a" {
+	if got := sessionOf(http.Header{"X-Session-Id": {"a"}, "X-Agentferry-Claude-Session": {"b"}}); got != "a" {
 		t.Errorf("agent header lost to agentferry's: %q", got)
 	}
 }

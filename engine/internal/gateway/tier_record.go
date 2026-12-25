@@ -47,6 +47,13 @@ func bodyTier(proto provider.Protocol, body []byte) string {
 		if t := topValue(body, "service_tier"); t.Type == gjson.String {
 			return tierWord(t.String())
 		}
+	case provider.Gemini:
+		if t := topValue(body, "serviceTier"); t.Type == gjson.String {
+			return tierWord(t.String())
+		}
+		if t := topValue(body, "service_tier"); t.Type == gjson.String {
+			return tierWord(t.String())
+		}
 	}
 	return ""
 }
@@ -90,13 +97,17 @@ func noteWireTier(ctx context.Context, to provider.Protocol, body []byte) {
 // an Anthropic usage's service_tier. "" when it says none, which is never
 // read as the tier that was asked.
 func upstreamTier(b []byte) string {
-	if !bodyHas(b, `"service_tier"`) {
+	if !bodyHas(b, `"service_tier"`) && !bodyHas(b, `"serviceTier"`) {
 		return ""
 	}
 	var v struct {
 		Tier     json.RawMessage `json:"service_tier"`
 		Response struct {
-			Tier json.RawMessage `json:"service_tier"`
+			Tier          json.RawMessage `json:"service_tier"`
+			UsageMetadata struct {
+				Tier      json.RawMessage `json:"serviceTier"`
+				SnakeTier json.RawMessage `json:"service_tier"`
+			} `json:"usageMetadata"`
 		} `json:"response"`
 		Usage struct {
 			Tier json.RawMessage `json:"service_tier"`
@@ -106,11 +117,24 @@ func upstreamTier(b []byte) string {
 				Tier json.RawMessage `json:"service_tier"`
 			} `json:"usage"`
 		} `json:"message"`
+		UsageMetadata struct {
+			Tier      json.RawMessage `json:"serviceTier"`
+			SnakeTier json.RawMessage `json:"service_tier"`
+		} `json:"usageMetadata"`
+		UsageMetadataSnake struct {
+			Tier      json.RawMessage `json:"service_tier"`
+			CamelTier json.RawMessage `json:"serviceTier"`
+		} `json:"usage_metadata"`
 	}
 	if json.Unmarshal(b, &v) != nil {
 		return ""
 	}
-	for _, raw := range []json.RawMessage{v.Tier, v.Response.Tier, v.Usage.Tier, v.Message.Usage.Tier} {
+	for _, raw := range []json.RawMessage{
+		v.Tier, v.Response.Tier, v.Usage.Tier, v.Message.Usage.Tier,
+		v.UsageMetadata.Tier, v.UsageMetadata.SnakeTier,
+		v.UsageMetadataSnake.Tier, v.UsageMetadataSnake.CamelTier,
+		v.Response.UsageMetadata.Tier, v.Response.UsageMetadata.SnakeTier,
+	} {
 		var s string
 		if json.Unmarshal(raw, &s) == nil {
 			if s = tierWord(s); s != "" {
@@ -132,10 +156,10 @@ func upstreamTier(b []byte) string {
 const (
 	// tierSentHeader is the tier the reply's request went to the vendor
 	// at, as the log keeps it (Record.TierSent); tierNone for none
-	tierSentHeader = "X-AgentFerry-Tier-Sent"
+	tierSentHeader = "X-Agentferry-Tier-Sent"
 	// tierUnsaidHeader is "1" when the reply's "auto"/"default" tell
 	// nothing (servedTierAt)
-	tierUnsaidHeader = "X-AgentFerry-Tier-Unsaid"
+	tierUnsaidHeader = "X-Agentferry-Tier-Unsaid"
 	tierNone         = "none"
 )
 
@@ -156,7 +180,7 @@ func stampTier(h http.Header, p provider.Provider, sent string) {
 
 // tierThere adds to passed, the headers of a remote agentferry's reply that go
 // to the try, what it said of its tier (stampTier). Only a remote agentferry's
-// are read: a vendor's X-AgentFerry- headers are never taken.
+// are read: a vendor's X-Agentferry- headers are never taken.
 func tierThere(p provider.Provider, got, passed http.Header) http.Header {
 	if !p.IsRemoteAgentFerry() {
 		return passed

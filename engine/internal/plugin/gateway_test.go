@@ -11,14 +11,12 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/agentferry/agentferry/engine/internal/filememo"
 )
 
 func gatewayFixture(t *testing.T, source string) string {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"magpie":{"hooks":"./request.js"}}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"agentferry":{"hooks":"./request.js"}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "request.js"), []byte(source), 0o644); err != nil {
@@ -31,8 +29,8 @@ func gatewayFixture(t *testing.T, source string) string {
 }
 
 // TestHasGatewayLooksOnceASecond: every request asks HasGateway, so it
-// reads the plugins at most once a second (#3725), and at once after agentferry
-// wrote a file of its own.
+// reads the plugins at most once a second (#3725), and at once after this
+// agentferry changed one.
 func TestHasGatewayLooksOnceASecond(t *testing.T) {
 	sandbox(t)
 	dir := gatewayFixture(t, `export function onRequest(body){return body}`)
@@ -46,11 +44,11 @@ func TestHasGatewayLooksOnceASecond(t *testing.T) {
 	if !HasGateway() {
 		t.Fatal("the plugins were read again within the second")
 	}
-	filememo.Forget()
+	lookAgain()
 	if HasGateway() {
-		t.Fatal("agentferry's own write wasn't looked at")
+		t.Fatal("agentferry's own change wasn't looked at")
 	}
-	if err := os.WriteFile(pkg, []byte(`{"magpie":{"hooks":"./request.js"}}`), 0o644); err != nil {
+	if err := os.WriteFile(pkg, []byte(`{"agentferry":{"hooks":"./request.js"}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	// a second later: the look is due
@@ -287,7 +285,7 @@ func TestGatewayHookChainRollbackAndOptions(t *testing.T) {
 func TestGatewayHookMixedProviderPackage(t *testing.T) {
 	sandbox(t)
 	dir := gatewayFixture(t, `export function onRequest(body) { body.note="recalled";return body }`)
-	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"type":"module","main":"./provider.js","magpie":{"hooks":"./request.js"}}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"type":"module","main":"./provider.js","agentferry":{"hooks":"./request.js"}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "provider.js"), []byte(`export default async function(){return {auth:{provider:"fixture",methods:[]},config(config){config.provider.fixture={name:"Gateway fixture",models:{m1:{name:"m1"}}}}}}`), 0o644); err != nil {
@@ -322,7 +320,7 @@ func TestGatewayHookMixedPiPackage(t *testing.T) {
 			if err := json.Unmarshal(b, &pkg); err != nil {
 				t.Fatal(err)
 			}
-			pkg["magpie"] = map[string]string{"hooks": "./request.js"}
+			pkg["agentferry"] = map[string]string{"hooks": "./request.js"}
 			b = mustJSON(t, pkg)
 		}
 		if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(file)), b, 0o644); err != nil {
@@ -482,7 +480,7 @@ export async function onRequest(body: Body): Promise<Body> { body.note += "-dire
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"magpie":{"hooks":"./src/request.ts"}}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"main":"  ","exports":null,"agentferry":{"hooks":"./src/request.ts","privacyRules":{"command":"detect","categories":[{"id":"code","label":"CODE"}]}}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(filepath.Join(dir, "src"), 0o755); err != nil {
@@ -531,7 +529,7 @@ func TestGatewayHookNamesApartFromMiddleware(t *testing.T) {
 	}
 	for key, hook := range map[string]bool{"hooks": true, "gateway": false, "middleware": false} {
 		dir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"magpie":{"`+key+`":"./entry.js"}}`), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"agentferry":{"`+key+`":"./entry.js"}}`), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(filepath.Join(dir, "entry.js"), []byte(`export async function onRequest(b) { return b }`), 0o644); err != nil {

@@ -98,7 +98,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         page.on("request", (r) => { if (new URL(r.url()).pathname === "/api/library/market/skills") asked.push(r.url()); });
         const st = { about: [], probed: [], installs: [] };
         await page.route("**/*", serve(lang, st));
-        await context.addInitScript(() => { try { localStorage.setItem("agentferry.libTab", "skills"); } catch {} });
+        await context.addInitScript(() => { try { localStorage.setItem("agentferry.libTab", "skills"); localStorage.setItem("agentferry.skillPart", "discover"); } catch {} });
         await page.goto("http://agentferry.test/?view=library");
         const box = page.locator('#view-library .mk[data-market="skills"]');
         const order = () => box.locator(".mk-card").evaluateAll((cs) => cs.map((c) => c.dataset.id));

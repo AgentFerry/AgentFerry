@@ -11,6 +11,7 @@ package provider
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -24,6 +25,7 @@ import (
 	"runtime"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -93,7 +95,7 @@ type Login struct {
 
 	// first is the saved account served in the place of the agent's own
 	// while it is signed out: Claude's (claudeStandIn), or a Codex one
-	// kept access token only (codexStandIn).
+	// (codexStandIn).
 	first bool
 	// home is the other Codex folder a ChatGPT account is signed in to
 	// in, Codex's own there (codexHomeLogins): not one to switch ~/.codex to.
@@ -109,10 +111,15 @@ type savedLogin struct {
 	ID string `json:"id,omitempty"`
 	// Order is the user-arranged routing order within this agent. Zero keeps
 	// the original alphabetical order for accounts not arranged yet.
-	Order     int       `json:"order,omitempty"`
-	Agent     string    `json:"agent"`
-	User      string    `json:"user"`
-	Plan      string    `json:"plan,omitempty"`
+	Order int    `json:"order,omitempty"`
+	Agent string `json:"agent"`
+	User  string `json:"user"`
+	Plan  string `json:"plan,omitempty"`
+	// AuthPlan is the last plan copied from plugin-auth.json (metadata.plan
+	// or plan), so an older sign-in plan never overwrites a newer plan kept
+	// from a usage reading (keepPluginPlan), while an updated metadata.plan
+	// still propagates.
+	AuthPlan  string    `json:"authPlan,omitempty"`
 	AccessSKU string    `json:"accessSku,omitempty"`
 	Seen      time.Time `json:"seen"`
 	// On puts the account in use beside the one the agent is signed in to:
@@ -150,6 +157,18 @@ type savedLogin struct {
 	// claude_auth.go): Lapsed holds while the account has that one, and
 	// says nothing of the one it is refreshed or signed in to next.
 	Refused string `json:"refused,omitempty"`
+	// DirMark tells the sign-in a Claude account has now from the ones
+	// before it: made anew each time the account is signed in to, and
+	// written into the account's config directory with the sign-in put
+	// there (claude_dir_mark.go). Empty for one saved before agentferry wrote
+	// it, whose directory is trusted as it is.
+	DirMark string `json:"dirMark,omitempty"`
+	// RetryAt is when a Claude refusal that isn't known to be one (Claude
+	// Code's words, its sign-in still in the account's directory) is next
+	// tried, and Retries how often it has been (claude_auth.go,
+	// doubtClaudeLogin); zero for a refusal for good.
+	RetryAt time.Time `json:"retryAt,omitzero"`
+	Retries int       `json:"retries,omitempty"`
 	// Hidden is the agent's own sign-in removed in agentferry, with the mark
 	// of the sign-in it was (side_logins.go): it is listed and tried no
 	// more until the agent signs in anew. The agent's files stay as they are.
@@ -183,7 +202,10 @@ var (
 	// from, and the write: in this agentferry, and across agentferrys (#1674), so
 	// a refresh the gateway writes is never written back over with what a
 	// agentferry run from a terminal read before it. Taken, it has logins.json
-	// read afresh.
+	// read afresh. A read nothing is written from takes none (sharedLogins,
+	// freshLogins): the lock is a file opened and locked, and one held
+	// through a slow disk or a keychain's prompt held every request's
+	// accounts with it (#11204).
 	loginsMu = filelock.Mutex{
 		Path:   func() string { return loginsPath() + ".lock" },
 		Locked: func() { filememo.Look(loginsPath()) },
@@ -234,11 +256,15 @@ func loginsPath() string { return appdir.Join(filepath.Dir(Path()), "logins.json
 // (a file half there, one agentferry can't open for a moment) is them, not no
 // accounts, which the next change of an account would write back over
 // every account. loginsKnown is whether there are any such, read or
-// written by this agentferry.
+// written by this agentferry. loginsSeen numbers the reads as they begin and
+// the writes as they end, and lastLoginsAt is the number of the one
+// lastLogins is from (sawLogins).
 var (
 	lastLoginsMu sync.Mutex
 	lastLogins   []savedLogin
 	loginsKnown  bool
+	lastLoginsAt uint64
+	loginsSeen   atomic.Uint64
 )
 
 // parseLogins is logins.json's accounts.
@@ -302,6 +328,17 @@ func sharedLogins() []savedLogin {
 	return slices.Clip(ls) // an append makes the caller's own
 }
 
+// freshLogins is sharedLogins with logins.json looked at again: for a
+// credential about to be sent or renewed, which another agentferry may have
+// renewed within the second a request holds what it read. A read takes no
+// lock, this one either: logins.json is only ever replaced whole
+// (writePrivate), so what is read is one write's file. Only a change is
+// made under loginsMu, from readLogins there.
+func freshLogins() []savedLogin {
+	filememo.Look(loginsPath())
+	return sharedLogins()
+}
+
 // rawLogins is sharedLogins as the file has it, an account whose timed
 // stop is over still off.
 func rawLogins() []savedLogin {
@@ -309,14 +346,15 @@ func rawLogins() []savedLogin {
 	// dozens of times (every agent's drift and models), and with the
 	// accounts' credentials in it the file is large — a Save of a profile
 	// waited seconds on it
+	began := loginsSeen.Add(1)
 	ls, err := filememo.Read("logins", loginsPath(), parseLogins)
 	lastLoginsMu.Lock()
 	defer lastLoginsMu.Unlock()
 	switch {
 	case err == nil:
-		lastLogins, loginsKnown = ls, true
+		sawLogins(ls, began)
 	case errors.Is(err, fs.ErrNotExist):
-		lastLogins, loginsKnown = nil, true
+		sawLogins(nil, began)
 	case loginsKnown:
 		log.Printf("logins.json: %v; the accounts read before are kept", err)
 		ls = lastLogins
@@ -326,7 +364,7 @@ func rawLogins() []savedLogin {
 		ls = nil
 		if b, ferr := lastgood.Fallback(loginsPath(), unreadBytes(loginsPath()), validLogins); ferr == nil {
 			ls, _ = parseLogins(b)
-			lastLogins, loginsKnown = ls, true
+			sawLogins(ls, began)
 		} else {
 			log.Printf("logins.json: %v; %v", err, ferr)
 		}
@@ -373,9 +411,7 @@ func writeLoginsTold(ls []savedLogin, tell bool) error {
 	if fileHolds(loginsPath(), b, 0o600) {
 		// the bytes are on the disk already (#6289): no new generation, no
 		// new mtime, and what filememo parsed stays
-		lastLoginsMu.Lock()
-		lastLogins, loginsKnown = slices.Clone(ls), true
-		lastLoginsMu.Unlock()
+		wroteLogins(ls)
 		return nil
 	}
 	// the file there now is kept first: as its last good generation, or
@@ -390,10 +426,25 @@ func writeLoginsTold(ls []savedLogin, tell bool) error {
 	if err := write(loginsPath(), b); err != nil {
 		return err
 	}
-	lastLoginsMu.Lock()
-	lastLogins, loginsKnown = slices.Clone(ls), true
-	lastLoginsMu.Unlock()
+	wroteLogins(ls)
 	return nil
+}
+
+// sawLogins keeps what logins.json held as the accounts last read, unless a
+// read or a write begun after this one has said since: reads take no lock,
+// and one begun before a write can end after it. began is loginsSeen's
+// then; lastLoginsMu is held.
+func sawLogins(ls []savedLogin, began uint64) {
+	if began > lastLoginsAt {
+		lastLogins, loginsKnown, lastLoginsAt = ls, true, began
+	}
+}
+
+// wroteLogins is sawLogins for the accounts just written.
+func wroteLogins(ls []savedLogin) {
+	lastLoginsMu.Lock()
+	defer lastLoginsMu.Unlock()
+	sawLogins(slices.Clone(ls), loginsSeen.Add(1))
 }
 
 // beforeLoginsWrite is called as logins.json is about to be written: for a
@@ -510,6 +561,7 @@ func upsertLogin(ls []savedLogin, l savedLogin) []savedLogin {
 			// one the account has
 			if l.Agent == "claude" && l.Lapsed == "" && ls[i].Refused != "" && ls[i].Refused == claudeLoginVersion(l) {
 				l.Lapsed, l.Refused = ls[i].Lapsed, ls[i].Refused
+				l.RetryAt, l.Retries = ls[i].RetryAt, ls[i].Retries
 			}
 			// so does a revoked sign-in's mark (signin_revoked.go), while
 			// the credential is the same: a sign-in anew or a refresh
@@ -522,6 +574,15 @@ func upsertLogin(ls []savedLogin, l savedLogin) []savedLogin {
 			// and so does a stop for a while (login_off_until.go)
 			l.OffUntil = cmp.Or(l.OffUntil, ls[i].OffUntil)
 			l.Order = ls[i].Order
+			if l.Agent == "claude" && l.DirMark == "" {
+				// read from Claude Code's own store: when it isn't the
+				// sign-in saved here, nor is it the one in the account's
+				// own directory (claude_dir_mark.go)
+				l.DirMark = ls[i].DirMark
+				if claudeLoginVersion(l) != claudeLoginVersion(ls[i]) {
+					l.DirMark = newClaudeDirMark()
+				}
+			}
 			ls[i] = l
 			return ls
 		}
@@ -610,7 +671,12 @@ func codexWho(auth json.RawMessage) (email, workspace string) {
 		if ws == "" {
 			ws = claimString(id, "https://api.openai.com/auth", "chatgpt_account_id")
 		}
-		return [2]string{claimString(id, "email"), ws}
+		// one from Pi's own login has no ID token (addPiOwn)
+		email := claimString(id, "email")
+		if email == "" {
+			email = piProfileEmail(jwtClaims(a.Tokens.AccessToken))
+		}
+		return [2]string{email, ws}
 	})
 	return w[0], w[1]
 }
@@ -773,10 +839,10 @@ func CodexAPIKeySignedIn() bool {
 // signed-in account's identity next to much else.
 func claudeProfilePath() string {
 	if dir := appdir.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
-		return filepath.Join(dir, ".claude.json")
+		return appdir.Join(dir, ".claude.json")
 	}
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".claude.json")
+	return appdir.Join(home, ".claude.json")
 }
 
 func readClaudeProfile() (map[string]any, error) {
@@ -902,47 +968,58 @@ func savedButSignedOut() []Exclusion {
 		if _, ok := liveLogin(a); ok {
 			continue
 		}
-		// Codex signed out, an account kept access token only is served
-		// in its place, the others on behind it (codexStandIn, #6141)
+		// Codex signed out, a saved account is served in its place, the
+		// others on behind it (codexStandIn, #6141)
 		if a == "codex" {
 			if _, ok := codexStandIn(ls); ok {
 				continue
 			}
 		}
-		n := "1 account is"
+		// in sentences the GUI has words for (Exclusion.Say), with the
+		// count and the paths in slots: built whole here, a Chinese window
+		// showed it in English (saddestasianman on X)
+		lead := Words{Text: "1 account is saved in agentferry, and it is only offered beside the account Codex is signed in to."}
 		if saved[a] > 1 {
-			n = fmt.Sprintf("%d accounts are", saved[a])
+			lead = Words{"{n} accounts are saved in agentferry, and they are only offered beside the account Codex is signed in to.", map[string]string{"n": strconv.Itoa(saved[a])}}
 		}
 		_, _, err := readCodexLogin(codexHome(), false)
+		say := []Words{lead, codexSignedOutWhy()}
 		out = append(out, Exclusion{Agent: a, SignedOut: true, Users: users[a], Retry: codexKeychainUnread(err),
-			Why: fmt.Sprintf("%s saved in agentferry, and they are only offered beside the account Codex is signed in to. %s", n, codexSignedOutWhy())})
+			Why: say[0].String() + " " + say[1].String(), Say: say})
 	}
 	return out
 }
 
 // codexSignedOutWhy says why agentferry sees no Codex sign-in: none where
 // Codex's config.toml keeps it, or one kept where agentferry couldn't read it
-// (#2312, #2367, Dony2050), and what to do.
-func codexSignedOutWhy() string {
+// (#2312, #2367, Dony2050), and what to do. Each is a sentence of its own
+// in i18n.js (TestSignedOutWhySaidInEveryLanguage).
+func codexSignedOutWhy() Words {
 	_, _, err := readCodexLogin(codexHome(), false)
 	var se *codexStoreError
 	if !errors.As(err, &se) {
-		where := codexAuthPath()
+		vars := map[string]string{"file": codexAuthPath()}
 		if s, serr := readCodexStoreSetting(codexHome()); serr == nil && s.keychainItem() {
-			where = fmt.Sprintf("the keychain item %q for %s", codexKeychainService, codexHome())
+			vars["item"], vars["home"] = strconv.Quote(codexKeychainService), codexHome()
 			if s.Mode == "auto" {
-				where += " nor " + codexAuthPath()
+				return Words{"Codex isn't signed in here (nothing in the keychain item {item} for {home} nor {file}). Sign in (codex login) with this HOME.", vars}
 			}
+			delete(vars, "file")
+			return Words{"Codex isn't signed in here (nothing in the keychain item {item} for {home}). Sign in (codex login) with this HOME.", vars}
 		}
-		return fmt.Sprintf("Codex isn't signed in here (nothing in %s). Sign in (codex login) with this HOME.", where)
+		return Words{"Codex isn't signed in here (nothing in {file}). Sign in (codex login) with this HOME.", vars}
 	}
+	w := se.words()
 	switch {
 	case se.Setting.Mode == "ephemeral":
-		return se.Error() + ". Set cli_auth_credentials_store = \"file\" there and sign in again (codex login)."
+		w.Text += ". Set cli_auth_credentials_store = \"file\" there and sign in again (codex login)."
 	case se.Cause != nil:
-		return se.Error() + ". Allow agentferry when macOS asks for the keychain (\"Always Allow\" lets /usr/bin/security read that item from then on, so macOS stops asking each time Codex changes it), or set cli_auth_credentials_store = \"file\" there and sign in again (codex login)."
+		w.Text += ". Allow agentferry when macOS asks for the keychain (\"Always Allow\" lets /usr/bin/security read that item from then on, so macOS stops asking each time Codex changes it), or set cli_auth_credentials_store = \"file\" there and sign in again (codex login)."
+	default:
+		w.Text += ": here it reads only {file}. Set cli_auth_credentials_store = \"file\" there and sign in again (codex login)."
+		w.Vars["file"] = codexAuthPath()
 	}
-	return se.Error() + fmt.Sprintf(": here it reads only %s. Set cli_auth_credentials_store = \"file\" there and sign in again (codex login).", codexAuthPath())
+	return w
 }
 
 // liveLogin reads the account an agent is signed in to now.
@@ -1207,9 +1284,10 @@ func rememberLogins(force bool) {
 		changed = true
 	}
 	// the account pi's own login uses, brought up to the tokens pi
-	// renewed it to (pi_login.go)
-	if piReadBack(ls) {
-		changed = true
+	// renewed it to (pi_login.go), or saved when it is one the user
+	// signed pi in to themselves (pi_own_login.go)
+	if kept, moved := piReadBack(ls); moved {
+		ls, changed = kept, true
 	}
 	// every agentferry run from a terminal is a new process, which the 30
 	// seconds above don't hold for: one that would only move Seen on, and
@@ -1362,8 +1440,6 @@ func loginsNow(agent string) []Login {
 		}
 	}
 	rememberLogins(false)
-	loginsMu.Lock()
-	defer loginsMu.Unlock()
 	active := map[string]string{}
 	var liveCodex json.RawMessage
 	for _, a := range loginAgents {
@@ -1375,7 +1451,7 @@ func loginsNow(agent string) []Login {
 		}
 	}
 	var out []Login
-	ls := readLogins()
+	ls := sharedLogins()
 	if _, ok := active["claude"]; !ok && claudeSignInUnsure() {
 		// read as Claude Code writes it: the account it held is still its own
 		if u := claudeHeldUser(ls); u != "" {
@@ -1656,6 +1732,11 @@ func switchSavedLogin(agent, user string) (from string, _ error) {
 		defer mu.Unlock()
 		// nor while another agentferry process runs it there (#4532)
 		if err := waitClaudeRuns(user); err != nil {
+			return "", err
+		}
+	}
+	if agent == "codex" {
+		if err := codexFetchIDToken(context.Background(), user); err != nil {
 			return "", err
 		}
 	}
@@ -2018,6 +2099,12 @@ func forgetLogin(agent, user string) (signedOut bool, err error) {
 				in, _ := codexLoginIn(home)
 				if err := setCodexAside(home, in.Auth); err != nil {
 					return false, fmt.Errorf("removing %s, signed in to Codex in %s: %w", l.User, home, err)
+				}
+			}
+			if agent == "codex" {
+				// nor listed again from Pi, signed in to it
+				if err := keepPiOwnRemoved(l); err != nil {
+					return false, fmt.Errorf("removing %s, signed in to in Pi: %w", l.User, err)
 				}
 			}
 		}

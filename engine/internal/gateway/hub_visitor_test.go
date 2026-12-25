@@ -57,7 +57,7 @@ func TestHubKeepsThisComputersOwnServersHere(t *testing.T) {
 	}
 	full := []string{"Authorization", "Bearer " + secrets[0]}
 	narrow := []string{"Authorization", "Bearer " + secrets[1]}
-	if got, want := listed(here), []string{"docs", "home-agentferry", "agentferry-browser", "agentferry-image", "shell"}; !slices.Equal(got, want) {
+	if got, want := listed(here), []string{"agentferry-browser", "agentferry-image", "docs", "home-agentferry", "shell"}; !slices.Equal(got, want) {
 		t.Errorf("this computer is given %v, want %v", got, want)
 	}
 	if got, want := listed(there, full...), []string{"docs", "shell"}; !slices.Equal(got, want) {
@@ -273,7 +273,7 @@ func TestHubGivesMemoryToAKeyLetUseIt(t *testing.T) {
 	other := []string{"Authorization", "Bearer " + secrets[1]}
 	page := append([]string{"Origin", "https://evil.example"}, given...)
 	browser := append([]string{"User-Agent", "Mozilla/5.0 (Macintosh) Chrome/140"}, given...)
-	if got, want := listed(given...), []string{"docs", "agentferry-memory"}; !slices.Equal(got, want) {
+	if got, want := listed(given...), []string{"agentferry-memory", "docs"}; !slices.Equal(got, want) {
 		t.Errorf("the key let use memory is given %v, want %v", got, want)
 	}
 	m := readMCP(t, hubPostAt(h, HubMCPAll, there, toolsCall("agentferry-memory"+hubSep+"do", `{}`), given...))
@@ -456,7 +456,7 @@ func TestHubGivesAKeyAgentFerrysOwnServersAtTheirRoutes(t *testing.T) {
 	if enum := byName["agentferry-image__"+GenerateImageTool].InputSchema.Properties["model"].Enum; len(enum) != 1 || enum[0] != Drawer() {
 		t.Errorf("the held key's image models through the hub: %v", enum)
 	}
-	if got, want := func() []string { g, _ := list(here); return g }(), []string{"docs__do", "agentferry-image__do", "agentferry-sessions__do", "agentferry-web-search__do"}; !slices.Equal(got, want) {
+	if got, want := func() []string { g, _ := list(here); return g }(), []string{"agentferry-image__do", "agentferry-sessions__do", "agentferry-web-search__do", "docs__do"}; !slices.Equal(got, want) {
 		t.Errorf("this computer is given %v, want %v", got, want)
 	}
 	page := append([]string{"Origin", "https://evil.example"}, full...)
@@ -559,7 +559,7 @@ func TestHubGivesPIDesktopItsHereOnlyServersByTheHubKey(t *testing.T) {
 		"Sec-Fetch-Site", "none", "Sec-Fetch-Mode", "no-cors", "Sec-Fetch-Dest", "empty",
 	}
 	keyed := append(slices.Clone(electron), HubKeyHeader, key)
-	all := []string{"docs", "agentferry-memory", "agentferry-sessions"}
+	all := []string{"agentferry-memory", "agentferry-sessions", "docs"}
 	if code, got := listed(here, keyed...); code != 200 || !slices.Equal(got, all) {
 		t.Errorf("PI-Desktop with the hub key is given %d %v, want %v", code, got, all)
 	}

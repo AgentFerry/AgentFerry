@@ -25,7 +25,7 @@ import (
 const HeapPath = "/v1/agentferry/heap"
 
 // HeapStatsHeader carries HeapStats, as JSON, beside the profile.
-const HeapStatsHeader = "X-AgentFerry-Heap-Stats"
+const HeapStatsHeader = "X-Agentferry-Heap-Stats"
 
 // HeapStats is what Go's runtime says of the process's memory when the
 // profile was taken. HeapAlloc and the others are read before the

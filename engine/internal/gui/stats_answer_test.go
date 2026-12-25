@@ -81,11 +81,11 @@ func TestSameAnswerNotHeldWhole(t *testing.T) {
 		t.Fatalf("writeSame allocated %d bytes for a %d-byte answer", got, len(big))
 	}
 	same := httptest.NewRequest("GET", "/x", nil)
-	same.Header.Set("X-AgentFerry-Had", tag)
+	same.Header.Set("X-Agentferry-Had", tag)
 	w = httptest.NewRecorder()
 	writeSame(w, same, write)
-	if w.Header().Get("X-AgentFerry-Same") != "1" || w.Body.Len() != 0 {
-		t.Fatalf("asked with its own tag: same %q, %d bytes", w.Header().Get("X-AgentFerry-Same"), w.Body.Len())
+	if w.Header().Get("X-Agentferry-Same") != "1" || w.Body.Len() != 0 {
+		t.Fatalf("asked with its own tag: same %q, %d bytes", w.Header().Get("X-Agentferry-Same"), w.Body.Len())
 	}
 }
 
@@ -101,12 +101,12 @@ func TestJSONRowsNotHeldWhole(t *testing.T) {
 		rows[i] = rowsBufRow{Name: big, N: float64(i)}
 	}
 	w := httptest.NewRecorder()
-	writeJSONRows(w, httptest.NewRequest("GET", "/x", nil), "rows", rows, struct{}{}) // warm
+	writeJSONRows(w, httptest.NewRequest("GET", "/x", nil), "rows", rowsMade(rows), struct{}{}) // warm
 	got := leastAlloc(func() {
 		w = httptest.NewRecorder()
 		w.Body.Grow(len(rows)*len(big) + 1<<20) // the recorder's copy isn't agentferry's
 	}, func() {
-		writeJSONRows(w, httptest.NewRequest("GET", "/x", nil), "rows", rows, struct{}{})
+		writeJSONRows(w, httptest.NewRequest("GET", "/x", nil), "rows", rowsMade(rows), struct{}{})
 	})
 	answer := uint64(w.Body.Len())
 	if got > answer/4 {

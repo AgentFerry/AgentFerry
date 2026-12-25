@@ -67,7 +67,7 @@ const look = (page) => page.evaluate(() => {
     parts, buttons: crumb.querySelectorAll("button").length, clear,
     cursor: up && getComputedStyle(up).cursor, tabIndex: up?.tabIndex, drag: up && getComputedStyle(up).getPropertyValue("--wails-draggable").trim(),
     ownInSight: !!o && o.bottom > v.top && o.top < v.bottom, scrolled: view.scrollTop,
-    toolsL: parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--tools-l")), right,
+    toolsL: parseFloat(getComputedStyle(crumb).getPropertyValue("--tools-l")), right,
     readAloud: crumb.getAttribute("aria-hidden") !== "true",
   };
 });
@@ -98,7 +98,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await view.locator(".rt-gal-card").nth(CARDS.length - 1).waitFor({ timeout: 15000 });
         assert.equal(await page.evaluate(() => document.body.classList.contains("side-nav")), true, "beside the sidebar");
         const say = (k) => page.evaluate((k) => t(k), k);
-        const [models, groups, gallery] = [await say("Models"), await say("Routing groups"), await say("Group gallery")];
+        const [models, groups, gallery] = [await say("My models"), await say("Routing groups"), await say("Group gallery")];
         await frame(page);
 
         // at the top: the tab's part a button, the rest text

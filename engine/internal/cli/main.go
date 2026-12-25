@@ -8,9 +8,10 @@ import (
 	"fmt"
 	"github.com/agentferry/agentferry/engine/internal/coderun"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
-	"time"
+	"unicode"
 
 	"github.com/charmbracelet/lipgloss"
 
@@ -40,6 +41,7 @@ import (
 	"github.com/agentferry/agentferry/engine/internal/serverlink"
 	"github.com/agentferry/agentferry/engine/internal/sessions"
 	"github.com/agentferry/agentferry/engine/internal/settings"
+	"github.com/agentferry/agentferry/engine/internal/skydive"
 	"github.com/agentferry/agentferry/engine/internal/termsafe"
 	"github.com/agentferry/agentferry/engine/internal/tuitools"
 	// the settings MCP server's tools (gateway.SettingsMCP)
@@ -48,6 +50,7 @@ import (
 	"github.com/agentferry/agentferry/engine/internal/tui"
 	"github.com/agentferry/agentferry/engine/internal/tuihelper"
 	"github.com/agentferry/agentferry/engine/internal/update"
+	stats "github.com/agentferry/agentferry/engine/internal/usage"
 )
 
 // version is the root main package's, set at build time
@@ -106,7 +109,7 @@ const usage = `AgentFerry — one place to pick every agent's model
                                                      --no-usage on either: the usage history left out
                                                      --sign-ins on backup: the subscriptions' and plugins' sign-ins too, sealed (off unless given); --no-sign-ins on restore leaves them out
                                                      --move-sign-ins on backup: the sign-ins that work on one computer at a time move into the file too; this computer stops using them
-                                                     --agent-settings on backup: Claude Code's, Codex's and Pi's own settings, without agentferry's keys or any secret (off unless given); --no-agent-settings on restore leaves them out
+                                                     --agent-settings on backup: Claude Code's, Codex's, Pi's and omp's own settings, without agentferry's keys or any secret (off unless given); --no-agent-settings on restore leaves them out
   agentferry uninstall [--yes]                           disconnect every agent, putting back what each had, then remove agentferry's service and files
                                                      --keep-data: all but deleting agentferry's settings, providers and usage
   agentferry data [move <folder>|move --home]            where agentferry keeps its files and cache, and moving them to another disk (a link is left where they were)
@@ -134,7 +137,7 @@ const usage = `AgentFerry — one place to pick every agent's model
   agentferry visible [<agent> <family|provider|group>,… | all | --only-picked | --show-new | --provider-picks]
                                   which models an agent is shown: families (agentferry provider/group set <id> family=…),
                                   or only the models ticked for it, a new one off until it is ticked
-  agentferry search [add <api> <key>|rm <api>]   Tavily, Brave, Exa, Firecrawl, You.com, DeepSeek, Ollama, Doubao Search (Volcengine), Yuanbao Search (Tencent Cloud), TinyFish, Jina, Context.dev or SearXNG for web search when no provider can search
+  agentferry search [add <api> <key>|rm <api>]   Tavily, Brave, Exa, Firecrawl, You.com, DeepSeek, Ollama, Doubao Search (Volcengine), Yuanbao Search (Tencent Cloud), TinyFish, Jina, Context.dev, Keenable or SearXNG for web search when no provider can search
   agentferry groups                   routing groups: several models agents pick as one, group/<id>
   agentferry group add <name> models=<m1>,<m2> [routing=smart|order|rotate|usage|pace|weight|free|fast|cheap|drain|pace-drain|expiring|free-cheap|fit] [stays=auto|session|turn|off]
   agentferry group <id> | set <id> k=v… | rm <id>   show, change or remove one (agentferry group help for more)
@@ -146,7 +149,8 @@ const usage = `AgentFerry — one place to pick every agent's model
   agentferry accounts export <codex|claude> [<email>...] [--format sub2api|cliproxyapi] [--to <folder>] [--yes]   write accounts as a file Sub2API, CLIProxyAPI or agentferry imports (0600; holds live sign-ins)
   agentferry accounts import codex <file>... --access-only   keep each ChatGPT account with its access token only: never renewed, so the tool it came from stays signed in
   agentferry accounts access-only codex <email> [on|off]   keep a ChatGPT account access token only, or let agentferry renew its sign-in again
-  agentferry accounts pi [<email>|off]   sign Pi's own ChatGPT login in to a saved ChatGPT account, or out of it
+  agentferry accounts pi [<email>|next|off|auto [on|off]|pool [all|<email>...]]   manage Pi's ChatGPT login, auto-rotation and candidate pool
+
   agentferry accounts switch <agent> <email|name>   sign the agent in to another of them, by its email or the name you gave it
   agentferry accounts switch <claude|codex> next   to the next account in order with room, or the one with the most left
   agentferry accounts refresh         renew the saved ChatGPT and Claude sign-ins now (the gateway does it every 8 days)
@@ -191,6 +195,9 @@ const usage = `AgentFerry — one place to pick every agent's model
   agentferry memory list|search|save|update|forget [flags]   AgentFerry Memory from a terminal, for tools that mirror a memory store of their own (memory list --json to read it)
   agentferry cpu [<file>] [--seconds N]   a Go CPU profile of the running agentferry over 30s (5..120) while you use it, for a report of it using too much CPU
   agentferry goroutines [<file>]      every goroutine of the running agentferry, its stack and how long it waited, for a report of it stuck at something
+  agentferry doctor [--json] [--accounts]
+                                  what doesn't work here and why: the gateway, each provider's address, accounts and keys, models, connected
+                                  agents, reasoning levels, the usage log; changes nothing, asks no model, and names no account unless told to
   agentferry log [--path] [-n N] [-f]  where agentferry's logs are, to send with a report: the app's (app.log), the service's; -n prints the app log's last N lines, -f follows it
   agentferry gateway-key list|add <name> [--read-only]|rotate <id> [--key -]|remove <id>   manage the keys clients use to call a shared gateway
   agentferry gateway-key limit <id> [list|off|reset [n]|remove <n>|[add] day|week|month|<N>d|<N>h|account --tokens N --cost USD --cache-reads --model openai/*]   a key's own limits, and what it used; --model counts only those models; account --account <provider>/<account> --window <name> follows that window, --stop-at 80 stops the key at 80% of it
@@ -201,7 +208,9 @@ const usage = `AgentFerry — one place to pick every agent's model
   agentferry gateway-key kinds <id> [all|chat]   whether a key's /v1/models lists its image, video, embedding and rerank models too
   agentferry gateway-key concurrency <id> [<n>|off] [no-queue|queue]   at most n of a key's requests at once; the rest wait their turn, or with no-queue are turned away at once
   agentferry gateway-key sessions <id> [<n>|off]   at most n of a key's conversations at once; a new one past them is turned away until one has been idle 30 minutes
+  agentferry gateway-key skydive <id> [<minutes>|off]   how many minutes a day a key's Skydive sessions may go on; a key with a token or cost limit has none until it is given some
   agentferry gateway-key mcp <id> [all|none|<server>|<server>/<tool> ...]   the MCP servers and tools a key may use
+  agentferry gateway-key key-group <id> [<name>|none]   put a key in a group: the keys of a group share their models, accounts, MCP servers, limits and request settings, and each counts its own usage
   agentferry gateway-key access <id> [read-only|full]   read-only: the key reads quotas and usage (GET /, /v1/agentferry/quotas, /v1/agentferry/usage) and uses no model, MCP server or write
   agentferry gateway-key admin <id> [off|local|any]   let the key manage providers, accounts and gateway keys through /v1/agentferry/admin/ (local: from this computer only)
   agentferry gateway-key library <id> [off|local|any]   let the key write the Library's instructions and skills through /v1/agentferry/admin/library/, and nothing else there
@@ -217,8 +226,11 @@ const usage = `AgentFerry — one place to pick every agent's model
   agentferry tools [<name>]           the tools agentferry's MCP servers give agents (images, vision, web search, plugins'), with their parameters
   agentferry tool <name> [--<param> <value>…] [<words>] [-o <file|folder>] [--json]   call one through the running agentferry; an image or video it makes is saved
   agentferry usage [today|7d|30d|all] tokens and cost per agent, model and subscription account (30d)
-  agentferry usage --csv [--account <name>] [--provider <id>] [today|7d|30d|all]   every request as CSV (or one account's, one provider's): the model asked for, sent and served, tokens, cost, time, status, account
-  agentferry usage [--csv [--account <name>] [--provider <id>]] --last <dur>|--days <n>   the same for a window ending now (24h, 90m, 1.5 days), not from a midnight
+  agentferry usage --csv [today|7d|30d|all]   every request as CSV: the model asked for, sent and served, tokens, cost, time, status, account
+  agentferry usage [--csv] [--agent <id>] [--key <gateway key>] [--model <id>] [--provider <id>] [--account <name>]   only the calls every filter given keeps
+  agentferry usage [--csv] --last <dur>|--days <n>   the same for a window ending now (24h, 90m, 1.5 days), not from a midnight
+  agentferry route <route id> [--json] [--accounts]
+                                  why a request went where it did: who it could go to and in what order, each try and rest, where the time went
   agentferry sessions [--model <m>] [--folder <f>] [--json]   the latest Claude Code, Codex, OpenCode and Pi sessions, with what each cost
   agentferry sessions --days N|today|all [--model <m>] [--folder <f>] [--json]
                                   what every session spent, day by day, with the top models and folders (7 days)
@@ -278,7 +290,7 @@ var (
 
 // Main runs agentferry with os.Args, at the version the build was stamped with.
 func Main(v string) {
-	version = v
+	version, catalog.Build = v, v
 	// before anything looks a name up: on Android, Go's resolver finds no
 	// resolv.conf and asks this machine's port 53, where nothing answers
 	// (#2872)
@@ -287,6 +299,11 @@ func Main(v string) {
 		// internal: a run_code script, in a process of its own; it reads
 		// and writes no file of agentferry's
 		os.Exit(coderun.Main())
+	}
+	if len(os.Args) > 1 && os.Args[1] == skydive.EngineCommand {
+		// internal: the engine of a Skydive session, which the app starts
+		// (skydive.Client). It needs none of agentferry's files or settings
+		os.Exit(skydive.Main())
 	}
 	if len(os.Args) > 1 && os.Args[1] == tuihelper.Command {
 		// internal: a plugin's terminal for an agent's interactive mode. It
@@ -375,6 +392,9 @@ func Main(v string) {
 // (#7146).
 func exit(code int) {
 	plugin.EndHosts()
+	provider.FlushQuotaHistory()                    // readings a command noted, not yet written
+	provider.FlushServed()                          // and the answers a gateway it ran noted
+	provider.FlushClientShapes()                    // and the headers its agents' requests went with
 	applog.Ended(fmt.Sprintf("exit code %d", code)) // the app's run, when this is one
 	endProcess(code)
 }
@@ -481,10 +501,20 @@ func run(args []string) error {
 	// in the background: that ask started a plugin host the command left
 	// behind as it exited, beside the running gateway's (#7146)
 	listed := plugin.ListInBackground(servesPages(args))
+	// nor does it leave a new catalog's prices to be asked behind it
+	aside := stats.PricesAside(servesPages(args))
 	defer func() {
 		agent.SyncCatalogSettled()
+		// nor does it end while a plugin is being taken out of an agent's
+		// own plugins, or put there, behind it (library.Settled)
+		if !servesPages(args) {
+			for _, p := range library.Settled() {
+				fmt.Fprintln(os.Stderr, amber.Render("!"), p.Agent, muted.Render(p.What+":"), p.Error)
+			}
+		}
 		catalog.Changed = was
 		plugin.ListInBackground(listed)
+		stats.PricesAside(aside)
 	}()
 	// claude-agentferry (claude_launch_cli.go): every argument after run is
 	// claude's, --help too
@@ -571,6 +601,11 @@ func run(args []string) error {
 		// the running agentferry's goroutines: asks it, and moves nothing here
 		return goroutinesCmd(args[1:])
 	}
+	if len(args) > 0 && args[0] == "doctor" {
+		// what the running agentferry finds of its own setup: asks it, and
+		// changes no file
+		return doctorCmd(args[1:])
+	}
 	if len(args) > 0 && (args[0] == "log" || args[0] == "logs") {
 		// where agentferry's logs are, and the app log's last lines: reads
 		// files, and moves nothing
@@ -593,6 +628,13 @@ func run(args []string) error {
 	if len(args) > 0 {
 		switch args[0] {
 		case "mcp":
+			// One P: an MCP server an agent starts relays its lines to the
+			// gateway and waits on it, not on a core. Each agent session
+			// starts five or more, and on a P a core (GOMAXPROCS's
+			// default) each kept idle Ps' threads: on a test Mac with 18
+			// cores an idle one ran 13-15 threads and 18-19 MB of
+			// footprint, on one P 6-7 threads and 16 MB.
+			runtime.GOMAXPROCS(1)
 			if len(args) > 1 && args[1] == "browser" {
 				return browsermcp.Run(args[2:])
 			}
@@ -616,6 +658,9 @@ func run(args []string) error {
 			}
 			if len(args) > 1 && args[1] == "mailbox" {
 				return browsermcp.RunMailbox(args[2:])
+			}
+			if len(args) > 1 && args[1] == "hub" {
+				return browsermcp.RunHub(args[2:])
 			}
 			return imagemcp.Run(args[1:])
 		case "fast-tools": // what Antigravity's fast-tools plugin starts: its MCP server and SessionStart hook
@@ -673,6 +718,9 @@ func run(args []string) error {
 	// serves as Desktop starts, and when its menu named a model agentferry
 	// serves no more (fishstar on Discord)
 	gateway.DesktopListCheck = agent.SyncCatalogSoon
+	// and, while Desktop's profile lists its models, each one's row in
+	// /v1/models by the name Desktop looks it up by (lixiaoshuang15 on X)
+	gateway.DesktopListApplied = agent.DesktopListApplied
 	// a bare name an agent asks for goes to its own subscription, unless
 	// agentferry set the agent to the group agentferry found by that name
 	gateway.SetToGroup = agent.SetToGroup
@@ -685,6 +733,8 @@ func run(args []string) error {
 	// a Codex that reaches agentferry for account failover alone is handed
 	// only its own models (#1385)
 	gateway.CodexOwnOnly = agent.CodexOwnOnly
+	// what agentferry doctor asks this one of the agents set to it
+	gateway.DoctorAgents, gateway.DoctorAgentModels = agent.Doctor, agent.DoctorModels
 	// a Claude Code or Claude Desktop whose user turned its tool search
 	// off is given the router's tools on demand (#7349)
 	gateway.HubSearchOff = agent.HubSearchOff
@@ -728,7 +778,7 @@ func run(args []string) error {
 	// ran Desktop from the user's Claude.app, which then wouldn't open
 	// beside it (baranwang on X)
 	gateway.WhileServing = append(gateway.WhileServing, agent.KeepClaudeAgentFerryCurrent)
-	// and every agent's own telemetry off while Settings › Privacy says so,
+	// and every agent's own telemetry off while Settings › Privacy & Security says so,
 	// an agent found since too
 	gateway.WhileServing = append(gateway.WhileServing, agent.KeepTelemetryAllOff)
 	// and the Claude Code agentferry downloaded for a machine with none (a
@@ -817,14 +867,7 @@ func run(args []string) error {
 		}
 		return agentConfigCmd(args[1:])
 	case "sync":
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		if err := catalog.Sync(ctx); err != nil {
-			return err
-		}
-		fmt.Println(green.Render("✓"), "catalog saved to", catalog.CachePath())
-		refreshLive(ctx)
-		return nil
+		return refreshLive(context.Background())
 	case "save", "use", "rm", "rename", "profiles":
 		return profiles(args)
 	case "import":
@@ -855,6 +898,8 @@ func run(args []string) error {
 		return accountsCmd(args)
 	case "usage":
 		return usageCmd(args)
+	case "route":
+		return routeCmd(args[1:])
 	case "sessions":
 		return sessionsCmd(args)
 	case "archive":
@@ -974,6 +1019,15 @@ func run(args []string) error {
 		// (effort levels, for instance) is routed there; anything else is a model.
 		if f := fieldForValue(a, args[1]); f != nil {
 			return set(a, f.Key, args[1])
+		}
+		// a plain word that is no field, and no model in the agent's list,
+		// is refused, not written as its model: `agentferry codex provider`
+		// wrote model = "provider" (#10923, JJasonSun). A model id of the
+		// user's own has a digit, a dash or a slash (claude-opus-4-5,
+		// deepseek-chat) and is still set; so is any word after the
+		// field's name, agentferry codex model <word>
+		if m := a.Fields[0]; m.Key == "model" && plainWord(args[1]) && !modelAlias(a, args[1]) && !a.Offers(m.Key, args[1]) {
+			return fmt.Errorf("%s is no field of %s's and no model in its list: nothing was changed\n  agentferry models %s lists the models agentferry gives it; agentferry %s model %s sets it as the model anyway", args[1], a.Name, a.ID, a.ID, args[1])
 		}
 		return set(a, a.Fields[0].Key, args[1])
 	case 3:
@@ -1152,6 +1206,12 @@ func goneDefault(id string, g agent.Gone, err error) error {
 		return fmt.Errorf("%s's plugin is gone, and agentferry couldn't put its config back: %w", id, err)
 	}
 	return nil
+}
+
+// plainWord says w is letters alone, as a command or a field is named
+// and a model's id rarely is (Claude Code's opus is an alias of its model).
+func plainWord(w string) bool {
+	return w != "" && !strings.ContainsFunc(w, func(r rune) bool { return !unicode.IsLetter(r) })
 }
 
 func fieldForValue(a *agent.Agent, v string) *agent.Field {

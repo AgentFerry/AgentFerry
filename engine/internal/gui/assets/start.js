@@ -13,13 +13,22 @@ navHides(); // the pages built-in plugins switched off have, from boot.js
 const OPEN_VIEWS = ["providers", "plugins", "settings", ...agentferry.pages()];
 function keptView() {
   const asked = params.get("view");
-  if (OPEN_VIEWS.includes(asked)) return asked;
+  if (asked === "agents" || OPEN_VIEWS.includes(asked)) return asked;
   let v = "";
   try { v = localStorage.getItem("agentferry.lastView") || ""; } catch { /* none kept */ }
   // one gateway mode leaves out, show() makes Providers; one left out of the sidebar isn't reopened
-  return OPEN_VIEWS.includes(v) && !navMine().includes(v) ? v : "";
+  if (navMine().includes(v)) v = "";
+  // a plugin's page has no tab yet: pluginpages.js opens it once its tab is there
+  startWant = asked || v;
+  return OPEN_VIEWS.includes(v) ? v : "";
 }
-const firstView = mode === "window" ? keptView() || (agentferry.page("projects") ? offView("projects") : (navMine().includes("agents") || gatewayMode) ? "providers" : "") : "";
+let startWant = "";
+const leftView = keptView(), firstView = mode === "window" ? leftView || (agentferry.page("projects") ? offView("projects") : (navMine().includes("agents") || gatewayMode ? "providers" : "")) : "";
+// pluginpages.js opens a plugin's page (startWant) while the window is still
+// on the page it started on: Providers in gateway mode (Docker, agentferry web;
+// chen on Discord: a reload of a plugin's page there landed on Providers).
+// Both are read before show() keeps the first page as the one left.
+const startView = firstView || "agents";
 // from the tray panel's More in Plugins (q): Discover, once show() picked the tab (#3579)
 if (OPEN_VIEWS.includes(firstView)) show(firstView).then(() => view === "plugins" && params.has("q") && window.pluginQuery?.(params.get("q")));
 else if (mode === "window" && !gatewayMode && !sideNav()) slide($("#nav"), "nav");

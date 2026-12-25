@@ -94,7 +94,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     });
     const open = async (lang, posts, tab) => {
       const ctx = await browser.newContext({ viewport: { width: 860, height: 700 } });
-      await ctx.addInitScript((tab) => { try { localStorage.setItem("agentferry.libTab", tab); } catch {} }, tab);
+      await ctx.addInitScript((tab) => { try { localStorage.setItem("agentferry.libTab", tab); localStorage.setItem("agentferry.skillPart", "library"); localStorage.setItem("agentferry.mcpPart", "servers"); } catch {} }, tab);
       const page = await ctx.newPage();
       page.setDefaultTimeout(5000);
       page.setDefaultNavigationTimeout(60000);

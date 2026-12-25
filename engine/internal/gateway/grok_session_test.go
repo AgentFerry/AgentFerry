@@ -147,7 +147,7 @@ func TestGrokBuildNamesItsSession(t *testing.T) {
 	}
 
 	// an agent's header that came first in the list still does, and the
-	// caller's own X-AgentFerry-Session is still the session
+	// caller's own X-Agentferry-Session is still the session
 	both := grokTurn(lead, lead)
 	both.Set("x-session-id", "ses_1")
 	if got := sessionOf(both); got != "ses_1" {
@@ -155,6 +155,6 @@ func TestGrokBuildNamesItsSession(t *testing.T) {
 	}
 	both.Set(SessionHeader, "mine")
 	if got := sessionOf(both); got != "mine" {
-		t.Errorf("X-AgentFerry-Session beside Grok's: session %q, want mine", got)
+		t.Errorf("X-Agentferry-Session beside Grok's: session %q, want mine", got)
 	}
 }

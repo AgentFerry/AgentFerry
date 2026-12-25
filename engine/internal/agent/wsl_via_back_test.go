@@ -190,7 +190,7 @@ func TestWSLViaLetGoEveryKind(t *testing.T) {
 	onTun := func() map[string]bool {
 		out := map[string]bool{}
 		filepath.WalkDir(home, func(path string, e os.DirEntry, err error) error {
-			if err == nil && !e.IsDir() && strings.Contains(readFile(path), "192.18.") {
+			if err == nil && !e.IsDir() && !strings.HasSuffix(path, ".agentferry.bak") && strings.Contains(readFile(path), "192.18.") {
 				rel, _ := filepath.Rel(home, path)
 				out[filepath.ToSlash(rel)] = true
 			}

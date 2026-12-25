@@ -14,7 +14,7 @@ var decisionEndpoints = []string{"/v1/systemone", "/v1/decisions"}
 // pluggedDecisionModels are agentferry's decision models as an agent plugin's
 // connect is given them, apart from models: the models a routing group's
 // pickers offer (provider.OfferedDeciders, what /v1/models lists under
-// X-AgentFerry-Deciders), then the routing groups of them, each with the
+// X-Agentferry-Deciders), then the routing groups of them, each with the
 // paths it is asked on. models is chat models only, which an agent offers
 // for a conversation; a decision model there would be offered for one
 // and fail (baranwang on X: a plugin wiring agentferry's judging models into

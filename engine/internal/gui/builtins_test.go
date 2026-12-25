@@ -14,6 +14,7 @@ import (
 	"github.com/agentferry/agentferry/engine/internal/pluginrt"
 	"github.com/agentferry/agentferry/engine/internal/provider"
 	"github.com/agentferry/agentferry/engine/internal/settings"
+	"github.com/agentferry/agentferry/engine/internal/skydive"
 	_ "github.com/agentferry/agentferry/engine/plugins/all"
 )
 
@@ -56,7 +57,11 @@ func TestBuiltinSwitch(t *testing.T) {
 		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 			t.Fatal(err)
 		}
-		if len(out) != 15 {
+		all := 15
+		if skydive.Available { // a build without its engine doesn't list it
+			all++
+		}
+		if len(out) != all {
 			t.Fatalf("the built-ins: %+v", out)
 		}
 		for _, b := range out {
@@ -135,7 +140,11 @@ func TestBootSaysBuiltinsOff(t *testing.T) {
 	if err := pluginrt.Set("library", true); err != nil {
 		t.Fatal(err)
 	}
-	if b := boot(); !strings.Contains(b, `"featuresOff":["groups","otel","server","sessions","warmups"]`) {
+	off := `"featuresOff":["groups","otel","server","sessions","warmups"]`
+	if skydive.Available {
+		off = `"featuresOff":["groups","otel","server","sessions","skydive","warmups"]`
+	}
+	if b := boot(); !strings.Contains(b, off) {
 		t.Fatalf("Essentials picked: %s", b)
 	}
 }
@@ -375,7 +384,7 @@ func TestBuiltinSaysWhereItsSettingsAre(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string][3]string{
-		"redact":   {"privacy #redactList", "masking", ""},
+		"redact":   {"privacy #maskMasterList", "masking", ""},
 		"search":   {"models #searchList", "", ""},
 		"otel":     {"otel #otelList", "", ""},
 		"gateway":  {"network #portList", "gateway", ""},

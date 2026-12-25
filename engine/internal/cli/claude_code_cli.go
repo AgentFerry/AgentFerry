@@ -310,7 +310,14 @@ func claudeCodeStatus() error {
 		fmt.Println(muted.Render("  install it with `" + claudecode.InstallCommand() + "` · agentferry claude-code remove deletes the download"))
 	case path != "":
 		fmt.Println(green.Render("●"), "Claude Code", v, muted.Render(path), muted.Render("· downloaded by agentferry"))
-		fmt.Println(muted.Render("  agentferry keeps it at the newest release while it runs (DISABLE_AUTOUPDATER=1 holds it) · agentferry claude-code remove deletes it"))
+		if held := claudecode.HeldBack(v); held != "" {
+			// held back from newer releases (#9445), said so a version
+			// older than Claude Code's newest isn't read as agentferry not
+			// keeping it current (wallance on Discord)
+			fmt.Println(muted.Render("  agentferry keeps it at " + v + ": newer releases, up to " + held + ", load no tap for agentferry (#9445), so replies would come whole · agentferry claude-code remove deletes it"))
+		} else {
+			fmt.Println(muted.Render("  agentferry keeps it at the newest release while it runs (DISABLE_AUTOUPDATER=1 holds it) · agentferry claude-code remove deletes it"))
+		}
 	case claudecode.DownloadOff():
 		fmt.Println(amber.Render("○"), "no Claude Code here: a Claude subscription can't be signed in to or answered")
 		fmt.Println(muted.Render("  install it with `" + claudecode.InstallCommand() + "` (agentferry downloads none: agentferry claude-code auto on)"))

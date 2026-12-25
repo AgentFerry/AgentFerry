@@ -37,6 +37,46 @@ func isAudio(p Part) bool {
 	return p.Kind == File && strings.HasPrefix(strings.ToLower(p.MediaType), "audio/")
 }
 
+// isPDF is whether p is a PDF the client gave.
+func isPDF(p Part) bool {
+	if p.Kind != File {
+		return false
+	}
+	mt, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(p.MediaType)), ";")
+	return mt == "application/pdf"
+}
+
+// takesPDF is whether the model p serves as model is one its source says
+// takes PDF (Entry.Inputs, as takesAudio reads it): only such a plugin
+// model is sent an inline PDF as a Chat file part (Request.pdfOn).
+func takesPDF(id, model string) bool {
+	for _, e := range provider.Served() {
+		if e.Group == "" && e.Provider.ID == id && e.Model == model {
+			return slices.Contains(e.Inputs, "pdf")
+		}
+	}
+	return false
+}
+
+// chatPDFOn is whether an inline PDF goes as a Chat file part to a model of
+// p's that takes PDF on proto (Request.pdfOn). Limited to Chat plugins:
+// third-party Chat endpoints' file part support is uneven (#934), while a
+// Chat-only plugin declares capabilities.input.pdf specifically for the Chat
+// route it serves.
+func chatPDFOn(p provider.Provider, proto provider.Protocol) bool {
+	return proto == provider.Chat && p.IsPlugin()
+}
+
+// chatPDFPart is an inline PDF as a Chat Completions file part.
+func chatPDFPart(p Part) map[string]any {
+	return map[string]any{
+		"type": "file",
+		"file": map[string]any{
+			"file_data": &joinedText{"data:application/pdf;base64,", p.Data},
+		},
+	}
+}
+
 // takesAudio is whether the model p serves as model is one its source
 // says takes audio (Entry.Inputs, as videoInput reads it): only such a
 // model is sent a sound as itself (Request.audioOn).
@@ -102,7 +142,7 @@ func chatAudioPart(p Part, shape chatAudioShape) map[string]any {
 	case chatAudioMistral:
 		return map[string]any{"type": "input_audio", "input_audio": p.Data}
 	case chatAudioDashScope:
-		return map[string]any{"type": "input_audio", "input_audio": map[string]any{"data": "data:;base64," + p.Data, "format": audioFormat(p.MediaType)}}
+		return map[string]any{"type": "input_audio", "input_audio": map[string]any{"data": &joinedText{"data:;base64,", p.Data}, "format": audioFormat(p.MediaType)}}
 	}
 	return map[string]any{"type": "input_audio", "input_audio": map[string]any{"data": p.Data, "format": audioFormat(p.MediaType)}}
 }
@@ -216,7 +256,7 @@ func unportableVideo(to provider.Protocol, r *Request) string {
 // chatVideo is a video as Chat's video_url part, the shape the Chat APIs
 // that take video read (DashScope's Qwen, Kimi, Zhipu, OpenRouter, vLLM).
 func chatVideo(p Part) map[string]any {
-	return map[string]any{"type": "video_url", "video_url": map[string]any{"url": dataURL(p)}}
+	return map[string]any{"type": "video_url", "video_url": map[string]any{"url": dataText(p)}}
 }
 
 // videoBlock is a video as a Messages video block, the image block's shape

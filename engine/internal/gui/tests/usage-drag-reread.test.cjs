@@ -2,7 +2,7 @@
 // A Usage card held in a drag while the allowances are read again (Emin on
 // Discord: "linux上的用量卡片好像不能调整卡片位置了"). Their Linux agentferry
 // shows a Remote agentferry's Claude Code card beside ZCode and Qoder CN, and
-// the page reads the allowances again every few seconds (X-AgentFerry-Reading
+// the page reads the allowances again every few seconds (X-Agentferry-Reading
 // while an account's read is under way, #959; a remote's take seconds).
 // Each read drew the cards anew, emptying the list before asking whether a
 // card was held, so the held card left the page, the drag ended where it
@@ -43,7 +43,7 @@ function serve(lang, settings, saved, reads, quotas) {
     }
     if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true } });
     // a read under way: the page asks again 1.5s later
-    if (url.pathname === "/api/usage/quotas") { reads.push(Date.now()); return json(quotas(), { "X-AgentFerry-Reading": "1" }); }
+    if (url.pathname === "/api/usage/quotas") { reads.push(Date.now()); return json(quotas(), { "X-Agentferry-Reading": "1" }); }
     if (url.pathname.startsWith("/api/")) return json({});
     const file = path.join(assets, url.pathname === "/" ? "index.html" : url.pathname);
     const contentType = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" }[path.extname(file)];

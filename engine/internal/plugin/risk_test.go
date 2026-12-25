@@ -20,8 +20,8 @@ func TestProviderRiskFromPackage(t *testing.T) {
 	long := strings.Repeat("ban ", 200)
 	for _, c := range []struct {
 		name, agentferry, id string
-		risk             bool
-		note             string
+		risk                 bool
+		note                 string
 	}{
 		{"true", `{"providers":{"teleagent":{"risk":true}}}`, "teleagent", true, ""},
 		{"note", `{"providers":{"teleagent":{"risk":"TeleAgent banned an account\nused through a relay."}}}`, "teleagent", true, "TeleAgent banned an account used through a relay."},

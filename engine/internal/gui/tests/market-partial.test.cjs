@@ -91,7 +91,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
       await page.route("**/*", serve(lang));
-      await page.addInitScript(() => { if (!localStorage.getItem("agentferry.libTab")) localStorage.setItem("agentferry.libTab", "skills"); });
+      await page.addInitScript(() => { if (!localStorage.getItem("agentferry.libTab")) localStorage.setItem("agentferry.libTab", "skills"); localStorage.setItem("agentferry.skillPart", "discover"); localStorage.setItem("agentferry.mcpPart", "discover"); });
       t.after(() => browser.close());
       await page.goto("http://agentferry.test/?view=library");
       const box = page.locator('#view-library .mk[data-market="skills"]');

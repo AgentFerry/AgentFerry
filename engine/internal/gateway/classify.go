@@ -755,12 +755,8 @@ func (s *Server) askWaited(ctx context.Context) classifier {
 	// for it (accountHolds): only the accounts, not the key's models, as
 	// the classifier is the group's pick, not the caller's. They are
 	// agentferry's own requests: with those set to some accounts (OwnAgent),
-	// those hold them in place of the agent's
-	caller := access.Caller(ctx)
-	own := provider.AgentAccounts(OwnAgent)
-	if len(own) > 0 {
-		caller = beforeAgent(ctx)
-	}
+	// those hold them in place of the agent's (ownHold)
+	caller, agent, own, _ := ownHold(ctx)
 	return func(held access.Identity, model string, intents []string, prev before, effort bool, text string) (verdict, error) {
 		mu.Lock()
 		now := time.Now()
@@ -773,11 +769,10 @@ func (s *Server) askWaited(ctx context.Context) classifier {
 			return verdict{}, waitSpent{fmt.Errorf("%s not asked: the %s the request's classifiers are given together was spent by the routing group above or a classifier before it", model, classifyAllTimeout())}
 		}
 		defer noteWait(ctx, "decision model")()
-		who := access.Identity{Accounts: caller.Accounts, Group: caller.Group}
-		if len(own) > 0 {
-			who = who.HeldToAgent(OwnAgent, own)
-		}
-		who = who.HeldToGroup(held.Group, held.Accounts)
+		// and masked as the request is: a key's or agent's own masking
+		// holds for what its classifier is told of its message too
+		who := access.Identity{Accounts: caller.Accounts, Group: caller.Group, Redact: access.Caller(ctx).Redact}
+		who = who.HeldToAgent(agent, own).HeldToGroup(held.Group, held.Accounts).AsJudged()
 		return s.askClassifierIn(min(classifyTimeout(), left), who, model, intents, prev, effort, text)
 	}
 }
@@ -788,6 +783,37 @@ func (s *Server) askWaited(ctx context.Context) classifier {
 // call of its own, at once.
 func (s *Server) askClassifier(model string, intents []string, prev before, effort bool, text string) (verdict, error) {
 	return s.askClassifierIn(classifyTimeout(), access.Identity{}, model, intents, prev, effort, text)
+}
+
+// How a classifier is asked (Classified.Via): a decision model at its
+// provider's decision API, which the Routing page calls System One, or a
+// chat model in words.
+const (
+	classifySystemOne = "systemone"
+	classifyChat      = "chat"
+)
+
+// classifierVia is how askClassifierIn asks model, in its order: a
+// decision provider's model, an OpenAI key's gpt-6-luna while Decisions
+// serves the key, and a group of decision models are asked on System
+// One; any other model, and gpt-6-luna once Decisions turned its key
+// away (decisionsRefusedNow), in a chat request. Read after the ask, so
+// a refusal that sent it to chat says chat.
+func classifierVia(model string) string {
+	if p, m, ok := provider.Resolve(model); ok {
+		if p.DecidesModel(m) {
+			return classifySystemOne
+		}
+		if d, ok := p.OpenAIDecider(m); ok && !decisionsRefusedNow(d) {
+			return classifySystemOne
+		}
+	}
+	if provider.IsGroupRef(model) {
+		if g, _, ok := provider.FindGroup(model); ok && g.Decides() {
+			return classifySystemOne
+		}
+	}
+	return classifyChat
 }
 
 // askClassifierIn is askClassifier given wait to answer in, all of the
@@ -925,7 +951,8 @@ func readEffort(answer string) (string, float64, error) {
 // askChat sends a chat model body through the gateway and returns its
 // answer's text, if it comes in wait.
 // held, when it names accounts, holds it to them, as heldByGroup does a
-// request through a group.
+// request through a group; its Redact masks the body as the request the
+// question is about is masked (maskingFor).
 //
 // A call the wait ends is agentferry's own limit running out, as an image's
 // description's is (sideTimedOut, #2318): the usage log said "the agent
@@ -950,7 +977,7 @@ func (s *Server) askChat(wait time.Duration, spare bool, held access.Identity, m
 	// its temperature 0 is agentferry's, left out where the model refuses it
 	// (zyh6036 on X)
 	r = r.WithContext(OwnSampling(r.Context()))
-	if len(held.Accounts) > 0 {
+	if len(held.Accounts) > 0 || held.Redact != "" || held.Judged() {
 		r = r.WithContext(access.WithIdentity(r.Context(), held))
 	}
 	if spare {

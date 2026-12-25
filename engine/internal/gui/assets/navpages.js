@@ -9,9 +9,10 @@
 // nothing on the core.
 import "./navorder.js";
 import "./guideback.js";
+import "./usefor.js"; // the row over these, drawn with them
 const navPagesOf = (nav) => [...nav.querySelectorAll(":scope > button[data-view]")]
   .filter((b) => !gatewayHides(b.dataset.view) && !featureHides(b))
-  .map((b) => ({ v: b.dataset.view, name: (b.querySelector("span[data-t]") || b.querySelector("span"))?.textContent || b.textContent.trim(), plugin: "pluginPage" in b.dataset }));
+  .map((b) => ({ v: b.dataset.view, name: (b.querySelector(":scope > span[data-t]") || b.querySelector(":scope > span"))?.textContent || b.textContent.trim(), plugin: "pluginPage" in b.dataset }));
 
 function navPagesSave(k, list) {
   try {
@@ -20,13 +21,12 @@ function navPagesSave(k, list) {
   } catch { /* not kept */ }
   navHides();
   if (offView(view) !== view) show(offView(view));
-  else if (!sideNav()) slide($("#nav"), "nav");
   navSubsAt = "";
   navSubs();
   window.renderNavPages();
 }
 
-const words = (name) => { const w = el("span", "pm-words"); w.append(el("span", "pm-name", name)); return w; };
+const words = (name) => { const w = el("span", "pm-words"); w.append(el("span", "pm-name page-name", name)); return w; };
 
 function navPagesMenu(anchor) {
   closeProtoMenu();
@@ -110,6 +110,8 @@ function navPagesMenu(anchor) {
 
 window.renderNavPages = function () {
   window.guideBack(); // Get started, beside these (guideback.js)
+  // what the user does with agentferry, over these (usefor.js)
+  window.useForRowDraw(); // not useForRow: that is the row's own id
   window.panelArtBack?.(); // the panel's artifacts, by the tray's options (plugins/library/panelart.js)
   const row = $("#navPagesRow"), nav = $("#nav");
   if (!row) return;

@@ -31,6 +31,9 @@
   let checking = false;  // Check for updates: npm being asked now (a spec: that plugin's own Check)
   let checked = null;    // ...and what it said: { at, by: spec → check }
   let upProg = 0;        // Update all: the share of its plugins done (watchUpdate)
+  // the plugin check (gandli on X): the library's skill check over a
+  // plugin's package as installed (plugins/library/skillcheck.js)
+  const chk = (f) => import("./plugins/library/skillcheck.js").then(() => f(window.skillCheck.packages), () => {});
   let shown = "";
 
   const SEARCH = "M7 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M10 10l3 3";
@@ -128,7 +131,9 @@
     pg: [PAGE, "Page", "Adds a page of its own to the sidebar. It runs shut off from the rest of agentferry and can read only what its row lists"],
     pn: [PAGE, "Panels", "Adds panels to agentferry's own pages. They run shut off from the rest of agentferry and can read only what its row lists"],
   };
-  const kindOf = (l) => ({ middleware: "mw", hooks: "mw", agent: "ag", tools: "tl", page: "pg", privacy: "pm" })[l.kind] || "pv";
+  // "" for a package npm found whose package.json couldn't be read: its
+  // kind nobody knows, so it is called none, never a provider
+  const kindOf = (l) => l.kindUnknown ? "" : ({ middleware: "mw", hooks: "mw", agent: "ag", tools: "tl", page: "pg", privacy: "pm" })[l.kind] || "pv";
   function kindChip(kind, name) {
     const [d, word, tip] = KINDS[kind];
     const c = el("span", "pm-chip kind " + kind);
@@ -151,16 +156,20 @@
     for (const e of mine?.plugins || []) if (onNPM(e.spec) && npm[name(e.spec)]?.version) e.latest = npm[name(e.spec)].version;
     for (const e of mine?.plugins || []) if (isGit(e.spec) && !e.pin && heads[e.spec]) e.head = heads[e.spec];
   }
+  // Tracks serialized API snapshots so revisiting Plugins with unchanged data
+  // doesn't trigger redundant redraws that flash the top bar (chen on Discord).
+  const seen = {};
+  const changed = (k, v) => { const s = JSON.stringify(v); return seen[k] !== (seen[k] = s); };
   async function loadMine() {
+    let c = !mine;
     try {
       mine = await api("plugins");
+      c = changed("m", mine) || !!failed || c;
       failed = "";
-      // a plugin turned on or off brings its page's tab, or takes it
-      window.loadPluginPages?.();
-    } catch (e) {
-      failed = e.message;
-    }
+      if (c) window.loadPluginPages?.();
+    } catch (e) { c = failed !== (failed = e.message) || c; }
     merge();
+    return c;
   }
   // a repository tagged magpie-plugin as the market's cards read a
   // listing: its owner as the publisher, its version, and installed by its
@@ -170,16 +179,14 @@
     package: r.spec, name: r.name || r.repo.split("/")[1], kind: r.kind, github: r, icon: r.icon || undefined,
     summary: r.summary || r.description ? { ...(r.description && { en: r.description }), ...r.summary } : undefined,
     own: !!(r.name || r.summary),
-    npm: { version: r.version || "", publisher: r.owner, repository: r.url, license: r.license, weekly: 0 },
+    npm: { version: r.version || "", publisher: r.owner, repository: r.url, homepage: r.homepage, license: r.license, weekly: 0 },
   });
-  // A failed ask is said, with why, list or not (till on Discord); a list
-  // had before stands. again: Try again, which asks GitHub at once. A list
-  // older than its ten minutes comes at once, marked stale, and is asked
-  // again with wait, drawn when GitHub's answer is in (the owner, 11-27).
   async function loadTagged(again) {
+    let c = !tagged;
     try {
       const r = await api("plugins/github" + (again === "wait" ? "?wait=1" : again ? "?again=1" : ""));
-      if (r.stale && !again) loadTagged("wait").then(drawBody);
+      if (r.stale && !again) loadTagged("wait").then((x) => x && drawBody());
+      c = changed("t", [r.repos, r.error, r.why, r.missing, r.topic]) || c;
       const got = (r.repos || []).map(ghListing);
       if (!(r.error && !got.length && tagged?.length)) tagged = got;
       taggedErr = r.error || "";
@@ -187,44 +194,36 @@
       taggedMissing = r.missing || 0;
       if (r.topic) topic = r.topic;
     } catch (e) {
-      taggedErr = e.message || String(e);
-      taggedKind = "";
-      taggedMissing = 0;
-      tagged = tagged || [];
+      const err = e.message || String(e);
+      c = taggedErr !== err || !!taggedKind || !!taggedMissing || c;
+      delete seen.t;
+      taggedErr = err; taggedKind = ""; taggedMissing = 0; tagged = tagged || [];
     }
+    return c;
   }
-  // the list read some time ago, at once; when the server is reading a
-  // newer one (stale), asked again with w(ait), and the page redrawn with
-  // it, unless it is the same, and npm asked of the plugins it adds.
-  // listSeen is the list as the server gave it: merge adds npm's answers
-  // to the page's own. A failed ask again leaves the list as it was
-  let listSeen;
   async function loadListings(w) {
+    let c = !listings;
     try {
       const r = await api("plugins/listings?wait=" + (w || ""));
-      if (listSeen === (listSeen = JSON.stringify(r.listings)) && w) return;
+      c = changed("l", r.listings) || !!failedList || c;
+      if (!c && w) return false;
       listings = r.listings || [];
       failedList = "";
       if (r.stale && !w) loadListings(1);
-    } catch (e) {
-      if (!w) failedList = e.message;
-    }
+    } catch (e) { if (!w) c = failedList !== (failedList = e.message) || c; }
     merge();
-    if (w) drawBody(), askNPM(1);
+    if (w && c) drawBody(), askNPM(1);
+    return c;
   }
-  // what npm says of the plugins suggested and those installed: drawn
-  // when it comes, never waited on
   let npmTries = 0;
-  let npmAnswered = false; // npm was asked once: no downloads then means none to rank by
-  let countsGone = false; // plugincounts.js didn't load: no agentferry counts to wait for
+  let npmAnswered = false;
+  let countsGone = false;
   let weekPicks, weekDraw;
-  // w(ait): what npm said some time ago was given while npm is asked
-  // again (the answer marked stale), and its newer answer, a version
-  // published since, is waited for and drawn
   async function askNPM(only, w) {
     const names = [...new Set([...(listings || []).map((l) => l.package), ...(mine?.plugins || []).filter((e) => onNPM(e.spec)).map((e) => name(e.spec))])]
       .filter((n) => !only || !npm[n]);
     if (!names.length) { if (!npmAnswered) { npmAnswered = true; drawBody(); } return; }
+    const was = npmAnswered;
     try {
       const r = await api("plugins/npm?wait=" + (w || "") + "&names=" + encodeURIComponent(names.join(",")));
       Object.assign(npm, r.npm || {});
@@ -232,33 +231,27 @@
     } catch {}
     npmAnswered = true;
     merge();
-    // one npm said nothing of: unknown (Install), asked again
     let u = 0;
     for (const l of listings || []) if (!l.npm || l.npm.u) u = l.npm = { weekly: 0, u: 1 };
     if (u && npmTries++ < 4) setTimeout(() => askNPM(true), 15000);
-    drawBody();
+    if (!was || changed("n", npm)) drawBody();
   }
-
-  // the commit each git plugin's repository is at now: drawn when it
-  // comes, never waited on (only: when one, just added, isn't known yet)
   async function askGit(only) {
     if (!(mine?.plugins || []).some((e) => isGit(e.spec) && (!only || !heads[e.spec]))) return;
-    try {
-      Object.assign(heads, (await api("plugins/git")).heads);
-    } catch {}
+    try { Object.assign(heads, (await api("plugins/git")).heads); } catch {}
     merge();
-    drawBody();
-    window.renderPluginDot?.();
+    if (changed("g", heads)) drawBody(), window.renderPluginDot?.();
   }
 
   let loadCore = null, loadTaggedP = null;
   async function load() {
     backAt = performance.now();
     window.pmPartners?.again();
-    if (!mine && !listings) draw();
-    const mineIn = loadMine().then(() => { draw(); window.renderPluginDot?.(); });
-    const listed = loadListings().then(draw);
-    const taggedIn = loadTagged().then(drawBody);
+    const key = tab + (query ? ":q" : "");
+    if (!body || (!mine && !listings) || shown !== key) draw();
+    const mineIn = loadMine().then((c) => { if (c || !body) draw(); window.renderPluginDot?.(); });
+    const listed = loadListings().then((c) => { if (c) drawBody(); });
+    const taggedIn = loadTagged().then((c) => { if (c) drawBody(); });
     loadCore = Promise.all([mineIn, listed]);
     loadTaggedP = Promise.all([mineIn, listed, taggedIn]);
     // npm is asked of the listings and what is installed, never of
@@ -272,18 +265,19 @@
       loadBuiltins(),
       providers ? null : loadProviders().then(drawBody, () => {}),
     ];
-    import("./plugincounts.js").then(() => window.pmCounts.load(drawBody), () => { countsGone = true; drawBody(); });
+    const drawDiscover = () => { if (tab === "discover") drawBody(); };
+    import("./plugincounts.js").then(() => window.pmCounts.load(drawDiscover), () => { countsGone = true; drawDiscover(); });
     if (!weekPicks) {
       import("./pluginweek.js").then(({ picks, draw }) => {
         weekPicks = picks;
         weekDraw = draw;
-        drawBody();
+        drawDiscover();
       }, () => {
         weekPicks = () => null;
-        drawBody();
+        drawDiscover();
       });
     }
-    import("./pluginpartners.js").then(drawBody, () => {});
+    import("./pluginpartners.js").then(drawDiscover, () => {});
     import("./pluginglide.js").catch(() => {});
     await Promise.all(parts);
     askGit();
@@ -311,7 +305,7 @@
     if (backAt !== mark) return;
     if (view !== "plugins" || midway()) { backAt = 0; return; }
     const was = JSON.stringify([mine, providers?.plugins]);
-    mine = m;
+    changed("m", mine = m);
     providers = p;
     if (m.jsRoutings) state.jsRoutings = m.jsRoutings;
     failed = "";
@@ -324,8 +318,10 @@
     askGit(true);
   };
   // the sidebar's dot, followed: Plugins opens on Installed, where the
-  // plugins with an update are named at the top
-  window.pluginTabTo = (id) => { tab = id; };
+  // plugins with an update are named at the top; all: Installed's kind
+  // and origin picks let go, so a row looked for is drawn
+  // (pluginpagemenu.js)
+  window.pluginTabTo = (id, all) => { tab = id; if (all) inst.kind = inst.src = ""; };
   // opened from another page (app.js show): on Installed when an update
   // waits, and the opening counted for its partners (provider.CountPage)
   window.pmOpen = (up) => { if (up) tab = "installed"; api("page", { page: "plugins" }).catch(() => {}); };
@@ -366,7 +362,7 @@
     window.agentsStale?.();
     try {
       const [m, p] = await Promise.all([api("plugins"), api("providers")]);
-      mine = m;
+      changed("m", mine = m);
       providers = p;
       // a routing the plugin serves is in every routing picker at once
       if (m.jsRoutings) state.jsRoutings = m.jsRoutings;
@@ -398,7 +394,7 @@
       // a read made since (an action's, the page's own load) stands
       if (backAt !== mark || view !== "plugins" || midway()) return awaitNamed(tries + 1);
       const was = JSON.stringify([mine, providers?.plugins]);
-      mine = m;
+      changed("m", mine = m);
       providers = p;
       if (m.jsRoutings) state.jsRoutings = m.jsRoutings;
       merge();
@@ -432,9 +428,15 @@
     draw();
     if (pkg === "*" && op === "update") watchUpdate();
     try {
-      await api("plugins/" + op, body);
+      // Install sends the warnings of the check the user saw (held below)
+      if (op === "add") body.seen = window.skillCheck?.packages.seen(body.spec);
+      const r = await api("plugins/" + op, body);
       busy.delete(pkg);
-      for (const e of mine?.plugins || []) if (op === "update" || e.spec === body?.spec) delete heads[e.spec]; // stale once installed (#4802)
+      // the plugin check held a new one back, taken out again before
+      // anything loaded it: its sheet shows what it found, and Install
+      // there installs it past those
+      if (r?.held) return draw(), chk((c) => { c.held.set(body.spec, r.held.report); detail(listings?.find((x) => x.package === pkg) || { package: body.spec, name: label(body.spec) }); });
+      for (const e of mine?.plugins || []) if ((op === "update" && !e.off) || e.spec === body?.spec) delete heads[e.spec]; // stale once installed (#4802)
       await refresh();
       if (done) done();
     } catch (e) {
@@ -457,7 +459,7 @@
       const r = await api("plugins/check", { spec });
       // what it found is said by pluginupdates.js, its words too (whyText)
       await import("./pluginupdates.js");
-      mine = r.state || mine;
+      if (r.state) changed("m", mine = r.state);
       // one plugin's Check adds to what the last check of them all said
       const by = spec ? { ...checked?.by } : {};
       for (const c of r.plugins || []) {
@@ -616,6 +618,14 @@
       return b;
     }
     if (!e) {
+      // a version an advisory calls malware: never installed (Stephen_Liam_ on X)
+      const mal = listed?.npm?.malware;
+      if (mal) {
+        b.textContent = t("Flagged as malware");
+        b.className += " bad";
+        b.disabled = true;
+        return b;
+      }
       if (listed && !listed.github && !isGit(pkg) && !listed.npm?.version && !listed.npm.u) {
         b.textContent = t("Coming soon");
         b.disabled = true;
@@ -687,7 +697,7 @@
     top.append(logo(l.icon || l.npm?.icon, false, kindOf(l)), who, go);
     const sum = sumIn(el("p", "pm-sum", summary(l)), l);
     const meta = el("div", "pm-meta");
-    meta.append(kindChip(kindOf(l), l.kind === "hooks" && "Request hook"));
+    if (kindOf(l)) meta.append(kindChip(kindOf(l), l.kind === "hooks" && "Request hook"));
     if (l.own) {
       const o = el("span", "pm-chip", t("Its own words"));
       o.title = t("Its name and summary are what the package says of itself in its package.json: nobody reviewed them");
@@ -793,6 +803,7 @@
   // who uses it and who likes it in agentferry, last week (plugincounts.js)
   const usersOf = (l) => window.pmCounts?.users(l.package) || 0;
   const likesOf = (l) => window.pmCounts?.likes(l.package) || 0;
+  const freshOf = (l) => window.pmCounts?.fresh?.(l.package) || 0;
   const nameOrder = (a, b) => a.name.localeCompare(b.name, intlLang());
   // Most popular: by who uses it in agentferry, then npm's downloads; stars
   // only order what neither knows
@@ -820,8 +831,13 @@
       seen.add(name);
     }
   }
+  // The community's own says so by itself; another by its name says where it
+  // is from.
   function showSource(box, l) {
-    if (sameNames.has(listingName(l))) box.append(el("div", "pm-source", l.github?.repo || l.package));
+    if (l.community || !sameNames.has(listingName(l))) return;
+    const src = el("div", "pm-source", l.github?.repo || l.package);
+    src.title = src.textContent;
+    box.append(src);
   }
 
   // who it is from, under its name: agentferry's community, its author, or
@@ -840,7 +856,7 @@
     if (l.github) {
       const u = el("span", "pm-chip warn");
       u.append(el("span", "dot"), el("span", "", t("Unreviewed")));
-      u.title = t("repositories their authors tagged {topic} — nobody has reviewed them; read the code before you install one", { topic });
+      u.title = t("repositories their authors tagged {topic} — agentferry doesn't review them; read the code before you install one", { topic });
       by.append(u);
     }
     return by;
@@ -858,7 +874,7 @@
     // GitHub's list too: a repository there can lead Most used or Most
     // liked, so the ranks don't move once drawn
     const p = npmAnswered && tagged && (countsGone || window.pmCounts?.answered)
-      ? weekPicks?.(all, { usersOf, likesOf, hotOf, byHot, entryOf }) : undefined;
+      ? weekPicks?.(all, { usersOf, likesOf, freshOf, hotOf, byHot, entryOf }) : undefined;
     if (p === null) return null;
     const sec = el("section", "pm-sec pm-recs");
     const h = el("div", "pm-rectitle");
@@ -872,7 +888,7 @@
         for (let i = 0; i < 5; i++) g.append(el("div", "sk"));
         grid.append(g);
       }
-    } else weekDraw(grid, p, { opens, byline, showSource, logo, kindOf, usersOf, likesOf, hotOf, count, SHORT, actionFor, detail, summary, sumIn });
+    } else weekDraw(grid, p, { opens, byline, showSource, logo, kindOf, usersOf, likesOf, freshOf, hotOf, count, SHORT, actionFor, detail, summary, sumIn });
     sec.append(h, grid);
     return sec;
   }
@@ -905,15 +921,24 @@
       [...SOURCES.map(([v, name]) => ({ v, name, note: "" })), ...(extra ? [{ v: "\x01", name: "Not installed only", note: "", ticked: extra.ticked }] : [])],
       now, onPick, "Origin", "pm-srcmenu", "right"));
   }
+  // Kept in place across body redraws while its pills and counts haven't
+  // changed, so switching to Plugins or loading npm/GitHub data never tears
+  // down and flashes the sticky bar or its segs thumbs (chen on Discord).
+  let discBar = null, discBarKey = "";
   function browseBar(all, base) {
-    const bar = el("div", "pm-bar");
     const kinds = ORDER.filter((k) => all.some((l) => kindOf(l) === k));
     if (kindPick && !kinds.includes(kindPick)) kindPick = "";
+    const counts = ["", ...kinds].map((k) => base.filter((l) => !k || kindOf(l) === k).length);
+    const key = JSON.stringify([lang(), kinds, counts, kindPick, ghLooking(), srcPick, onlyNew, sortPick]);
+    if (discBar?.isConnected && discBarKey === key) return discBar;
+    const bar = el("div", "pm-bar");
     bar.append(kindStrip(kinds, (k) => base.filter((l) => !k || kindOf(l) === k).length, kindPick, (k) => { kindPick = k; drawBody(); }), el("span", "grow"));
     if (ghLooking()) bar.append(ghLook());
     bar.append(originButton(srcPick, { ticked: onlyNew }, (v) => { if (v === "\x01") onlyNew = !onlyNew; else srcPick = v; drawBody(); }));
     bar.append(popButton(t("Sort"), t(SORTS.find(([v]) => v === sortPick)[1]), (b) => openProtoMenu(b,
       SORTS.map(([v, name]) => ({ v, name, note: "" })), sortPick, (v) => { sortPick = v; drawBody(); }, "Sort", "pm-sortmenu", "right")));
+    discBar = bar;
+    discBarKey = key;
     return bar;
   }
 
@@ -1077,6 +1102,7 @@
       try {
         const r = await api("plugins/mirror", { on: !on });
         mine.mirror = r.mirror;
+        delete seen.m;
         // the list again, now from the mirror, and npm's answers with it
         if (r.mirror) loadListings().then(() => { draw(); askNPM(); });
       } catch (e) {
@@ -1102,6 +1128,14 @@
   page.addEventListener("scroll", () => page.querySelector(".pm-head")?.classList.toggle("stuck", page.scrollTop > 0), { passive: true });
 
   let body = null;
+  // an installed plugin an advisory calls malware: the line over every tab
+  // and the advisory's buttons come from pluginmalware.js (Stephen_Liam_ on X)
+  const mload = () => mload.p ||= import("./pluginmalware.js").then(draw, () => {});
+  function malLine() {
+    const bad = (mine?.plugins || []).filter((e) => e.malware);
+    return bad[0] ? window.pmMalLine?.(bad, shownName) || void mload() : null;
+  }
+
   function draw() {
     vload();
     iload();
@@ -1110,7 +1144,7 @@
     body = body || el("div", "lib-body pm-body");
     // the listings' translation asked for first, over them (abouts.js)
     const ask = window.translateAskLine?.("plugins");
-    replaceKeeping(page, ask ? [head(), ask, body] : [head(), body]);
+    replaceKeeping(page, [head(), ask, malLine(), body].filter(Boolean));
     shelfKept = false;
     drawBody();
     if (!shelfKept) page.scrollTop = scroll;
@@ -1147,8 +1181,8 @@
     shown = key;
     // the search field keeps its focus: only the body is redrawn while
     // typing, and the GitHub section's field is kept in it
-    if (tab === "installed" || tab === "builtin" || !listings) body.replaceChildren();
-    if (tab === "installed") return drawInstalled(), window.pmLeftovers?.(body, mine, logo, act, busy);
+    if (tab === "installed") return drawInstalled();
+    if (tab === "builtin" || !listings) body.replaceChildren();
     if (tab === "builtin") return drawBuiltin();
     if (failedList && !listings) {
       body.append(el("p", "pm-empty", t("Couldn't load the plugins: {error}", { error: failedList })));
@@ -1170,13 +1204,14 @@
       const rec = recSection(all);
       if (rec) out.push(rec);
       out.push(...market(all));
-      // a kind picked keeps the week's picks; pluginglide.js glides the bar up
-      if (window.pmGlide) out.push(pmGlide.room(kindPick, page));
       out.push(manual(), footer());
       if (mine?.registry) {
         out.push(regBox = regBox || el("div", "pm-registry"));
         import("./registry.js").then(() => pmRegistry(regBox, mine, askNPM), statusTErr);
       }
+      // a kind picked keeps the week's picks; pluginglide.js glides the bar
+      // up, its room at the end, never between the cards and the install bar
+      if (window.pmGlide) out.push(pmGlide.room(kindPick, page));
       const at = shelfInSight();
       replaceKeeping(body, out);
       keepShelf(at);
@@ -1197,11 +1232,12 @@
     // npm's card goes where a card above is its package (a listing, or a
     // tagged repository npm has), not where a repository's package.json
     // only names it (#3685)
-    const known = new Set([...listings.map((l) => l.package), ...(tagged || []).map((l) => l.package)]);
+    // Deduplicate the cards that matched this query, not hidden catalog entries.
+    const known = new Set(all.map((l) => l.package));
     const ls = all;
     const box = el("section", "pm-sec");
     const h = el("div", "pm-sechead");
-    h.append(el("h3", "", t("On npm")), el("span", "", t("OpenCode plugins and pi packages anyone published — read what one does before you install it")));
+    h.append(el("h3", "", t("On npm")), el("span", "", t("Plugins anyone published — read what one does before you install it")));
     box.append(h);
     if (!hits) box.append(el("p", "pm-note", t("Type two letters or more to search npm")));
     else if (hits.loading) box.append(skeleton(2));
@@ -1209,7 +1245,8 @@
     else {
       const list = hits.list.filter((x) => !known.has(x.package));
       if (!list.length) box.append(el("p", "pm-note", ls.length ? t("Nothing else on npm") : t("No plugin called “{q}”", { q: query.trim() })));
-      box.append(cardGrid(list.map((x) => ({ package: x.package, name: x.package, npm: x }))));
+      // its kind, as its version's own package.json says (plugins#2727)
+      box.append(cardGrid(list.map((x) => ({ package: x.package, name: x.package, kind: x.kind, kindUnknown: x.kindUnknown, npm: x }))));
     }
     out.push(box);
     replaceKeeping(body, out);
@@ -1332,58 +1369,8 @@
   }
 
   function drawInstalled() {
-    if (failed && !mine) {
-      body.append(el("p", "pm-empty", t("Couldn't load the plugins: {error}", { error: failed })));
-      return;
-    }
-    if (!mine) { body.append(skeleton(2)); return; }
-    const es = mine.plugins || [];
-    if (!es.length) {
-      const none = el("div", "pm-none");
-      none.append(logo("", true), el("b", "", t("No plugins yet")), el("p", "", t("Install a subscription or a middleware from Discover; a subscription signs in from here.")));
-      const b = el("button", "pm-act get", t("Discover plugins"));
-      b.onclick = () => { tab = "discover"; draw(); };
-      none.append(b);
-      body.append(none);
-      return;
-    }
-    // what the sidebar's dot is about, said where it's acted on: which
-    // plugins have a newer version, and one press to update them all
-    const outdated = es.filter((e) => (e.latest && e.version && newer(e.latest, e.version)) || (gitBehind(e) && !e.off));
-    if (window.pmUpdates) pmUpdates(body, { outdated, shownName, busy, checking, act, upProg, onNPM, name, cload, drawBody });
-    // provider plugins idle for 30+ days: batch disable or remove (plugininstalled.js)
-    if (window.pmIdle) pmIdle(body, { es, shownName, busy, checking, idleAsk, setIdleAsk: (v) => { idleAsk = v; drawBody(); }, act, SUBS });
-    // narrowed by Discover's kinds and origins (plugininstalled.js), the
-    // list drawn whole until that has come
-    const f = window.pmInstalled ? pmInstalled({ es, st: inst, everything, entryOf, kindOf, srcOf, name, isGit, ORDER, SOURCES, kindStrip, originButton, drawBody }) : (iload(), { shown: es });
-    // by name, in the order the reader picked (#481), not the order they
-    // were installed in
-    const list = el("div", "list pm-list");
-    const fill = () => list.replaceChildren(...[...f.shown].sort(byName(sortOf("plugins"), shownName)).map(installedRow));
-    if (es.length > 1) {
-      const h = el("div", "row-head pm-listhead");
-      h.append(...[f.strip, el("span", "grow"), f.pop, sortBy("plugins", NAME_SORTS, fill)].filter(Boolean));
-      h.classList.toggle("pm-bar", !!(f.strip || f.pop));
-      body.append(h);
-    }
-    fill();
-    body.append(list);
-    if (f.none) body.append(f.none);
-    const foot = el("div", "pm-foot");
-    foot.append(el("span", "", mine.bun ? t("Plugins run on Bun {v}", { v: mine.bunVersion }) : ""), el("span", "grow"));
-    // npm has versions to ask for, and a git one's repository commits; a
-    // folder has none
-    if (es.some((e) => onNPM(e.spec) || isGit(e.spec))) {
-      const all = checking === true;
-      const c = el("button", "text pm-check" + (all ? " busy" : ""));
-      if (all) c.append(el("span", "spin"));
-      c.append(el("span", "", all ? t("Checking…") : t("Check for updates")));
-      c.title = t("Ask npm now for each plugin's newest version") + (checked ? "\n" + t("Last checked {time}", { time: checkedAt() }) : "");
-      c.disabled = checking || busy.size > 0;
-      c.onclick = () => checkUpdates();
-      foot.append(c);
-    }
-    body.append(foot);
+    if (!window.pmDrawInstalled) { iload(); body.replaceChildren(skeleton(2)); return; }
+    pmDrawInstalled({ body, mine, failed, busy, checking, checked, checkedAt, upProg, idleAsk, setIdleAsk: (v) => { idleAsk = v; drawBody(); }, inst, everything, entryOf, kindOf, srcOf, name, onNPM, isGit, newer, gitBehind, shownName, installedRow, ORDER, SOURCES, kindStrip, originButton, logo, act, checkUpdates, cload, drawBody, skeleton, lang, toDiscover: () => { tab = "discover"; draw(); } });
   }
 
 
@@ -1394,11 +1381,27 @@
     const pkg = name(e.spec);
     return (listings || []).find((x) => x.package === pkg)?.name || e.ownName || (isGit(e.spec) && e.package) || label(e.spec);
   }
+  // the name Remove asks with: its row's, but a plugin nothing names is
+  // named by its page's title in the window's language, as its tab in the
+  // sidebar says it, before its package's name (chen on Discord: 「移除
+  // @agentferry-community/page-fingerprint…」 under a tab that said 模型指纹)
+  function askName(e) {
+    const pg = e.page?.titles || {};
+    return (listings || []).find((x) => x.package === name(e.spec))?.name || e.ownName || pg[locale] || pg[locale.split("-")[0]] || e.page?.title || shownName(e);
+  }
+
+  // Remove: a plugin's row asks, and so does its page's tab in the
+  // sidebar (pluginpagemenu.js, chen on Discord), in the same dialog,
+  // then removes it the same way
+  const removeIt = (e, n) => act(name(e.spec), "remove", { spec: e.spec }, () => status(t("{name} removed", { name: n }), "ok"));
+  const askRemove = async (e, n, why) => { if (await confirmRemoval(n, why)) removeIt(e, n); };
+  window.pmRemove = { askName, busy, ask: askRemove };
 
   function installedRow(e) {
     const pkg = name(e.spec);
     const l = (listings || []).find((x) => x.package === pkg);
     const r = el("div", "row pm-row" + (e.off ? " off" : ""));
+    r.dataset.spec = e.spec;
     const who = el("div", "who");
     const nm = el("div", "name");
     nm.append(el("span", "", shownName(e)));
@@ -1483,9 +1486,10 @@
       sub.textContent = t("{names} can run on it again, with the same accounts.", { names: cands.map((c) => c.name).join(t(", ")) });
       sub.classList.add("ask");
     } else if (ask) {
-      sub.textContent = t(ask === "remove" ? "{names} stops working until the plugin is installed again. Its accounts are kept." : "{names} stops working while the plugin is off. Its accounts are kept.", { names });
+      sub.textContent = t("{names} stops working while the plugin is off. Its accounts are kept.", { names });
       sub.classList.add("ask");
-    } else if (e.off) sub.textContent = t("Off");
+    } else if (e.malware) { sub.textContent = t("v{v} is flagged as malware, so agentferry switched it off", { v: e.version }); sub.classList.add("bad"); }
+    else if (e.off) sub.textContent = t("Off");
     else if (e.error) { sub.textContent = t("Didn't load: {error}", { error: e.error }); sub.classList.add("bad"); sub.title = e.error; }
     else if (subs.length) {
       for (const [i, x] of subs.entries()) {
@@ -1510,7 +1514,7 @@
     // can use, which isn't known until the answer comes (#1112)
     else if (e.named) sub.textContent = t("Signs in to nothing agentferry can use");
     if (sub.textContent) who.append(sub);
-    if (!ask) for (const g of clashGroups(e, clashes)) who.append(clashLine(e, g, nameOfSpec));
+    if (!ask) for (const g of clashGroups(e, clashes)) window.pmClashLine ? who.append(pmClashLine(e, g, nameOfSpec, shownName)) : kload();
     if (mw && !e.off && !ask) who.append(mwLine(mw));
     if (gw && !e.off && !ask) who.append(gatewayLine(gw));
     if (ag && !e.off && !ask) who.append(agentLine(ag));
@@ -1560,11 +1564,11 @@
     // the row
     const again = () => { if (movableOf(pkg).length) { asking = { pkg, op: "move" }; draw(); } };
     const off = () => act(pkg, "off", { spec: e.spec, off: !e.off }, e.off ? again : null);
-    const remove = () => act(pkg, "remove", { spec: e.spec }, () => status(t("{name} removed", { name: l?.name || pkg }), "ok"));
     if (ask) {
-      // asked in the row, not a dialog: the user sees which go back
-      const yes = el("button", "pm-act primary", t(ask === "move" ? "Move" : ask === "remove" ? "Remove" : "Switch off"));
-      yes.onclick = () => { asking = null; ask === "move" ? move(cands[0]) : ask === "remove" ? remove() : off(); };
+      // asked in the row, not a dialog: the user sees which go back.
+      // Removing asks in the dialog, below
+      const yes = el("button", "pm-act primary", t(ask === "move" ? "Move" : "Switch off"));
+      yes.onclick = () => { asking = null; ask === "move" ? move(cands[0]) : off(); };
       const no = el("button", "text", t(ask === "move" ? "Not now" : "Cancel"));
       no.onclick = () => { asking = null; draw(); };
       val.append(no, yes);
@@ -1586,22 +1590,21 @@
       val.append(o);
     }
     const onoff = el("button", "text", t(e.off ? "Switch on" : "Switch off"));
-    onoff.disabled = !!b;
+    onoff.disabled = !!b || !!e.malware;
+    if (e.malware && window.pmMalAdvisory) val.append(pmMalAdvisory(e.malware));
     onoff.onclick = () => { if (!e.off && moved.length) { asking = { pkg, op: "off" }; draw(); } else off(); };
     const rm = el("button", "text quiet", b === "remove" ? t("Removing…") : t("Remove"));
     rm.title = moved.length ? t("{names} runs on this plugin: removed, it stops working until the plugin is installed again", { names }) : t("Removes the plugin and what it installed; its sign-ins are kept until you sign out");
     rm.disabled = busy.size > 0;
-    rm.onclick = async () => {
-      if (moved.length) {
-        asking = { pkg, op: "remove" };
-        draw();
-        return;
-      }
-      if (await confirmRemoval(l?.name || pkg, rm.title)) remove();
-    };
+    // in the dialog, as the sidebar's tab asks, Cancel focused: asked in
+    // the row, its Remove came up where this one was, and a double click
+    // removed the plugin (WebKit, chen on Discord)
+    rm.onclick = () => askRemove(e, askName(e), moved.length ? t("{names} stops working until the plugin is installed again. Its accounts are kept.", { names }) : rm.title);
     val.append(onoff, rm);
     r.append(val);
     r.onclick = (ev) => { if (!ev.target.closest("button, .pm-opts, .pm-chgs")) detail(l || (isGit(e.spec) ? { package: e.spec, name: shownName(e), icon: e.icon, npm: { version: e.version, repository: gitWeb(e.spec) } } : { package: pkg, name: shownName(e), icon: e.icon, npm: { version: e.latest } })); };
+    // the plugin check's tag when its package has warnings
+    chk((c) => c.rowTag(e.spec, mine, nm, r));
     return r;
   }
 
@@ -1678,34 +1681,10 @@
     return out;
   }
 
-  // clashLine is the providers two installed plugins both sign in to, as
-  // either row says it. The other one goes by its name, or by where it
-  // came from when that is this row's name too (one plugin installed
-  // twice: it read as the plugin naming itself, #565)
-  function clashLine(e, g, nameOfSpec) {
-    const d = el("div", "sub pm-clash" + (g.here ? "" : " warn"));
-    const own = shownName(e);
-    const copies = g.others.filter((s) => nameOfSpec(s) === own);
-    const names = g.names.join(t(", "));
-    const many = g.names.length > 1;
-    let text;
-    if (copies.length && copies.length === g.others.length) {
-      const spec = copies.join(t(", "));
-      text = g.here
-        ? t("Another copy of this plugin ({spec}) signs in to {names} too; this copy serves them", { spec, names })
-        : t("Another copy of this plugin ({spec}) serves {names}", { spec, names });
-    } else {
-      const other = g.others.map(nameOfSpec).join(t(", "));
-      text = g.here
-        ? many ? t("{other} signs in to {names} too; this one serves them", { other, names }) : t("{other} signs in to {name} too; this one serves it", { other, name: names })
-        : many ? t("{names} are served by {other}, which signs in to them too", { other, names }) : t("{name} is served by {other}, which signs in to it too", { other, name: names });
-    }
-    d.append(el("span", "dot"), el("span", "", text));
-    d.title = g.names.map((name) => g.here
-      ? t("Two plugins sign in to {name}; agentferry runs it on one. Use for {name} on the other one's row switches it", { name })
-      : t("Two plugins sign in to {name}; agentferry runs it on one. Use for {name} switches it to this one, or remove the one you don't want", { name })).join("\n");
-    return d;
-  }
+  // a row's clash line (pluginclash.js) is imported the first time a row
+  // has one, so it weighs nothing on the core; the rows are drawn again
+  // when it has come
+  const kload = () => kload.p ||= import("./pluginclash.js").then(drawBody, () => {});
 
   // agentLine is the agent a plugin adds, as the Agents page lists it, or
   // why it isn't there
@@ -1989,6 +1968,10 @@
     const main = el("div", "pm-dbody");
     const sum = summary(l);
     if (sum) main.append(sumIn(el("p", "pm-dsum", sum), l));
+    // the plugin check: what an install held back on, else what its
+    // package as installed has
+    const sc = main.appendChild(el("div", "lib-scanbox"));
+    chk((c) => c.sheet(entryOf(l.package), l.package, sc));
     const facts = el("div", "pm-facts");
     const fact = (k, v) => { if (!v) return; const f = el("div", "pm-fact"); f.append(el("span", "k", k), typeof v === "string" ? el("span", "v", v) : v); facts.append(f); };
     // the version installed, else npm's (L_8ang on X: a folder plugin's
@@ -2017,23 +2000,17 @@
     // npm is where a package's page is; a folder on this computer has none
     if (!local) link("npm", "https://www.npmjs.com/package/" + l.package);
     link(l.github || l.package.startsWith("github:") ? "GitHub" : t("Source"), l.npm?.repository);
-    if (l.npm?.homepage && l.npm.homepage !== l.npm.repository && !l.npm.homepage.startsWith(l.npm.repository + "#")) link(t("Homepage"), l.npm.homepage);
+    // link leaves out none, so no homepage needs no test of its own
+    const hp = l.npm?.homepage;
+    if (hp !== l.npm?.repository && !hp?.startsWith(l.npm.repository + "#")) link(t("Homepage"), hp);
     const like = local ? null : window.pmCounts?.like(l.package, () => { const e = entryOf(l.package); return !!e && !e.off; });
     if (like) links.append(like);
     const share = pl?.shareButton(l.package);
     if (share) links.append(share);
     main.append(links);
-    if (l.github) {
-      const w = el("p", "pm-note warn");
-      // from npm when its author published it there from the repository
-      const from = isGit(l.package)
-        ? "Unofficial: {owner} tagged it {topic} on GitHub, and nobody at agentferry has reviewed it. It is installed from the repository as it stands, and runs with your sign-in or your requests."
-        : "Unofficial: {owner} tagged it {topic} on GitHub, and nobody at agentferry has reviewed it. It is installed from npm, as its author published it from the repository, and runs with your sign-in or your requests.";
-      w.append(glyph(SHIELD, 12, 1.5), el("span", "", t(from, { owner: l.github.owner, topic })));
-      main.append(w);
-    }
-    // pluginlink.js's, for a package the market doesn't list
-    main.append(l.note || "");
+    // pluginlink.js's: a package someone tagged on GitHub, one the
+    // market doesn't list
+    main.append(l.github && pl?.unofficial(l, isGit(l.package), topic) || "", l.note || "");
     if (l.replaces) main.append(el("p", "pm-note", t("agentferry's own sign-in to this subscription is deprecated: this plugin takes its place, and accounts signed in there move to it.")));
     const readme = el("div", "pm-readme");
     const pageKey = l.package + "\n" + (document.documentElement.lang || "en");

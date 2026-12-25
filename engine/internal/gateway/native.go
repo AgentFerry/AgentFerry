@@ -30,7 +30,7 @@ package gateway
 //     ".." segment, encoded or not, no scheme, no second host;
 //   - the caller's own auth headers (and its gateway key in ?key=) never
 //     go on; the provider's key goes in as the provider takes it (Sign);
-//   - with Settings › Privacy masking, a JSON body's strings are masked
+//   - with Settings › Privacy & Security masking, a JSON body's strings are masked
 //     (fails closed; another body is refused) and put back in the answer;
 //   - each request is a Requests row and a usage record, with the tokens
 //     its answer says when it says them (usageSniffer).
@@ -106,6 +106,10 @@ func (s *Server) native(w http.ResponseWriter, r *http.Request) {
 	found, err := provider.Find(id)
 	if err != nil || !found.On() || found.DecideOnly() {
 		refuse(http.StatusNotFound, fmt.Sprintf("agentferry has no provider %q turned on", id))
+		return
+	}
+	if slices.Contains(barredFor(heldAs(r)), found.ID) {
+		refuse(http.StatusForbidden, fmt.Sprintf("%s is kept to other agents (the provider's settings in agentferry, Advanced, Allowed agents)", found.ID))
 		return
 	}
 	// on the account or key its agent is set to use (agentHeld)
@@ -192,13 +196,19 @@ func (s *Server) nativeArk(w http.ResponseWriter, r *http.Request, p provider.Pr
 	}
 	res, err := p.Do(s.client, req)
 	if err != nil {
-		fail(http.StatusBadGateway, fmt.Sprintf("%s didn't answer: %v", p.Name, err))
+		code, err := agentLeft(r, http.StatusBadGateway, fmt.Errorf("%s didn't answer: %v", p.Name, err))
+		fail(code, err.Error())
 		return
 	}
 	defer res.Body.Close()
 	call.Status, call.Millis = res.StatusCode, time.Since(start).Milliseconds()
 	if res.StatusCode >= 400 {
 		call.Error = fmt.Sprintf("%s answered %d", p.Name, res.StatusCode)
+		if res.StatusCode == http.StatusUnauthorized && r.Context().Err() == nil {
+			s.restSuspendedSide(candidateOf(p, call.Model), res.StatusCode, call.Error)
+		}
+	} else {
+		servedSideKey(candidateOf(p, call.Model))
 	}
 	s.record(*call)
 	appendUsage(r, usage.Record{Operation: "native", Time: start, Agent: call.Agent, Via: call.Via, Provider: p.ID, Host: p.Where(), Model: call.Model, Requested: call.Model, ProviderAccount: accountOf(p),
@@ -244,6 +254,21 @@ func nativeProto(p provider.Provider) provider.Protocol {
 		}
 	}
 	return provider.Chat
+}
+
+// nativeEndpoint is the base URL whose host p's own API lives at and the
+// protocol p's key is signed with. On Google's Gemini API host
+// (generativelanguage.googleapis.com), Google's own endpoints refuse an
+// API key as a Bearer token and want x-goog-api-key (#10755), even when
+// p's Chat base is set (as the google preset's is) and whether or not
+// p.Gemini is also set.
+func nativeEndpoint(p provider.Provider) (string, provider.Protocol) {
+	proto := nativeProto(p)
+	base := p.Base(proto)
+	if provider.HostOf(base) == aiStudioHost {
+		return base, provider.Gemini
+	}
+	return base, proto
 }
 
 // schemeLike is a first segment that reads as a URL's scheme ("http:",
@@ -315,7 +340,7 @@ var nativeDropped = map[string]bool{
 
 func nativeHeaderDropped(k string) bool {
 	k = http.CanonicalHeaderKey(k)
-	return nativeDropped[k] || proxyIdentity(k) || strings.HasPrefix(k, "X-AgentFerry-") || strings.HasPrefix(k, "Sec-")
+	return nativeDropped[k] || proxyIdentity(k) || strings.HasPrefix(k, "X-Agentferry-") || strings.HasPrefix(k, "Sec-")
 }
 
 // proxyIdentity says k is what a proxy or tunnel in front of agentferry says
@@ -370,12 +395,12 @@ func (s *Server) nativeAny(w http.ResponseWriter, r *http.Request, p provider.Pr
 		refuse(http.StatusForbidden, fmt.Sprintf("%s isn't reached with an API key, so its own API isn't passed on: the native route serves a provider added with a key (a vendor's or your own), never a subscription's, a sign-in's or a plugin's account", p.Name))
 		return
 	}
-	proto := nativeProto(p)
+	base, proto := nativeEndpoint(p)
 	call.To = proto
 	// the path after the provider, as the caller escaped it
 	rest := strings.TrimPrefix(r.URL.EscapedPath(), NativePath)
 	_, raw, _ := strings.Cut(rest, "/")
-	at, err := nativeTarget(p.Base(proto), raw, nativeQuery(r.URL.RawQuery))
+	at, err := nativeTarget(base, raw, nativeQuery(r.URL.RawQuery))
 	if err != nil {
 		refuse(http.StatusBadRequest, err.Error())
 		return
@@ -411,7 +436,7 @@ func (s *Server) nativeAny(w http.ResponseWriter, r *http.Request, p provider.Pr
 			dec := json.NewDecoder(bytes.NewReader(body))
 			dec.UseNumber() // a seed or an id goes as it came
 			if err := dec.Decode(&v); err != nil || dec.More() {
-				refuse(http.StatusUnsupportedMediaType, "Settings › Privacy masks what goes to a vendor, and agentferry masks a JSON body only: this one isn't JSON, so nothing was sent. Send JSON, or set this provider to go unmasked")
+				refuse(http.StatusUnsupportedMediaType, "Settings › Privacy & Security masks what goes to a vendor, and agentferry masks a JSON body only: this one isn't JSON, so nothing was sent. Send JSON, or set this provider to go unmasked")
 				return
 			}
 			// the value inside a list, so a lone string is masked as well
@@ -454,6 +479,9 @@ func (s *Server) nativeAny(w http.ResponseWriter, r *http.Request, p provider.Pr
 		}
 	}
 	stampUA(ctx, p, req.Header)
+	if v := commandCodeSession(p, r.Header, body, "", ""); v != "" {
+		req.Header.Set(provider.CommandCodeSessionHeader, v)
+	}
 	if err := p.Sign(ctx, req, proto, body); err != nil {
 		fail(http.StatusBadGateway, err.Error())
 		return
@@ -465,7 +493,8 @@ func (s *Server) nativeAny(w http.ResponseWriter, r *http.Request, p provider.Pr
 		res, err = provider.RetryGeminiBearer(p, req, res, func(q *http.Request) (*http.Response, error) { return p.Do(s.client, q) })
 	}
 	if err != nil {
-		fail(http.StatusBadGateway, fmt.Sprintf("%s didn't answer: %v", p.Name, err))
+		code, err := agentLeft(r, http.StatusBadGateway, fmt.Errorf("%s didn't answer: %v", p.Name, err))
+		fail(code, err.Error())
 		return
 	}
 	defer res.Body.Close()
@@ -503,6 +532,11 @@ func (s *Server) nativeAny(w http.ResponseWriter, r *http.Request, p provider.Pr
 	call.Status, call.Millis = res.StatusCode, time.Since(start).Milliseconds()
 	if res.StatusCode >= 400 {
 		call.Error = fmt.Sprintf("%s answered %d", p.Name, res.StatusCode)
+		if res.StatusCode == http.StatusUnauthorized && r.Context().Err() == nil {
+			s.restSuspendedSide(candidateOf(p, call.Model), res.StatusCode, call.Error)
+		}
+	} else {
+		servedSideKey(candidateOf(p, call.Model))
 	}
 	var u Usage
 	if sn != nil && res.StatusCode < 400 {

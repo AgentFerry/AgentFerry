@@ -3,10 +3,9 @@ package gateway
 import (
 	"context"
 	"net/http"
-	"slices"
 	"strings"
+	"sync/atomic"
 
-	"github.com/agentferry/agentferry/engine/internal/catalog"
 	"github.com/agentferry/agentferry/engine/internal/provider"
 )
 
@@ -24,7 +23,7 @@ import (
 
 // SearchingHeader marks a request a agentferry made to search for another
 // model, to a remote agentferry, which then searches only by the model itself.
-const SearchingHeader = "X-AgentFerry-Searching"
+const SearchingHeader = "X-Agentferry-Searching"
 
 // Web search as a Remote agentferry's list says it.
 const (
@@ -32,22 +31,65 @@ const (
 	searchAgentFerry = "agentferry"
 )
 
+type remoteSearchKey struct {
+	id, key, chat, responses, anthropic, gemini string
+}
+
+type remoteSearchIndex struct {
+	byModel   map[string]string
+	anyNative bool
+}
+
+// remoteSearchKept caches each Remote agentferry's per-model WebSearch capability
+// per provider.StampNow (with singleflight), avoiding O(N²) p.Available()
+// rebuilds across Searchers(), smallCandsOf(), and /v1/models (#10997).
+var remoteSearchKept stamped[remoteSearchKey, remoteSearchIndex]
+
+// remoteSearchBuilds counts how many times a Remote agentferry's search index was
+// built from p.Available(), for tests verifying O(1) rebuilds per stamp.
+var remoteSearchBuilds atomic.Int64
+
+func remoteSearchOf(p provider.Provider) remoteSearchIndex {
+	k := remoteSearchKey{
+		id:        p.ID,
+		key:       p.Key,
+		chat:      p.Chat,
+		responses: p.Responses,
+		anthropic: p.Anthropic,
+		gemini:    p.Gemini,
+	}
+	return remoteSearchKept.get(k, func() remoteSearchIndex {
+		remoteSearchBuilds.Add(1)
+		avail := p.Available()
+		idx := remoteSearchIndex{byModel: make(map[string]string)}
+		for _, m := range avail {
+			if m.WebSearch == "" {
+				continue
+			}
+			if _, ok := idx.byModel[m.ID]; !ok {
+				idx.byModel[m.ID] = m.WebSearch
+			}
+			if m.WebSearch == searchNative {
+				idx.anyNative = true
+			}
+		}
+		return idx
+	})
+}
+
 // remoteSearch is how a Remote agentferry says it searches the web for model,
 // "" for another provider or a model it doesn't.
 func remoteSearch(p provider.Provider, model string) string {
 	if !p.IsRemoteAgentFerry() {
 		return ""
 	}
-	if i := slices.IndexFunc(p.Available(), func(m catalog.Model) bool { return m.ID == model }); i >= 0 {
-		return p.Available()[i].WebSearch
-	}
-	return ""
+	return remoteSearchOf(p).byModel[model]
 }
 
 // remoteSearchesAny is whether a Remote agentferry searches natively for any
 // of its models, which makes it one this agentferry may search with.
 func remoteSearchesAny(p provider.Provider) bool {
-	return p.IsRemoteAgentFerry() && slices.ContainsFunc(p.Available(), func(m catalog.Model) bool { return m.WebSearch == searchNative })
+	return p.IsRemoteAgentFerry() && remoteSearchOf(p).anyNative
 }
 
 // searchableModel is a model of p that agentferry may search with: a Gemini

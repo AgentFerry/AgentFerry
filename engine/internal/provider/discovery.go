@@ -1,4 +1,4 @@
-// Account discovery off (#1535, MaxHaiCom): with Settings → Privacy's
+// Account discovery off (#1535, MaxHaiCom): with Settings → Privacy & Security's
 // "Subscription accounts" off, `agentferry accounts discovery off`, or
 // AGENTFERRY_NO_ACCOUNTS=1, agentferry reads no agent's sign-in — no
 // ~/.claude/.credentials.json, ~/.codex/auth.json, Copilot, Cursor, Kiro,
@@ -26,7 +26,7 @@ import (
 	"github.com/agentferry/agentferry/engine/internal/settings"
 )
 
-var errAccountDiscoveryOff = errors.New("subscription accounts are off in agentferry (Settings › Privacy, or `agentferry accounts discovery on`)")
+var errAccountDiscoveryOff = errors.New("subscription accounts are off in agentferry (Settings › Privacy & Security, or `agentferry accounts discovery on`)")
 
 // discoveryOff is whether agents' sign-ins are left unread; see above.
 func discoveryOff() bool { return settings.AccountDiscoveryOff() }

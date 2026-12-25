@@ -40,7 +40,7 @@ function server(lang, posts) {
       if (b.pass === "wrong") return json({ error: "refused", code: "proxy_why", why: "the SSH server at {addr} turned the login away: check the user and the password or key", addr: "203.0.113.5:22", detail: "ssh: unable to authenticate" }, 400);
       const row = { id: "px3", name: b.name, url: b.url, user: b.user, hasPass: true, hostKey: FP };
       cur = { ...cur, proxies: [...cur.proxies.filter((p) => p.id !== "px3"), row] };
-      return json(cur, 200, { "X-AgentFerry-Proxy": "px3" });
+      return json(cur, 200, { "X-Agentferry-Proxy": "px3" });
     }
     if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/usage/quotas") return json([]);

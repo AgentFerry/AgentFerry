@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"sync/atomic"
 
 	"github.com/agentferry/agentferry/engine/internal/access"
@@ -20,8 +21,9 @@ import (
 // CodexCatalogPath is Codex's model list in its own shape, for a Codex that
 // names agentferry its model_provider (base_url <gateway>/v1) on another
 // computer, with a gateway key (#1281): its model_catalog_url. /v1/models
-// stays OpenAI's list, which Codex can't read, and CodexPath's list is the
-// ChatGPT backend's, for a Codex signed in to ChatGPT here.
+// stays OpenAI's list for every other client, and is this one for Codex
+// asking it at its provider's base_url (codexAsksList); CodexPath's list
+// is the ChatGPT backend's, for a Codex signed in to ChatGPT here.
 const CodexCatalogPath = "/v1/codex/models"
 
 // codexCatalogMost is the most of a catalog Codex reads from a
@@ -50,7 +52,7 @@ func codexReadsWholeCatalog(v string) bool {
 // kept to the models a gateway key may use (keyAllowed, as /v1/models is).
 // For a Codex before 0.166 (by its ?client_version=, codexReadsWholeCatalog)
 // entries that would take the answer past codexCatalogMost are left out,
-// the last first, and the answer says how many in X-AgentFerry-Left-Out.
+// the last first, and the answer says how many in X-Agentferry-Left-Out.
 func (s *Server) codexCatalog(w http.ResponseWriter, r *http.Request) {
 	// the catalog, the groups and the windows read the providers over and
 	// over: held, they are built once (#746)
@@ -62,7 +64,7 @@ func (s *Server) codexCatalog(w http.ResponseWriter, r *http.Request) {
 	b.Write(head)
 	n, out := 0, 0
 	most := codexCatalogMost
-	if codexReadsWholeCatalog(r.URL.Query().Get("client_version")) {
+	if codexReadsWholeCatalog(r.URL.Query().Get("client_version")) && !codexCapsBaseList(r) {
 		most = math.MaxInt
 	}
 	// the Codex app reads the first 100 alone (codexcat.AppList): a ChatGPT
@@ -92,12 +94,41 @@ func (s *Server) codexCatalog(w http.ResponseWriter, r *http.Request) {
 	}
 	b.Write(tail)
 	if out > 0 {
-		log.Printf("%s: %d of Codex's %d models left out, past the %d bytes Codex reads of a catalog; pick fewer for Codex on the Agents page, or hold the key to fewer", CodexCatalogPath, out, n+out, codexCatalogMost)
-		w.Header().Set("X-AgentFerry-Left-Out", strconv.Itoa(out))
+		log.Printf("%s: %d of Codex's %d models left out, past the %d bytes Codex reads of a catalog; pick fewer for Codex on the Agents page, or hold the key to fewer", r.URL.Path, out, n+out, codexCatalogMost)
+		w.Header().Set("X-Agentferry-Left-Out", strconv.Itoa(out))
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	w.Write(b.Bytes())
+}
+
+// codexAsksList is Codex asking for its model list at its custom
+// provider's base_url, /models or /v1/models: a Codex that names agentferry a
+// model_provider with no model_catalog_url (Codex Desktop's "custom model
+// provider", which writes only name, base_url and wire_api) asks there
+// with ?client_version= (codex-api's ModelsClient) and decodes its own
+// ModelsResponse, {"models":[…]}. OpenAI's list failed every refresh,
+// "failed to decode models response: Data at line 1 column 1542" (Dx25 on
+// Discord, Codex 0.179). Told by both: Codex's other asks of a /models,
+// LM Studio's and Ollama's, send no client_version and read OpenAI's list,
+// as every other client does.
+func codexAsksList(r *http.Request) bool {
+	return r.URL.Query().Has("client_version") && fromCodex(r.Header)
+}
+
+// codexCapsBaseList says Codex holds the list it asked for at its
+// provider's base_url (not a model_catalog_url) to codexCatalogMost: it
+// does for a base_url on https (models_endpoint.rs's
+// supports_gateway_catalog: a provider catalog with no model_catalog_url
+// is read up to 1 MiB), and reads one on http whole. A request agentferry got
+// on plain http from this computer's own name is Codex's http base; any
+// other may have come through https (Tailscale Serve, a tunnel), and is
+// kept to what Codex reads.
+func codexCapsBaseList(r *http.Request) bool {
+	if r.URL.Path == CodexCatalogPath {
+		return false
+	}
+	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") || !loopbackHost(r.Host)
 }
 
 // codexTiersFor is codexTiers of shown, agent's list: kept while the

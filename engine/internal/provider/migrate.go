@@ -635,6 +635,13 @@ var (
 		} else {
 			_, err = addPlugin(ctx, found)
 		}
+		if err == nil {
+			// installed, and the host replaced for it: what was held
+			// went in, even where bun installed a version still below
+			// min. Kept, its wait being over, every look would replace
+			// the host again
+			plugin.UpdateGoes(pkg)
+		}
 		if err == nil && min != "" {
 			if v := plugin.Version(pkg); update.Newer(min, v) {
 				return fmt.Errorf("%s %s is installed; moving needs %s or newer", pkg, v, min)
@@ -734,6 +741,9 @@ func Adopt(ctx context.Context, id string) error {
 			// the plugin's sign-ins still, and the record says which
 			if m.State == MoveRemoved {
 				m.State, m.At, m.Installed = MovePlugin, at, !had
+				if m.Package == "" {
+					m.Package = mv.pkg
+				}
 				return
 			}
 			*m = Migration{State: MovePlugin, Package: mv.pkg, At: at, Installed: !had}
@@ -1155,6 +1165,9 @@ func HandOver(ctx context.Context, accounts bool) map[string]error {
 			if pluginReady(mv) {
 				out[id] = setMigration(id, func(m *Migration) {
 					m.State, m.At, m.Installed = MovePlugin, time.Now().UTC().Truncate(time.Second), false
+					if m.Package == "" {
+						m.Package = mv.pkg
+					}
 				})
 			}
 			continue
@@ -1281,6 +1294,21 @@ func nextRetiringRun() time.Duration {
 	return next
 }
 
+// migrationPackage is the plugin package a migration record moved id onto:
+// m.Package when stored, else the mover's own package for records written
+// before Move saved Package (SKULLVEK on Discord: legacy qoder/workbuddy
+// entries had empty Package, so MovedOnto returned nothing, RemovePlugin
+// left them in MovePlugin, and keepMovedCurrent reinstalled the plugin).
+func migrationPackage(id string, m Migration) string {
+	if m.Package != "" {
+		return m.Package
+	}
+	if mv := movers[id]; mv != nil {
+		return mv.pkg
+	}
+	return ""
+}
+
 // MovedOnto are the built-ins moved onto the plugin named (its spec or
 // package name).
 func MovedOnto(name string) []string {
@@ -1291,7 +1319,7 @@ func MovedOnto(name string) []string {
 		}
 		pkg := plugin.PackageName(e.Spec)
 		for _, id := range OnPlugins() {
-			if m, _ := MigrationOf(id); m.Package == pkg && !slices.Contains(out, id) {
+			if m, _ := MigrationOf(id); migrationPackage(id, m) == pkg && !slices.Contains(out, id) {
 				out = append(out, id)
 			}
 		}
@@ -1340,6 +1368,9 @@ func RemovePlugin(ctx context.Context, name string) error {
 	for _, id := range moved {
 		if err := setMigration(id, func(m *Migration) {
 			m.State, m.At = MoveRemoved, time.Now().UTC().Truncate(time.Second)
+			if m.Package == "" && pkg != "" {
+				m.Package = pkg
+			}
 		}); err != nil {
 			return fmt.Errorf("%s is removed; %s still reads as on it: %w", name, id, err)
 		}

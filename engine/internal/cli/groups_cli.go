@@ -11,6 +11,7 @@ import (
 
 	"github.com/agentferry/agentferry/engine/internal/agent"
 	"github.com/agentferry/agentferry/engine/internal/catalog"
+	"github.com/agentferry/agentferry/engine/internal/gateway"
 	"github.com/agentferry/agentferry/engine/internal/provider"
 )
 
@@ -66,7 +67,8 @@ const groupUsage = `usage:
                                           and none of its own above is sent at it; standard, the default, leaves it to the agent),
                                           standard=<m1>[,m2…] (the models left at the agent's own speed whatever speed= says),
                                           weight=<m1>=<n>[,m2=<n>…] (each model's share under routing=weight,
-                                          1 to 1000; a model not named keeps its own, 1 by default; empty for all 1),
+                                          0.1 to 1000 with one decimal at most; a model not named keeps its own,
+                                          1 by default; empty for all 1),
                                           cap=<m1>=<n>[,m2=<n>…] (how many of the group's requests a model may have
                                           in flight at once, 1 to 1000: one full is passed for the next model in order
                                           with room, all full wait; 0 takes one's off, empty every one's),
@@ -128,7 +130,8 @@ const groupUsage = `usage:
            with routing order they are tried top first (codex/gpt-6-astra#work codex/gpt-6-astra#home)
            provider/model[:effort]:fast sends the member in its vendor's fast mode: priority processing on a
            ChatGPT account (Codex's Fast) or an OpenAI key, Cursor's -fast model, Claude's fast mode on an
-           Anthropic key for Opus 4.8 and 5; a model without one is refused (codex/gpt-6.1-sol:high:fast)
+           Anthropic key or a Claude subscription for Opus 5, 5.5 and Fable 5.2; a model without one is
+           refused (codex/gpt-6.1-sol:high:fast)
            a pattern puts in every model it matches, as agentferry models lists them now and later: a glob, where
            * is any run of characters, / too, over the provider/model id in any case (openrouter/*:free,
            *-free, opencode-zen/*), or re:<regexp> matching the whole id, in any case too (re:openrouter/.*:(free|beta));
@@ -351,8 +354,17 @@ func memberResolver(keep []string) func(string) (string, error) {
 		}
 		if model, effort := provider.MemberEffort(id); effort != "" {
 			// a model at an effort of its own: the model as any other is
-			if provider.IsGroupRef(model) {
-				return "", fmt.Errorf("%s is a group: its models reason as it says, so it takes no :%s", model, effort)
+			if provider.IsGroupRef(provider.CanonicalRef(model)) {
+				// a group in the group at a level of its own (tmr11235 on
+				// X): SaveGroup keeps the level beside it (GroupEfforts)
+				if strings.Contains(effort, "+") {
+					return "", fmt.Errorf("%s is a group: it reasons at one level of its own or as it says, not among several (:%s)", model, effort)
+				}
+				g, err := resolve(model)
+				if err != nil {
+					return "", err
+				}
+				return provider.WithMemberEffort(g, effort), nil
 			}
 			m, err := resolve(model)
 			if err != nil {
@@ -516,6 +528,7 @@ func applyGroupPairs(g *provider.Group, pairs []string, resolve func(string) (st
 			g.Members, err = members(v)
 			g.Match, g.Matched = patterns, nil
 			g.Fast, g.Ultra = nil, nil // the list as typed: :fast on those sent fast
+			g.GroupEfforts = nil       // and :<level> on a group in it set at one
 		case "models+", "members+", "model+":
 			var add []string
 			if add, err = members(v); err == nil {
@@ -719,7 +732,7 @@ func applyGroupPairs(g *provider.Group, pairs []string, resolve func(string) (st
 			// each member's share when the group routes by weight (#1910):
 			// those named, the rest kept; empty for every one 1 again
 			if strings.TrimSpace(v) == "" {
-				g.Weights = nil
+				g.Weights, g.WeightTenths = nil, nil
 			}
 			for _, mw := range splitIDs(v, func(mw string) bool {
 				at := strings.LastIndex(mw, "=")
@@ -729,9 +742,9 @@ func applyGroupPairs(g *provider.Group, pairs []string, resolve func(string) (st
 				if at < 0 {
 					return fmt.Errorf("weight=<model>=<n>, as weight=%s=3, not %q", mw, mw)
 				}
-				n, aerr := strconv.Atoi(strings.TrimSpace(mw[at+1:]))
-				if aerr != nil || n < 1 || n > provider.MaxKeyWeight {
-					return fmt.Errorf("%s: a model's weight is 1 to %d", mw, provider.MaxKeyWeight)
+				n, werr := provider.ParseWeight(mw[at+1:])
+				if werr != nil {
+					return fmt.Errorf("%s: %w", mw, werr)
 				}
 				m, _ := provider.MemberFast(mw[:at])
 				id, perr := pickMember(g.Members, m)
@@ -1153,10 +1166,10 @@ func groupUses() map[string][]string {
 // the model's name; ok is false for one no provider serves now.
 func memberLabel(id string, names map[string]provider.Entry) (string, bool) {
 	if gid, ok := strings.CutPrefix(id, provider.GroupPrefix); ok {
-		for _, g := range provider.Groups() {
-			if g.ID == gid && !g.Hidden {
-				return "routing group " + g.Name + " · " + routingName(g.Routing) + " · " + strings.Join(g.Members, ", "), true
-			}
+		// as a group in a group has it: a group agentferry found, linked to
+		// its model under the ids agentferry finds it by now
+		if g, _, ok := provider.LinkedGroup(gid); ok {
+			return "routing group " + g.Name + " · " + routingName(g.Routing) + " · " + strings.Join(g.Members, ", "), true
 		}
 		return "", false
 	}
@@ -1189,8 +1202,12 @@ func memberAccountName(pid, acct string) string {
 }
 
 // typedMember is the group's member as it is typed: with :fast after it
-// when the group sends it fast.
+// when the group sends it fast, and a group in it with the level it is
+// set at (GroupEfforts).
 func typedMember(g provider.Group, id string) string {
+	if l := g.GroupEffort(id); l != "" {
+		return provider.WithMemberEffort(id, l)
+	}
 	if g.IsFast(id) {
 		base, acct := provider.MemberAccount(id)
 		return provider.WithMemberAccount(base+":"+provider.FastWord, acct)
@@ -1214,7 +1231,9 @@ func catalogByID() map[string]provider.Entry {
 // deepseek-agents/DeepSeek-V4-Pro read "not served"). A member its
 // provider serves without listing (codex/codex-auto-review, or a model
 // typed for a provider with no picks and no fetched list) falls back to
-// provider.ResolveRoute, as the gateway and Routing page do (#10276).
+// provider.ResolveRoute, as the gateway and Routing page do (#10276). One
+// made for an API that is no chat (an embedding model) is in no list, and
+// is the one that API's route sends the group to (gateway.MediaMember).
 func servedEntry(names map[string]provider.Entry, model string) (provider.Entry, bool) {
 	if e, ok := names[model]; ok {
 		return e, true
@@ -1231,6 +1250,9 @@ func servedEntry(names map[string]provider.Entry, model string) (provider.Entry,
 		return e, ok
 	}
 	if p, m, ok := provider.ResolveRoute(model); ok {
+		return provider.Entry{ID: p.ID + "/" + m, Provider: &p, Model: m, Name: m}, true
+	}
+	if p, m, _, ok := gateway.MediaMember(model); ok {
 		return provider.Entry{ID: p.ID + "/" + m, Provider: &p, Model: m, Name: m}, true
 	}
 	return provider.Entry{}, false
@@ -1520,7 +1542,7 @@ func showGroup(g provider.Group) error {
 				l += " · standard"
 			}
 			if g.Routing == provider.Weighted {
-				l += fmt.Sprintf(" · weight %d", g.MemberWeight(id))
+				l += fmt.Sprintf(" · weight %s", provider.FormatWeight(g.MemberWeight(id)))
 			}
 			if n := g.MemberCap(id); n > 0 {
 				l += fmt.Sprintf(" · %d at once", n)

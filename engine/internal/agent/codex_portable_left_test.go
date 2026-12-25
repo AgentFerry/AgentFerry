@@ -45,7 +45,9 @@ func TestCodexDisconnectRetiresAgentFerryReasoning(t *testing.T) {
 		t.Fatalf("Codex after Disconnect still read as through agentferry:\n%s", read())
 	}
 	b, _ := os.ReadFile(path)
-	if !strings.Contains(string(b), `"type":"agentferry_reasoning"`) || len(b) != len(line) {
+	// A plain rollout keeps no byte places, so the retired line is shorter
+	// (agentferry doesn't pad it: moving the provider back restores it).
+	if !strings.Contains(string(b), `"type":"agentferry_reasoning"`) || strings.Contains(string(b), `"encrypted_content"`) {
 		t.Fatalf("after Disconnect:\n%s", b)
 	}
 }

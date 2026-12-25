@@ -1,5 +1,52 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **Synced the engine to upstream Magpie's current `main`**: the pin moves
+  from `baf6f86d` to `7530d696` (1310 commits, 0.1.7338's build series).
+  Merged across the engine: the GUI shell and page work (adaptive sidebar,
+  skydive's display and model picker, model testing across accounts,
+  provider/plugin account plans, Settings' What's new opener in `whatsnew.js`,
+  the release-notes failure page #661, `useForRow`/`trayActivityRow`), the
+  gateway and provider series (`responses/compact`, relay deltas, account
+  windows, Google's `gemini-decision-<n>` models, Ante, WorkBuddy sign-in
+  renewal, a wait on the serving lock), the new `skydive`, `pii`,
+  `videoread` and `skillscan` internals, `magpie doctor` (`agentferry doctor`),
+  library/plugin updates (plugin hooks removed cleanly, packages' modes and
+  warnings, Library's plugin lists naming agents), the artifact share-server
+  setting (`share_site.json`), session readers (gemini, qwen, droid, cline,
+  dsh, alma transcripts, transcript `cut`/`tail` paging), usage cost
+  placeholders and redaction (masking passwords starting with `$`, `%`, `*`;
+  emails and keys in `doctor` names and ids), and the test suite's network
+  guard and config-write counts. The AgentFerry brand, icons, default ports,
+  plugin scope, fork features (projects, ferries, archive, server link,
+  timeline, marks, time-range search, GitHub-pointed library and update
+  wording) and the `UPSTREAM` pin are kept. A second incremental pass brings
+  the pin to `7530d696` (20 more commits: skydive diagnostic files, shared
+  artifact visitor comments, the gateway saving what was sent when its
+  listener fails, PII turn-scoped masking, per-provider refresh, S3/WebDAV
+  User-Agent, Claude paste-cache cleanup and the sync docs pages).
+- `plugin.MagpieCompatVersion` is now `0.1.7338`, the release the pin names;
+  `engine/UPSTREAM`, `docs/UPSTREAM.md`, `docs/ENGINE.md` and `engine/README.md`
+  name the new pin.
+- The artifact share-server prompt follows this fork's semantics (blank turns
+  sharing off; no hosted share site), and the stale upstream-pointed i18n
+  entries are dropped from the GUI and Library word tables.
+
+### Fixed
+
+- **Tests brought in from upstream are adapted where the fork's semantics
+  differ.** Gemini and the newer agents' transcripts have their own readers,
+  so the Claude-format "said rows" tests use `claude-desktop`; Codex's picture
+  answer is checked across its parts; the gateway session-row tests note the
+  fork's `origin` field; and `site/docs-index.sums` is regenerated from the
+  fork's own pages.
+- **`update.ReleasePage` points at this fork's release repository**
+  (`agentferry/agentferry/engine-releases`), as the fork's other update tests
+  do, so the release-notes failure page's link resolves.
+
 ## 0.1.8 — 2026-12-16
 
 ### Changed

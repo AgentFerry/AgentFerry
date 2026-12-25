@@ -76,7 +76,7 @@ func mothxIn(at place) *Agent {
 	}
 	// the file as it was before agentferry's first write, put back byte for
 	// byte by Disconnect where it leaves it saying the same
-	before := beforeAgentFerry{at.key("mothx.before.absent"), []string{path}}
+	before := beforeAgentFerry{at, at.key("mothx.before.absent"), []string{path}}
 	return atomic(&Agent{
 		ID: "mothx", Name: "MothX", Icon: "mothx", Bin: "mothx", Dir: dir, Path: path, Spelled: prefixed,
 		// the command and the package were vibecoding before (its npm

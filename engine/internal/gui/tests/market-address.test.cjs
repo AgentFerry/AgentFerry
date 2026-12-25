@@ -6,6 +6,7 @@
 // the address says: the repository's name, an endpoint's URL. A search that
 // isn't an address is as it was. In English and Chinese. No backend: the API
 // is faked here.
+// The MCP tab opens on its Discover part (the Library's tabs are in parts).
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -65,7 +66,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const errors = [], asked = [];
       page.on("pageerror", (e) => errors.push(e.message));
       await page.route("**/*", serve(lang, asked));
-      await page.addInitScript(() => { localStorage.setItem("agentferry.libTab", "mcp"); });
+      await page.addInitScript(() => { localStorage.setItem("agentferry.libTab", "mcp"); localStorage.setItem("agentferry.mcpPart", "discover"); });
       t.after(() => browser.close());
       await page.goto("http://agentferry.test/?view=library");
       const view = page.locator("#view-library");

@@ -58,7 +58,7 @@ func (f *fakeMiniMaxCheckin) serveSite(t *testing.T, site string) {
 			f.bad = append(f.bad, "signature")
 		}
 		if f.expired {
-			w.Header().Set("X-AgentFerry-Sign-In", "expired")
+			w.Header().Set("X-Agentferry-Sign-In", "expired")
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}

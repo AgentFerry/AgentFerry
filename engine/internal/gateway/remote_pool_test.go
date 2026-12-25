@@ -53,7 +53,7 @@ func newRemoteClaude(t *testing.T, week float64, renews time.Duration) *remoteCl
 			rc.asked++
 			out := rc.out
 			rc.mu.Unlock()
-			w.Header().Set("X-AgentFerry-Provider", "claude")
+			w.Header().Set("X-Agentferry-Provider", "claude")
 			if out {
 				w.WriteHeader(http.StatusTooManyRequests)
 				io.WriteString(w, `{"type":"error","error":{"type":"rate_limit_error","message":"You've hit your limit"}}`)

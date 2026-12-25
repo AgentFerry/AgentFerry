@@ -10,7 +10,7 @@ import (
 // HubKeyHeader carries the hub key (HubKey) in the hub's entry agentferry
 // writes for an agent on this computer whose MCP client goes out through
 // Chromium's network stack.
-const HubKeyHeader = "X-AgentFerry-Hub-Key"
+const HubKeyHeader = "X-Agentferry-Hub-Key"
 
 // HubKey is what an agent on this computer that agentferry gave the hub
 // sends it to be told apart from a web page (hubFromPage). PI-Desktop

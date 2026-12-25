@@ -14,7 +14,7 @@ import (
 // an account works could find only the accounts /v1/agentferry/quotas has a
 // card for, never an API key or a ChatGPT API account). Each is named by
 // its identifiers alone, never a key or a token, with the value
-// X-AgentFerry-Account takes to pin a request to it (pin).
+// X-Agentferry-Account takes to pin a request to it (pin).
 //
 // ?models=1 adds each one's models: every model it can be asked for, as
 // "<provider>/<model>" takes them, not the first 24 a provider with no
@@ -32,7 +32,7 @@ type listedAccount struct {
 	// it (#905): a signed-in account's login id, a key's fingerprint
 	// (provider.KeyID, a hash, never the key)
 	ID string `json:"id"`
-	// Pin is "<provider>/<id>", for X-AgentFerry-Account
+	// Pin is "<provider>/<id>", for X-Agentferry-Account
 	Pin   string `json:"pin"`
 	Kind  string `json:"kind"`           // "account" or "key"
 	Label string `json:"label"`          // the name it is shown by: the user's name for it, its email or login, a key's name or its masked self
@@ -103,6 +103,7 @@ func (s *Server) accountsList(w http.ResponseWriter, r *http.Request) {
 			rows = make(map[string]map[string]any, len(es))
 			for i, e := range es {
 				rows[e.ID] = rs.row(e, labels[i])
+				namedAsShown(rows[e.ID])
 			}
 		}
 	}
@@ -190,7 +191,7 @@ func accountsOnNow(p provider.Provider) map[string]bool {
 	return on
 }
 
-// pinTarget is an account or key X-AgentFerry-Account names by its stable id
+// pinTarget is an account or key X-Agentferry-Account names by its stable id
 // (a listed account's pin, "<provider>/<id>", or its id alone): the
 // provider, and the account's user or the key's fingerprint.
 type pinTarget struct {

@@ -13,7 +13,7 @@ import (
 )
 
 // equinox0253 on Discord, A's side: B sends a request held to some of
-// A's own accounts (X-AgentFerry-Held-Accounts), and A serves it from those
+// A's own accounts (X-Agentferry-Held-Accounts), and A serves it from those
 // alone, within what A's key for B allows: B's hold narrows A's key and
 // never widens it, a kept-out account stays out, the header isn't sent
 // on, and A's reply says it held.
@@ -86,7 +86,7 @@ type fakeRemoteA struct {
 	*httptest.Server
 	mu    sync.Mutex
 	holds bool
-	held  []string // each POST's X-AgentFerry-Held-Accounts
+	held  []string // each POST's X-Agentferry-Held-Accounts
 }
 
 func newFakeRemoteA(t *testing.T, holds bool) *fakeRemoteA {

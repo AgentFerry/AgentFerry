@@ -11,6 +11,7 @@ import (
 	"sort"
 	"sync"
 
+	"github.com/agentferry/agentferry/engine/internal/appdir"
 	"github.com/agentferry/agentferry/engine/internal/sessions"
 )
 
@@ -44,7 +45,7 @@ var sourceDigestsDisk struct {
 var sourceDigestsHashed int
 
 func sourceDigestsPath() string {
-	return filepath.Join(filepath.Dir(sessions.CachePath()), "heat-digests.bin")
+	return appdir.Join(filepath.Dir(sessions.CachePath()), "heat-digests.bin")
 }
 
 const sourceDigestsMagic = "agentferry-heat-digests-2\n"

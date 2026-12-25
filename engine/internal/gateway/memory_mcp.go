@@ -17,6 +17,7 @@ import (
 	// search by meaning, when switched on (memory.Semantic)
 	_ "github.com/agentferry/agentferry/engine/internal/memembed"
 	"github.com/agentferry/agentferry/engine/internal/memory"
+	"github.com/agentferry/agentferry/engine/internal/uncpath"
 	"github.com/agentferry/agentferry/engine/internal/usage"
 )
 
@@ -41,14 +42,14 @@ const MemoryMCPPath = "/mcp/agentferry/memory"
 // MemoryCwdHeader and MemoryClientHeader are the folder `agentferry mcp
 // memory` was started in and the client name the agent gave at initialize.
 const (
-	MemoryCwdHeader    = "X-AgentFerry-Cwd"
-	MemoryClientHeader = "X-AgentFerry-Mcp-Client"
+	MemoryCwdHeader    = "X-Agentferry-Cwd"
+	MemoryClientHeader = "X-Agentferry-Mcp-Client"
 	// MemoryProject*Header carry the project the memory stdio bridge found on
 	// the agent's computer. They are used only for a remote request that has
 	// already passed the Memory gateway-key permission check.
-	MemoryProjectKeyHeader  = "X-AgentFerry-Memory-Project-Key"
-	MemoryProjectNameHeader = "X-AgentFerry-Memory-Project-Name"
-	MemoryProjectRootHeader = "X-AgentFerry-Memory-Project-Root"
+	MemoryProjectKeyHeader  = "X-Agentferry-Memory-Project-Key"
+	MemoryProjectNameHeader = "X-Agentferry-Memory-Project-Name"
+	MemoryProjectRootHeader = "X-Agentferry-Memory-Project-Root"
 )
 
 const (
@@ -427,6 +428,9 @@ func (c memoryCaller) inProject(arg string) (memoryCaller, error) {
 		}
 		c.project, c.dir, c.projectFrom, c.asked, c.elsewhere = p, d, "the project argument (a folder)", true, false
 		return c, true
+	}
+	if why := uncpath.Refusal(arg); why != "" {
+		return c, searchMCPError("agentferry " + why)
 	}
 	if filepath.IsAbs(arg) {
 		if out, ok := folder(filepath.Clean(arg)); ok {

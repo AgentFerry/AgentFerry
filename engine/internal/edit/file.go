@@ -36,6 +36,9 @@ import (
 // which the agent reads through while a JSON or TOML parser refuses it
 // (#1534). WriteAtomic puts it back, see keepBOM.
 func Read(path string) ([]byte, error) {
+	if d := draftOf(path); d != nil {
+		return d.read(), nil
+	}
 	return readThrough(path, filememo.ReadNow[[]byte])
 }
 
@@ -44,6 +47,9 @@ func Read(path string) ([]byte, error) {
 // second is not looked at again (#1665: one catalog sync looked at an
 // agent's settings.json hundreds of times).
 func readHeld(path string) ([]byte, error) {
+	if draftOf(path) != nil {
+		return Read(path)
+	}
 	return readThrough(path, filememo.Read[[]byte])
 }
 
@@ -64,7 +70,7 @@ func readThrough(path string, through func(string, string, func([]byte) ([]byte,
 // converted it again on each look: 80 MB of what twenty window polls
 // allocated.
 func jsonHeld(path string) ([]byte, error) {
-	b, err := filememo.Read("plain json", path, func(b []byte) ([]byte, error) {
+	b, err := readKept("plain json", path, func(b []byte) ([]byte, error) {
 		return jsonc.ToJSON(TrimBOM(b)), nil
 	})
 	if errors.Is(err, fs.ErrNotExist) {
@@ -184,6 +190,10 @@ func (b *Batch) Reap() {
 var rename = steady.Rename
 
 func writeAtomic(path string, data []byte) (string, bool, error) {
+	if d := draftOf(path); d != nil {
+		d.write(data)
+		return path, false, nil
+	}
 	path, err := Target(path)
 	if err != nil {
 		return path, false, err
@@ -200,10 +210,10 @@ func writeAtomic(path string, data []byte) (string, bool, error) {
 	if cur, err := os.ReadFile(path); err == nil && bytes.Equal(cur, data) {
 		return path, false, nil
 	}
-	// read again, where a request holds it; a file left alone above keeps
-	// what was held of every file (a catalog sync writes each agent's
-	// files each round, almost always as they are)
-	defer filememo.Forget()
+	// Only invalidate filememo once the target file is actually modified
+	// (either by writeInPlace or a successful rename). A failed write
+	// leaves the file untouched and must not wake filememo.Written() loops
+	// into a self-waking spin (#10459).
 	if hardLinked(path) {
 		f, err := os.OpenFile(path, os.O_WRONLY, 0)
 		if err == nil {
@@ -282,6 +292,7 @@ func writeAtomic(path string, data []byte) (string, bool, error) {
 		}
 		return path, false, err
 	}
+	filememo.Forget()
 	return path, true, nil
 }
 
@@ -327,6 +338,7 @@ func writeInPlace(f *os.File, data []byte) error {
 	// fails to parse. Written over, a text no longer than the old also
 	// needs no more room on the disk.
 	_, err = f.Write(data)
+	filememo.Forget()
 	if err == nil {
 		err = f.Truncate(int64(len(data)))
 	}
@@ -388,6 +400,10 @@ func IsHardLink(path string) bool { return hardLinked(path) }
 // AGENTS.md empties CLAUDE.md too, where deleting the one name would leave
 // the text agentferry is taking back under the other.
 func Remove(path string) error {
+	if d := draftOf(path); d != nil {
+		d.remove()
+		return nil
+	}
 	if !IsLink(path) && !hardLinked(path) {
 		return os.Remove(path)
 	}

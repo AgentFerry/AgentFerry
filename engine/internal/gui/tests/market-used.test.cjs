@@ -82,7 +82,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         page.on("pageerror", (e) => errors.push(e.message));
         const asked = [];
         await page.route("**/*", serve(lang, counts, asked));
-        await page.addInitScript(() => { try { localStorage.setItem("agentferry.libTab", "mcp"); } catch {} });
+        await page.addInitScript(() => { try { localStorage.setItem("agentferry.libTab", "mcp"); localStorage.setItem("agentferry.mcpPart", "discover"); } catch {} });
         t.after(() => browser.close());
         await page.goto("http://agentferry.test/?view=library");
         const box = page.locator('#view-library .mk[data-market="mcp"]');

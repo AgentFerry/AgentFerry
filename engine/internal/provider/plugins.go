@@ -18,7 +18,6 @@ import (
 	"github.com/agentferry/agentferry/engine/internal/lazyre"
 	"github.com/agentferry/agentferry/engine/internal/plugin"
 	"github.com/agentferry/agentferry/engine/internal/probelog"
-	"github.com/agentferry/agentferry/engine/internal/settings"
 	"github.com/tidwall/gjson"
 )
 
@@ -34,7 +33,7 @@ const pluginBase = "plugin://"
 
 // ConversationHeader carries the conversation a request belongs to, to a
 // plugin's chat.headers hook as its session; it goes no further.
-const ConversationHeader = "X-AgentFerry-Conversation"
+const ConversationHeader = "X-Agentferry-Conversation"
 
 // WorkDirHeader and WorkGitHeader tell a plugin's fetch where the agent
 // that asked works, as the agent says it in its request: the folder,
@@ -43,8 +42,8 @@ const ConversationHeader = "X-AgentFerry-Conversation"
 // known. The plugin host takes them off whatever the plugin sends on
 // (host.js), so they reach no vendor as headers.
 const (
-	WorkDirHeader = "X-AgentFerry-Work-Dir"
-	WorkGitHeader = "X-AgentFerry-Work-Git"
+	WorkDirHeader = "X-Agentferry-Work-Dir"
+	WorkGitHeader = "X-Agentferry-Work-Git"
 )
 
 // FallbackHeader, "1", tells a plugin's fetch that agentferry needn't have the
@@ -54,21 +53,21 @@ const (
 // sends it, so a queued model's test says it is queued instead of running
 // out of time. The plugin host takes it off whatever the plugin sends on
 // (host.js), as it does the two above.
-const FallbackHeader = "X-AgentFerry-Fallback"
+const FallbackHeader = "X-Agentferry-Fallback"
 
 // WaitHeader tells a agentferry's gateway how many seconds its client waits
 // for the answer: a model test asking a remote agentferry sends its own wait,
 // and the gateway takes no retry pause or patience round that would end
 // past it, so the test is told the error rather than running out of time
-// (plugins#827). Like every X-AgentFerry- header it goes no further.
-const WaitHeader = "X-AgentFerry-Wait"
+// (plugins#827). Like every X-Agentferry- header it goes no further.
+const WaitHeader = "X-Agentferry-Wait"
 
 // SessionToPluginHeader, SubagentToPluginHeader, and
 // ParentSubagentToPluginHeader tell a plugin's fetch the session the
 // agent named (sessionOf: Claude Code's x-claude-code-session-id and the
 // rest; for an OpenCode 1 subagent that names no separate root session,
 // its x-opencode-parent-session-id unless the caller set
-// X-AgentFerry-Session), the subagent the request is of (Claude Code's
+// X-Agentferry-Session), the subagent the request is of (Claude Code's
 // x-claude-code-agent-id, Codex's spawn thread id for collab_spawn /
 // thread_spawn / agent_job, or OpenCode's x-opencode-session-id when
 // x-opencode-parent-session-id is set), and, for a nested subagent, the
@@ -86,9 +85,9 @@ const WaitHeader = "X-AgentFerry-Wait"
 // SubagentToPluginHeader is left off. The plugin host takes them off
 // whatever the plugin sends on, as it does the ones above.
 const (
-	SessionToPluginHeader        = "X-AgentFerry-Session"
-	SubagentToPluginHeader       = "X-AgentFerry-Subagent"
-	ParentSubagentToPluginHeader = "X-AgentFerry-Parent-Subagent"
+	SessionToPluginHeader        = "X-Agentferry-Session"
+	SubagentToPluginHeader       = "X-Agentferry-Subagent"
+	ParentSubagentToPluginHeader = "X-Agentferry-Parent-Subagent"
 )
 
 // CallerAgentHeader, CallerNameHeader and CallerViaHeader tell a plugin's
@@ -103,9 +102,9 @@ const (
 // them to chat.headers as input.caller too, and takes them off whatever
 // the plugin sends on, as it does the ones above.
 const (
-	CallerAgentHeader = "X-AgentFerry-Caller-Agent"
-	CallerNameHeader  = "X-AgentFerry-Caller-Name"
-	CallerViaHeader   = "X-AgentFerry-Caller-Via"
+	CallerAgentHeader = "X-Agentferry-Caller-Agent"
+	CallerNameHeader  = "X-Agentferry-Caller-Name"
+	CallerViaHeader   = "X-Agentferry-Caller-Via"
 )
 
 // warmPlugin starts p's plugin host and runs its account's loader, which
@@ -200,6 +199,13 @@ func (p Provider) PluginTakesDeferred() bool {
 	return p.IsPlugin() && p.Account.plugin.DeferredTools
 }
 
+// PluginSeals is whether p is a plugin's provider whose config hook says
+// its upstream seals a Codex lead's subagent tasks as the ChatGPT backend
+// does and opens them again (plugin.Provider.Seals, #10456).
+func (p Provider) PluginSeals() bool {
+	return p.IsPlugin() && p.Account.plugin.Seals
+}
+
 // PluginPassesThrough is whether p is a plugin's provider whose config
 // hook says its upstream wants the agent's request as the agent sent it
 // (plugin.Provider.Passthrough).
@@ -225,6 +231,13 @@ func (p Provider) PluginProvider() string {
 		return ""
 	}
 	return p.Account.plugin.ID
+}
+
+// OfficialPlugin is whether p is served by one of the community's plugins,
+// agentferry's own (plugin.Official), whose code is read here, rather than
+// somebody else's.
+func (p Provider) OfficialPlugin() bool {
+	return p.IsPlugin() && plugin.Official(p.Account.plugin.Spec)
 }
 
 // DropsOutputCap says whether p's requests go without the reply limit
@@ -372,6 +385,26 @@ var npmBase = map[string]string{
 // (SetModelID): what the plugin says of its model (its API, tiers, price)
 // holds under either.
 func pluginModel(pp plugin.Provider, id string) (plugin.Model, bool) {
+	if m, ok := pluginOwnModel(pp, id); ok {
+		return m, true
+	}
+	if len(sharedModelIDs()) == 0 {
+		return plugin.Model{}, false
+	}
+	if own := modelIDsOf(PluginID(pp.ID)).ownOf(id); own != id {
+		for _, m := range pp.Models {
+			if m.ID == own {
+				return m, true
+			}
+		}
+	}
+	return plugin.Model{}, false
+}
+
+// pluginOwnModel is pluginModel by the plugin's own id alone, not one the
+// user lists another of its models by: what a price is read by
+// (listPriceAs).
+func pluginOwnModel(pp plugin.Provider, id string) (plugin.Model, bool) {
 	for _, m := range pp.Models {
 		if m.ID == id {
 			return m, true
@@ -383,16 +416,6 @@ func pluginModel(pp plugin.Provider, id string) (plugin.Model, bool) {
 		for _, m := range pp.Models {
 			if m.ID == now {
 				m.ID, m.APIID = id, id
-				return m, true
-			}
-		}
-	}
-	if len(settings.SharedModelIDs()) == 0 {
-		return plugin.Model{}, false
-	}
-	if own := modelIDsOf(PluginID(pp.ID)).ownOf(id); own != id {
-		for _, m := range pp.Models {
-			if m.ID == own {
 				return m, true
 			}
 		}
@@ -467,7 +490,8 @@ func pluginCatalog(pp plugin.Provider) []catalog.Model {
 			// serves a decision API (pp.Decide)
 			Decides: pp.Decide && m.Decides,
 			// the tiers it says its vendor serves the model at (#2514)
-			Tiers: m.ServiceTiers,
+			Tiers:    m.ServiceTiers,
+			AgentsV1: m.AgentsV1,
 		}
 		// a limit under catalog.LeastWindow (512, H20 on Discord) is none:
 		// the other one, or models.dev, answers (ListedWindow)
@@ -486,6 +510,9 @@ func pluginCatalog(pp plugin.Provider) []catalog.Model {
 			if n := cursorContext(m.ID, m.Name); c.Context == 0 || n < c.Context {
 				c.Context = n
 			}
+		}
+		if most := catalog.Window(m.MaxContext); c.Context > 0 && most > c.Context {
+			c.MaxContext = most
 		}
 		if c.Name == "" {
 			c.Name = m.ID
@@ -767,7 +794,9 @@ func pluginProviderServing(pp plugin.Provider, l pluginLogin, keys []string) Pro
 	}
 	a.sign = func(ctx context.Context, req *http.Request, body []byte) error { return nil }
 	a.transport = func(req *http.Request) (*http.Response, error) { return pluginFetch(pp, acct.Key, req) }
-	p := Provider{ID: id, Name: name, Icon: PluginIcon(pp), Website: pp.Website, Account: a}
+	// KeysURL: where the plugin says its API keys are made, which the
+	// page opens only after the user has seen its host (openKeysPage)
+	p := Provider{ID: id, Name: name, Icon: PluginIcon(pp), Website: pp.Website, KeysURL: pp.KeysURL, Account: a}
 	if c, ok := movedCards[pp.ID]; ok && PluginServes(pp.ID) {
 		p.Name, p.Icon, p.Website = c.name, c.icon, c.site // as the built-in was
 		m, _ := MigrationOf(pp.ID)
@@ -879,7 +908,7 @@ func (p Provider) Origin(ctx context.Context) string {
 // EffortHeader is the header a plugin's fetch is told the request's
 // effort in: one of the efforts its model's variants named, or another the
 // client asked for (minimal, xhigh), for the plugin to pick its variant by.
-const EffortHeader = "X-AgentFerry-Effort"
+const EffortHeader = "X-Agentferry-Effort"
 
 type effortKey struct{}
 
@@ -1094,15 +1123,15 @@ func pluginRequestBase(pp plugin.Provider, m plugin.Model, loader string) string
 // the mark, as a built-in whose sign-in renewed took it off whatever the
 // request then met. Without it a 401 marks the account and a success
 // clears the mark.
-const SignInHeader = "X-AgentFerry-Sign-In"
+const SignInHeader = "X-Agentferry-Sign-In"
 
 // SentModelHeader is how a plugin says the model id it sent the vendor,
 // when it picks one agentferry can't: Antigravity's plugin sends a family as
 // the variant of it the effort picks from the account's own list
 // (gemini-3.1-pro at high goes as gemini-3.1-pro-high). The gateway keeps
 // it as the try's and the ledger row's Wire, read from a plugin's answer
-// only; like every X-AgentFerry- header it never reaches the agent.
-const SentModelHeader = "X-AgentFerry-Sent-Model"
+// only; like every X-Agentferry- header it never reaches the agent.
+const SentModelHeader = "X-Agentferry-Sent-Model"
 
 // ShapeRefusedHeader, "1" on an error, is how a plugin says it turned the
 // request away over something it alone can't send on (agy-tui's link to
@@ -1112,9 +1141,9 @@ const SentModelHeader = "X-AgentFerry-Sent-Model"
 // that it can't read the request's shape (the gateway's shapeRefused),
 // and the plugin doesn't rest (mayne_wong on X: a group ended at agy-tui's
 // 400 while agy-cli, next in it, took the same request). Only a plugin is
-// taken at its word; like every X-AgentFerry- header it never reaches the
+// taken at its word; like every X-Agentferry- header it never reaches the
 // agent.
-const ShapeRefusedHeader = "X-AgentFerry-Shape-Refused"
+const ShapeRefusedHeader = "X-Agentferry-Shape-Refused"
 
 // ModelUnserved are how a vendor says the model isn't one it serves this
 // key, or this way — words another provider, or key, may not answer with
@@ -1136,8 +1165,20 @@ const ShapeRefusedHeader = "X-AgentFerry-Shape-Refused"
 // agy account lacks while another lists it, "agy bridge: model X is
 // unavailable to this agy account" (#9129): that account's model, not the
 // account or the request, so the next account is asked and only the model
-// rests there.
-var ModelUnserved = lazyre.New(`(?i)model.{0,80}(not (supported|accessible|available|found|enabled|allowed)|unsupported|does ?n[o']t exist|may not exist or you may not have access|unknown|invalid)|agy bridge: model [a-z0-9._:/-]+ is unavailable to this agy account|not_found_error.{0,40}"model: |(no such|unknown|invalid|unsupported) model|model_not_found|invalid_model|has no provider supported|deployment[ _]?not[ _]?found|deployment.{0,60}does ?n[o']t exist|模型.{0,12}(不存在|不支持|无权|未开通|不认识|无法识别)|(不认识|无法识别).{0,12}模型`)
+// rests there. And Vercel AI Gateway's 403 for a key scoped to Token
+// Pass asked a model the pass doesn't feature, "This API key is scoped to
+// Vercel Token Pass and can only be used with Token Pass models."
+// (vercel.com/docs/ai-gateway/token-pass, Errors): the model, not the
+// key, which serves the pass's models as before (justacati on X).
+// "unsupported", "unknown" and "invalid" after "model" are whole words:
+// an OpenAI error's type and code ("invalid_request_error",
+// "unsupported_value") follow a message that ends in "this model." and
+// are not the model refused (a relay's "Model not exist." was read as
+// unserved only by that type, and is named now, as is "This model has
+// no zero-data-retention upstream"). Read so, ChatGPT's "Audio input is not
+// supported by this model." left three accounts a day as lacking
+// gpt-6.3-astra, and Codex was told every account was at its cap.
+var ModelUnserved = lazyre.New(`(?i)model.{0,80}(not (supported|accessible|available|found|enabled|allowed|exists?)|unsupported\b|does ?n[o']t exist|may not exist or you may not have access|unknown\b|invalid\b)|agy bridge: model [a-z0-9._:/-]+ is unavailable to this agy account|can only be used with token pass models|not_found_error.{0,40}"model: |(no such|unknown|invalid|unsupported) model|model_not_found|invalid_model|has no provider supported|model has no [a-z -]{1,40} upstream|deployment[ _]?not[ _]?found|deployment.{0,60}does ?n[o']t exist|模型.{0,12}(不存在|不支持|无权|未开通|不认识|无法识别)|(不认识|无法识别).{0,12}模型`)
 
 // signInWords are words of a refusal about the sign-in itself, which a
 // model named beside them doesn't make the model's: "model gpt-x: invalid

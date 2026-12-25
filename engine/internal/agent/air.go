@@ -48,6 +48,7 @@ import (
 
 	"github.com/agentferry/agentferry/engine/internal/appdir"
 	"github.com/agentferry/agentferry/engine/internal/edit"
+	"github.com/agentferry/agentferry/engine/internal/gateway"
 	"github.com/agentferry/agentferry/engine/internal/lazyre"
 	"github.com/agentferry/agentferry/engine/internal/proc"
 	"github.com/tidwall/jsonc"
@@ -296,7 +297,10 @@ func airAt(home, cfg string, a *Agent, path string, done notice) *Agent {
 	id := a.ID
 	// the IDE's agent reaches WSL projects too (air_wsl.go)
 	wsl := id == "air-ide"
-	provider := openCodeKept(ocPath, func() any { return agentferryProviderJSONFor("opencode", id) })
+	// on the protocol the user set there (opencode_follow.go)
+	provider := openCodeKept(ocPath, openCodeFollowed(ocPath, func(api string) any {
+		return agentferryProviderJSONOn("opencode", id, gateway.URL(), api)
+	}))
 	// ours: acp.json's AgentFerry is the agent agentferry added, on its file
 	ours := func() bool {
 		v, _ := edit.GetJSON(path, entry+".env.OPENCODE_CONFIG")

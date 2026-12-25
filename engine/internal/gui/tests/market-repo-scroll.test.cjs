@@ -69,7 +69,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
       await page.route("**/*", serve(lang));
-      await page.addInitScript(() => { try { localStorage.setItem("agentferry.libTab", "skills"); } catch {} });
+      await page.addInitScript(() => { try { localStorage.setItem("agentferry.libTab", "skills"); localStorage.setItem("agentferry.skillPart", "discover"); } catch {} });
       await page.goto("http://agentferry.test/?view=library");
       const repo = page.locator('#view-library .mk-card[data-id="repo:acme/skills"]');
       await repo.click();

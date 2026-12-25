@@ -11,6 +11,18 @@ import (
 	"testing"
 )
 
+// hookPath is the PATH a hook runs in: the found program's folder first, then
+// this process's, then the system's. A wrapper script there (a version
+// manager's shim such as ServBay's) runs basename, dirname and sed and loops
+// without the system folders on PATH.
+func hookPath(program string) string {
+	path := filepath.Dir(program) + string(os.PathListSeparator) + os.Getenv("PATH")
+	if runtime.GOOS != "windows" {
+		path += string(os.PathListSeparator) + "/usr/bin" + string(os.PathListSeparator) + "/bin" + string(os.PathListSeparator) + "/usr/sbin" + string(os.PathListSeparator) + "/sbin"
+	}
+	return path
+}
+
 // copyTree copies testdata's plugin into a folder of the test's own.
 func copyTree(t *testing.T, from string) string {
 	t.Helper()
@@ -93,7 +105,7 @@ func TestPluginHookReadsRootFromItsProgram(t *testing.T) {
 	}
 	write(t, filepath.Join(root, "hooks", "ponytail-activate.js"), "console.log('ponytail on')\n")
 	cmd := exec.Command(sh, "-c", start)
-	cmd.Env = []string{"PATH=" + filepath.Dir(node), "HOME=" + h}
+	cmd.Env = []string{"PATH=" + hookPath(node), "HOME=" + h}
 	out, err := cmd.CombinedOutput()
 	if err != nil || strings.TrimSpace(string(out)) != "ponytail on" {
 		t.Fatalf("the hook as written: %v\n%s", err, out)
@@ -268,7 +280,7 @@ func TestPluginHookScriptReadsRootFromEnv(t *testing.T) {
 		return
 	}
 	cmd := exec.Command(sh, "-c", stop)
-	cmd.Env = []string{"PATH=" + filepath.Dir(node), "HOME=" + h}
+	cmd.Env = []string{"PATH=" + hookPath(node), "HOME=" + h}
 	out, err := cmd.CombinedOutput()
 	if got := strings.TrimSpace(string(out)); err != nil || got != root+"|"+data {
 		t.Fatalf("the hook's script read %q (%v), want %q", got, err, root+"|"+data)
@@ -333,7 +345,7 @@ func TestPluginHookEnvPerShell(t *testing.T) {
 			return
 		}
 		cmd := exec.Command(shell, arg...)
-		cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(node)+string(os.PathListSeparator)+os.Getenv("PATH"))
+		cmd.Env = append(os.Environ(), "PATH="+hookPath(node))
 		out, err := cmd.CombinedOutput()
 		if got := strings.TrimSpace(string(out)); err != nil || got != root {
 			t.Errorf("%s read %q (%v), want %q", shell, got, err, root)

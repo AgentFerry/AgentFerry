@@ -23,11 +23,11 @@ import (
 // A Messages request that names no session in a header gets the one its
 // user_id names in claudeSessionHeader, agentferry's own: read after every
 // agent's header (sessionHeaders), so it is the request's native session
-// as Claude Code's header would be, and X-AgentFerry-Session still overrides
-// it. Being agentferry's (X-AgentFerry-), it never goes to a vendor
+// as Claude Code's header would be, and X-Agentferry-Session still overrides
+// it. Being agentferry's (X-Agentferry-), it never goes to a vendor
 // (provider.RequestHeaderPassable, nativeHeaderDropped), and the body's
 // metadata goes on as it came.
-const claudeSessionHeader = "X-AgentFerry-Claude-Session"
+const claudeSessionHeader = "X-Agentferry-Claude-Session"
 
 // claudeUserSession is the session a Messages body's metadata.user_id
 // names, in either of Claude Code's forms; "" when it names none, or one

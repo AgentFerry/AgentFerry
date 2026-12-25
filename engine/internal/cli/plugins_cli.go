@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/agentferry/agentferry/engine/internal/agent"
@@ -25,7 +27,7 @@ import (
 const pluginUsage = `usage: agentferry plugin [list] [--json]
        agentferry plugin add <name | npm | git | path> install a community plugin by its name (workbuddy, think-tags, Qoder), an OpenCode provider plugin, a pi package or a gateway hook/middleware (opencode-gemini-auth, pi-antigravity, github:owner/repo, ./my-plugin.js, ./alias.middleware.js, ./recall.hooks.ts); npm:<name> is npm's package of a name a community plugin goes by
        agentferry plugin rm <name>                     remove one
-       agentferry plugin update                        install the newest version of each
+       agentferry plugin update                        install the newest version of each one that is on
        agentferry plugin on|off <name>                 turn one on or off
        agentferry plugin autoupdate <name> [on|off|default] show or set whether agentferry updates it by itself (default: the agentferry community's do, anyone else's wait for you)
        agentferry plugin options <name> [<json> | off] show or set what a plugin is handed: the switches it declares for its provider (as its editor's Plugin options), else a middleware's ctx.options
@@ -91,7 +93,7 @@ func pluginCmd(args []string) error {
 		if err := plugin.Update(ctx); err != nil {
 			return err
 		}
-		fmt.Println(green.Render("✓"), "plugins updated")
+		sayUpdated(plugin.Load().Plugins)
 		provider.HandOver(ctx, false)
 		return listPlugins(ctx, false)
 	case "on", "off":
@@ -332,6 +334,9 @@ func listPlugins(ctx context.Context, asJSON bool) error {
 		}
 		if p, _ := plugin.PrivacyModels(plugin.Target(e.Spec)); p != nil {
 			fmt.Println("  " + muted.Render("local privacy models"))
+		}
+		if r, _ := plugin.PrivacyRules(plugin.Target(e.Spec)); r != nil {
+			fmt.Println("  " + muted.Render("privacy rules"))
 		}
 		for _, p := range ps {
 			if p.Spec != e.Spec {
@@ -622,6 +627,46 @@ var pluginSignInCLI = struct {
 	install func(ctx context.Context, id string) error
 }{provider.PluginCLIMissing, provider.InstallPluginCLI}
 
+// installTicker prints how far a CLI's download is, a line each tenth
+// of it (each 10 MB when its size isn't known), so `agentferry plugin login`
+// in a container's log shows it moving (tmr11235 on X).
+func installTicker(w io.Writer) func(done, total int64) {
+	var mu sync.Mutex
+	step := int64(-1)
+	return func(done, total int64) {
+		mu.Lock()
+		defer mu.Unlock()
+		at := done / (10 * 1000 * 1000)
+		if total > 0 {
+			at = done * 10 / total
+		}
+		if at == step {
+			return
+		}
+		step = at
+		if total > 0 {
+			fmt.Fprintf(w, "  %s of %s\n", sizeText(done), sizeText(total))
+		} else {
+			fmt.Fprintf(w, "  %s\n", sizeText(done))
+		}
+	}
+}
+
+// sizeText is n bytes as the GUI writes them (fmtBytes in app.js).
+func sizeText(n int64) string {
+	units := []string{"B", "KB", "MB", "GB", "TB"}
+	f := float64(n)
+	i := 0
+	for f >= 1000 && i < len(units)-1 {
+		f /= 1000
+		i++
+	}
+	if i > 0 && f < 10 {
+		return fmt.Sprintf("%.1f %s", f, units[i])
+	}
+	return fmt.Sprintf("%.0f %s", f, units[i])
+}
+
 // pluginLogin signs in to a plugin's provider as OpenCode's `auth login`
 // does: the method, its questions, then a browser (and a code pasted
 // back) or a key.
@@ -708,7 +753,7 @@ func pluginLoginAs(ctx context.Context, name, method string, o loginOpts) error 
 		if name := pluginSignInCLI.missing(pp.ID); name != "" {
 			fmt.Println(amber.Render("!"), name, "isn't installed here: "+pp.Name+" signs in through it. Installing it, as its vendor's installer does…")
 			// through the proxy the sign-in and the provider's requests take
-			if err := pluginSignInCLI.install(provider.Via(ctx, provider.PluginID(pp.ID)), pp.ID); err != nil {
+			if err := pluginSignInCLI.install(provider.WithInstallProgress(provider.Via(ctx, provider.PluginID(pp.ID)), installTicker(os.Stdout)), pp.ID); err != nil {
 				return err
 			}
 			fmt.Println(green.Render("✓"), name, "installed")
@@ -1003,6 +1048,29 @@ func sayAgentBack(a *agent.Agent) {
 	fmt.Println(faint.Render("  " + a.Name + " is disconnected from agentferry, back to what it had before; with the plugin back, connecting it (its switch on the Agents page) puts back the model it was on"))
 }
 
+// sayUpdated says what agentferry plugin update went through: the plugins that
+// are on. The ones turned off stay at their versions (plugin.Update).
+func sayUpdated(es []plugin.Entry) {
+	off := 0
+	for _, e := range es {
+		if e.Off {
+			off++
+		}
+	}
+	if off > 0 && off == len(es) {
+		fmt.Println("nothing to update: every plugin is off")
+		return
+	}
+	fmt.Println(green.Render("✓"), "plugins updated")
+	switch off {
+	case 0:
+	case 1:
+		fmt.Println(faint.Render("  1 is off and stays at its version"))
+	default:
+		fmt.Println(faint.Render(fmt.Sprintf("  %d are off and stay at their versions", off)))
+	}
+}
+
 // registryFrom says where the npm registry in use came from.
 func registryFrom(r plugin.RegistryInUse) string {
 	switch r.From {
@@ -1039,9 +1107,14 @@ func pluginAutoUpdate(name string, set []string) error {
 		return fmt.Errorf("no plugin %q", name)
 	}
 	e := l.Plugins[i]
+	// the choice, else agentferry's default, on or off the plugin: a turned
+	// off one said off whatever was set (jjiabdhhdhjiann on X)
 	state, how := "off", "you update it"
-	if plugin.AutoUpdates(e) {
+	if plugin.AutoUpdateWanted(e) {
 		state, how = "on", "agentferry updates it by itself within the hour"
+		if e.Off {
+			how = "agentferry updates it by itself within the hour once it is turned on; it is off now"
+		}
 	}
 	if e.AutoUpdate == "" {
 		how += ", agentferry's default"

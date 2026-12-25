@@ -48,7 +48,7 @@ const (
 const skillsListFile = ".agentferry-skills"
 
 // skillsArchiveMax is how many bytes of files the archive holds at most;
-// a skill past it is named in skillsListFile and the X-AgentFerry-Skills-Left
+// a skill past it is named in skillsListFile and the X-Agentferry-Skills-Left
 // header, not sent.
 var skillsArchiveMax = 64 << 20
 
@@ -108,7 +108,7 @@ func (s *Server) skillsArchive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(left) > 0 {
-		w.Header().Set("X-AgentFerry-Skills-Left", strings.Join(left, ","))
+		w.Header().Set("X-Agentferry-Skills-Left", strings.Join(left, ","))
 	}
 	w.Header().Set("Content-Type", "application/gzip")
 	w.Header().Set("Cache-Control", "no-store")

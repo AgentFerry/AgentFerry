@@ -3,7 +3,7 @@
 // on X: 用量界面每张卡片取数的时间不一致，导致卡片渲染时高度一直跳动——滑到
 // 上面看某张卡片，视图会被拽回下面). The reader wheels up to a card while the
 // page is still reading: the vendors' answers land a few at a time (the page
-// asks again while X-AgentFerry-Reading says a read is under way) and the curves'
+// asks again while X-Agentferry-Reading says a read is under way) and the curves'
 // history after them. The card being read (the highest starting in sight)
 // stays where it is on the screen through every frame. Opened again, with
 // the cards' heights known from before, no card in sight moves at all: a
@@ -52,7 +52,7 @@ function serve(lang, st) {
       const n = st.reads++;
       if (n > 0) await st.gate(n);
       const read = Math.min(NAMES.length, 3 + 2 * n);
-      return json(cards(st.now, read), read < NAMES.length ? { "X-AgentFerry-Reading": "1" } : {});
+      return json(cards(st.now, read), read < NAMES.length ? { "X-Agentferry-Reading": "1" } : {});
     }
     if (url.pathname === "/api/usage/quotas/history") { await st.gate("history"); return json(history(st.now)); }
     if (url.pathname === "/api/usage") {

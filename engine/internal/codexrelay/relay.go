@@ -46,7 +46,7 @@ const Command = "codex-relay"
 // TokenHeader holding the token the relay wrote in its state file.
 const (
 	LeavePath   = "/.agentferry-codex-relay/leave"
-	TokenHeader = "X-AgentFerry-Relay-Token"
+	TokenHeader = "X-Agentferry-Relay-Token"
 )
 
 // Timings, vars for tests.

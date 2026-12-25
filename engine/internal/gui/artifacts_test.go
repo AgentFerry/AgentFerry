@@ -131,7 +131,7 @@ func TestArtifactsRecent(t *testing.T) {
 	}
 }
 
-// Share puts an artifact on github.com/agentferry/agentferry and answers its link, which the
+// Share puts an artifact on useagentferry.ai and answers its link, which the
 // list then shows; Stop sharing takes the link down and keeps the
 // artifact.
 func TestArtifactsShareAPI(t *testing.T) {
@@ -150,11 +150,11 @@ func TestArtifactsShareAPI(t *testing.T) {
 				http.Error(w, "wrong token", http.StatusForbidden)
 				return
 			}
-			w.Write([]byte(`{"code":"c0de","url":"https://github.com/agentferry/agentferry/a/abcdefghijklmnop#owner=c0de"}`))
+			w.Write([]byte(`{"code":"c0de","url":"https://agentferryusercontent.com/a/abcdefghijklmnop#owner=c0de"}`))
 		case r.Method == http.MethodPost:
 			live = true
 			w.WriteHeader(http.StatusCreated)
-			w.Write([]byte(`{"id":"abcdefghijklmnop","url":"https://github.com/agentferry/agentferry/a/abcdefghijklmnop","token":"tok","version":1}`))
+			w.Write([]byte(`{"id":"abcdefghijklmnop","url":"https://agentferryusercontent.com/a/abcdefghijklmnop","token":"tok","version":1}`))
 		case r.Method == http.MethodGet:
 			// its assets (none)
 			w.Write([]byte(`{"blobs":[]}`))
@@ -189,7 +189,7 @@ func TestArtifactsShareAPI(t *testing.T) {
 	}
 	rw := post("/api/artifacts/share", a.ID)
 	var got struct{ URL string }
-	if rw.Code != http.StatusOK || json.Unmarshal(rw.Body.Bytes(), &got) != nil || got.URL != "https://github.com/agentferry/agentferry/a/abcdefghijklmnop" {
+	if rw.Code != http.StatusOK || json.Unmarshal(rw.Body.Bytes(), &got) != nil || got.URL != "https://agentferryusercontent.com/a/abcdefghijklmnop" {
 		t.Fatalf("share: %d %s", rw.Code, rw.Body)
 	}
 	if r := listed(); r.Shared != got.URL || r.SharedVersion != 1 {
@@ -197,7 +197,7 @@ func TestArtifactsShareAPI(t *testing.T) {
 	}
 	// the owner opens it with a one-time code
 	rw = post("/api/artifacts/owner-link", a.ID)
-	if rw.Code != http.StatusOK || json.Unmarshal(rw.Body.Bytes(), &got) != nil || got.URL != "https://github.com/agentferry/agentferry/a/abcdefghijklmnop#owner=c0de" {
+	if rw.Code != http.StatusOK || json.Unmarshal(rw.Body.Bytes(), &got) != nil || got.URL != "https://agentferryusercontent.com/a/abcdefghijklmnop#owner=c0de" {
 		t.Fatalf("owner-link: %d %s", rw.Code, rw.Body)
 	}
 	if rw := post("/api/artifacts/unshare", a.ID); rw.Code != http.StatusOK {

@@ -176,7 +176,7 @@ func traeCall(ctx context.Context, a traeAccount, path string, dst *traeCheckinS
 	}
 	defer res.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
-	if strings.EqualFold(res.Header.Get("X-AgentFerry-Sign-In"), "expired") || res.StatusCode == http.StatusUnauthorized {
+	if strings.EqualFold(res.Header.Get("X-Agentferry-Sign-In"), "expired") || res.StatusCode == http.StatusUnauthorized {
 		return errors.New("Trae CN's sign-in has expired — sign in again")
 	}
 	if err := json.Unmarshal(b, dst); err != nil || res.StatusCode < 200 || res.StatusCode >= 300 {

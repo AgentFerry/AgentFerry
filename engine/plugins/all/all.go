@@ -15,6 +15,7 @@ import (
 	_ "github.com/agentferry/agentferry/engine/plugins/search"
 	_ "github.com/agentferry/agentferry/engine/plugins/server"
 	_ "github.com/agentferry/agentferry/engine/plugins/sessions"
+	_ "github.com/agentferry/agentferry/engine/plugins/skydive"
 	_ "github.com/agentferry/agentferry/engine/plugins/tools"
 	_ "github.com/agentferry/agentferry/engine/plugins/usage"
 	_ "github.com/agentferry/agentferry/engine/plugins/warmups"

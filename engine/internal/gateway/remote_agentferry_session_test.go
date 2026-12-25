@@ -14,7 +14,7 @@ import (
 )
 
 // A request one agentferry passes on to another (a Remote agentferry provider)
-// keeps the session its agent named — agentferry's X-AgentFerry-Session and the
+// keeps the session its agent named — agentferry's X-Agentferry-Session and the
 // agent's own session_id — so the other agentferry records it under that
 // session and keeps the conversation apart from another with the same first
 // message; they were dropped for an agent that isn't Codex, such as Pi

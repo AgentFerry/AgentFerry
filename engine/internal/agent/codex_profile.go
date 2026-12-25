@@ -86,6 +86,11 @@ func codexProviderName(at place, path, table string) string {
 // for a table written after it: "" for this computer's user's name.
 const codexNameKey = "codex.name"
 
+// codexTableWasKey is where a [model_providers.agentferry] of the user's own
+// (the Codex app's custom provider named agentferry) is kept, as written,
+// while agentferry's is in its place: put back as Codex leaves agentferry.
+const codexTableWasKey = "codex.table_was"
+
 // codexNameField is Codex's Account name, under Advanced in its settings
 // (YUZZ on Discord, with Codex on several computers): the name the Codex
 // app shows for agentferry's provider, [model_providers.agentferry]'s name in
@@ -299,6 +304,15 @@ func codexProfileIn(at place) *Agent {
 		}
 	}
 	wired := func() bool { return get("model_provider") == agentferryID && isAgentFerry(get("model")) }
+	// voice is codexIn's: the profile's voice calls join through agentferry. A
+	// value of the user's own in config.toml, which this file is read over,
+	// stays the one Codex takes.
+	voice := func() error {
+		if _, own := edit.GetTOMLTop(filepath.Join(dir, "config.toml"), codexVoiceKey); own {
+			return codexVoiceSync(at, path, false)
+		}
+		return codexVoiceSync(at, path, get("model_provider") == agentferryID)
+	}
 	// put writes the profile as it should be, touching nothing else
 	put := func(model string) error {
 		if err := edit.SetTOMLTable(path, table, codexProviderTable(at.v1(), codexKeptToken(path, table, at.gwKey()), codexProviderName(at, path, table))...); err != nil {
@@ -307,17 +321,21 @@ func codexProfileIn(at place) *Agent {
 		if err := writeOwnList(catalogPath, ownList()); err != nil {
 			return err
 		}
-		return edit.SetTOMLTop(path,
+		if err := edit.SetTOMLTop(path,
 			edit.KV{Path: "model_provider", Value: agentferryID},
 			edit.KV{Path: "model_catalog_json", Value: catalogRef},
 			edit.KV{Path: "model", Value: model},
-		)
+		); err != nil {
+			return err
+		}
+		return voice()
 	}
 	// drop removes agentferry's profile and its list: these two files only
 	drop := func() error {
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 			return err
 		}
+		forget(at.key(codexVoiceMark))
 		dropList()
 		return nil
 	}
@@ -349,6 +367,9 @@ func codexProfileIn(at place) *Agent {
 			t, _ := edit.GetTOMLTable(path, table)
 			if t["base_url"] != at.v1() || t["experimental_bearer_token"] != codexKeptToken(path, table, at.gwKey()) {
 				return put(get("model"))
+			}
+			if err := voice(); err != nil {
+				return err
 			}
 			if b := ownList(); string(b) != string(fileBytes(catalogPath)) {
 				return writeOwnList(catalogPath, b)

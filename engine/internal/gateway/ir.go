@@ -6,6 +6,7 @@
 package gateway
 
 import (
+	"bytes"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -71,6 +72,12 @@ type Part struct {
 	// message after a turn's function_call_output items), so turnIn reads
 	// it as the message it was
 	opens bool
+	// starts is on the first part of each user message mergeTurns joined
+	// onto the message before it, so a Chat upstream's string keeps the
+	// messages apart (buildChat): Codex's environment, its user messages
+	// and a compaction's summary after them ran into one another there,
+	// "…SUMMARY-OF-WORKTHIRD-USER-MESSAGE"
+	starts bool
 
 	// tool_result
 	CallID     string
@@ -170,23 +177,41 @@ type Message struct {
 // turn's parallel tool_use blocks split over two of them, answered by one
 // user message (#1275). A builder that closes a turn's calls at the next
 // assistant message would otherwise answer the first calls as interrupted
-// and lose their real results. ms is left as it is.
+// and lose their real results. ms is left as it is, and is what comes back
+// where nothing is joined.
 func joinSplitCalls(ms []Message) []Message {
-	out := make([]Message, 0, len(ms))
-	for _, m := range ms {
-		if n := len(out); n > 0 && m.Role == "assistant" && out[n-1].Role == "assistant" && hasCalls(out[n-1].Parts) {
-			out[n-1].Parts = append(out[n-1].Parts, m.Parts...)
+	at := 1
+	for at < len(ms) && !goesOn(&ms[at-1], &ms[at]) {
+		at++
+	}
+	if at >= len(ms) {
+		return ms
+	}
+	out := append(make([]Message, 0, len(ms)-1), ms[:at]...)
+	own := -1 // the message of out whose parts are its own
+	for i := at; i < len(ms); i++ {
+		n := len(out) - 1
+		if !goesOn(&out[n], &ms[i]) {
+			out = append(out, ms[i])
 			continue
 		}
-		out = append(out, Message{Role: m.Role, Parts: append([]Part(nil), m.Parts...)})
+		if own != n {
+			own, out[n].Parts = n, slices.Clip(out[n].Parts)
+		}
+		out[n].Parts = append(out[n].Parts, ms[i].Parts...)
 	}
 	return out
 }
 
+// goesOn says whether m goes on with before's turn, which made calls.
+func goesOn(before, m *Message) bool {
+	return m.Role == "assistant" && before.Role == "assistant" && hasCalls(before.Parts)
+}
+
 // hasCalls reports whether parts hold a tool call.
 func hasCalls(parts []Part) bool {
-	for _, p := range parts {
-		if p.Kind == ToolCall {
+	for i := range parts {
+		if parts[i].Kind == ToolCall {
 			return true
 		}
 	}
@@ -235,6 +260,10 @@ type Request struct {
 	// after Claude Code's own system prompt (appendsPrompt), set as the
 	// run starts.
 	appendPrompt bool
+	// claudeFast: the Claude bridge's run goes in Claude Code's fast mode
+	// (claudeRunsFast), as Fast asked, where the account's model has it
+	// and its usage credits may be spent
+	claudeFast bool
 	// envElsewhere: the caller's instructions name a working directory the
 	// Claude bridge's run is not in (a client on another computer, or in
 	// Windows with Claude Code in WSL), so the run's own prompt describes
@@ -316,6 +345,12 @@ type Request struct {
 	// chatAudio is how a Chat Completions upstream reads input_audio
 	// (chatAudioOf), set with audioOn on Chat.
 	chatAudio chatAudioShape
+	// pdfOn is set on a Chat Completions request built for a plugin model
+	// known to take PDF input (takesPDF, chatPDFOn): an inline PDF the user
+	// gave goes to it as a Chat file part (chatPDFPart) rather than
+	// attachmentText. Non-plugin Chat upstreams stay on attachmentText since
+	// third-party Chat endpoints' file part support is uneven (#934).
+	pdfOn bool
 	// serverBlocks is set on a request built for DeepSeek's own Anthropic
 	// API (isDeepSeekOwnAnthropic): the search and fetch blocks its server
 	// tools wrote in an earlier round (ServerBlock) go back to it as they
@@ -349,6 +384,11 @@ type Request struct {
 	// it goes to: a tool call's Gemini signature that provider gave goes
 	// back to it in extra_content, whatever its host (buildChat)
 	signer string
+	// replayReasoning is set on a Chat request built for a provider with
+	// ReplayReasoning: its history's thinking goes back in
+	// reasoning_content without changing what counts as wanting a
+	// placeholder (buildChat)
+	replayReasoning bool
 	// draws asks the model for images beside text: a drawing asked on
 	// Gemini's API of a model not named for images (drawCodeAssist).
 	draws bool
@@ -375,6 +415,14 @@ type Request struct {
 	// Claude Code (x-claude-code-agent-id) and Codex (collab_spawn) tell
 	// it, for a rule's subagent condition. Other agents don't say.
 	subagent bool
+	// refused: a member turned this request's conversation away earlier
+	// (refusedConvs), for a rule's refused condition
+	refused bool
+	// sessioned: the agent named its session in a header (affinityID
+	// read one), so its rule keys are its own conversation's and not any
+	// that opens with the same words; a compaction's turn is carried
+	// over only then (carryCompacted)
+	sessioned bool
 
 	// systemParts: each block of the system prompt as the client sent it
 	// (Anthropic's system blocks, a system or developer message, Responses'
@@ -498,6 +546,10 @@ type Request struct {
 	// envelope has no documented spelling of them, so they are not passed
 	// there.
 	GenConfig map[string]json.RawMessage
+	// GeminiServiceTier is an explicit Gemini serviceTier the client sent
+	// (parseGemini, #10851). Carried onto native Gemini/Vertex builds
+	// (geminiRequest) and never translated to other protocols or Code Assist.
+	GeminiServiceTier string
 	// Safeguards are the caller's safety context, opaque to the gateway.
 	Safeguards    json.RawMessage
 	SafeguardBeta string
@@ -845,6 +897,13 @@ func (p *promptCount) fit(u Usage, prompt int) Usage {
 
 func (u *Usage) add(v Usage) {
 	if v.restart {
+		// the same write said again without its split (Anthropic's
+		// message_delta names cache_creation_input_tokens alone) keeps
+		// the hour's part message_start said, or a 1h write is priced
+		// as a 5m one
+		if v.CacheWrite == u.CacheWrite && !v.cacheCreationReported {
+			v.CacheWrite1h = u.CacheWrite1h
+		}
 		u.Input, u.CacheRead, u.CacheWrite, u.CacheWrite1h = v.Input, v.CacheRead, v.CacheWrite, v.CacheWrite1h
 	}
 	if v.Input > 0 {
@@ -1137,7 +1196,7 @@ func saidSomething(parts []Part) bool {
 
 // argsOf is a tool call's arguments as a JSON object, never empty.
 func argsOf(p Part) json.RawMessage {
-	if len(p.Args) == 0 || strings.TrimSpace(string(p.Args)) == "" {
+	if len(p.Args) == 0 || len(bytes.TrimSpace(p.Args)) == 0 {
 		return json.RawMessage("{}")
 	}
 	return p.Args

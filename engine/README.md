@@ -6,7 +6,7 @@ machine, carries a conversation into another agent, keeps project memory, and
 serves the model gateway, providers, accounts, routing, plugins and library.
 
 This directory is a **vendored fork** of [Magpie](https://github.com/yetone/magpie),
-pinned at the commit in [UPSTREAM](UPSTREAM) (`b751729b…`, 2026-12-10) and
+pinned at the commit in [UPSTREAM](UPSTREAM) (`7530d696…`, 2026-12-24) and
 watched daily since ([docs/UPSTREAM.md](../docs/UPSTREAM.md)).
 Magpie is MIT-licensed; its original license is kept in [LICENSE](LICENSE),
 and every third-party notice Magpie carries is kept in

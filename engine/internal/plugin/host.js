@@ -831,13 +831,20 @@ function proxyRefuses(p, input) {
 }
 
 // listing is what a models hook's fetches came to: whether it asked any,
-// and whether the last it asked answered
+// and whether the last it asked answered. One told local (a list made of
+// what its plugin keeps, localModels) is sent nowhere: what its plugin
+// promised, the host holds it to.
 const listing = new AsyncLocalStorage()
 
 function asked(input, init) {
   const l = listing.getStore()
   if (!l) return sent(input, init)
   l.tried = true
+  if (l.local) {
+    l.lastOk = false
+    l.said = "a list made of what the plugin keeps asks no vendor"
+    return Promise.reject(new Error(l.said))
+  }
   return sent(input, init).then(
     (res) => ((l.lastOk = res.ok), (l.said = res.ok ? "" : `HTTP ${res.status}`), res),
     (e) => {
@@ -1270,6 +1277,8 @@ function readAuth() {
 // change.
 function authCopy(key) {
   const all = readAuth()
+  const s = scope.getStore()
+  if (s && s.key === key) s.signIns = signInsOf(key) // what it saves next is of this one
   const v = key === undefined ? all : all[key]
   return v === undefined ? undefined : structuredClone(v)
 }
@@ -1451,9 +1460,19 @@ function changeAuth(change) {
   return run
 }
 
+// signIns counts the sign-ins this host saved at each account's key: one
+// made while a hook runs is newer than the one the hook read, and stays
+// when the hook saves the token it renewed from the old one (auth.set).
+// Told by counting, not by comparing tokens: two hooks of one account
+// that both renew go on saving over each other, the last one kept.
+const signIns = new Map()
+const signInsOf = (key) => signIns.get(key) ?? 0
+const signedIn = (key) => signIns.set(key, signInsOf(key) + 1)
+
 async function setAuth(key, info) {
   await changeAuth((all) => {
     all[key] = info
+    signedIn(key)
   })
   forgetAccount(key)
   send({ event: "auth", provider: providerOf(key), account: key })
@@ -1498,8 +1517,7 @@ function accountKey(provider, account) {
 
 // freshKey is where a new sign-in to provider goes: its own id while that
 // is free.
-function freshKey(provider) {
-  const all = readAuth()
+function freshKey(provider, all = readAuth()) {
   if (!(provider in all)) return provider
   for (;;) {
     const k = provider + "#" + Math.random().toString(36).slice(2, 8)
@@ -1509,8 +1527,10 @@ function freshKey(provider) {
 
 // inScope runs fn for provider's account key. had is whether the account
 // was signed in as fn began: a hook's auth.set for one signed out while it
-// ran (a models list spending a rotating token) doesn't sign it in again.
-// A sign-in's steps (signIn) save whatever they are given.
+// ran (a models list spending a rotating token) doesn't sign it in again,
+// and one for an account signed in to again since the hook read it doesn't
+// go over the new sign-in (signIns). A sign-in's steps (signIn) save
+// whatever they are given.
 function inScope(provider, key, fn, signIn = false) {
   let had = false
   if (!signIn) {
@@ -1518,13 +1538,18 @@ function inScope(provider, key, fn, signIn = false) {
       had = key in readAuth()
     } catch {}
   }
-  return scope.run({ provider, key, had }, fn)
+  return scope.run({ provider, key, had, signIns: signInsOf(key) }, fn)
 }
 // opens.js names the plugin whose program it refused by this
 globalThis[Symbol.for("agentferry.spawnedBy")] = () => scope.getStore()?.provider ?? ""
 
 function whoOf(a) {
   return a?.accountId ?? a?.metadata?.email ?? a?.email ?? ""
+}
+
+function planOf(a) {
+  const p = a?.metadata?.plan ?? a?.plan
+  return typeof p === "string" ? p.trim() : ""
 }
 
 // hintOf tells an account with no id from another: the end of its key.
@@ -1575,7 +1600,7 @@ function renamedBy(now, was) {
 // again is the account the sign-in was started for ("Sign in again" on its
 // row): of the accounts this one is, it is the one kept. A sign-in that
 // lands on another account never goes over it.
-async function settle(provider, key, again = "") {
+async function settle(provider, key, again = "", incoming) {
   const sameHook = auths().get(provider)?.auth?.same
   const same = (a, b) => {
     if (typeof sameHook !== "function") return undefined
@@ -1589,6 +1614,12 @@ async function settle(provider, key, again = "") {
   let gone = []
   const k = await changeAuth((all) => {
     gone = []
+    // Two authorizations can both start before the first account exists.
+    // Allocate and match their results under the same auth file lock.
+    if (incoming) {
+      key = freshKey(provider, all)
+      all[key] = incoming
+    }
     const now = all[key]
     if (!now) return false
     const who = whoOf(now)
@@ -1615,12 +1646,14 @@ async function settle(provider, key, again = "") {
       all[k] = keepName ? { ...now, accountId: was.accountId } : now
       delete all[key]
       into = k
+      signedIn(k)
     }
-    return into || false
+    if (!into && incoming) signedIn(key)
+    return into || (incoming ? key : false)
   })
   if (k) {
     forgetAccount(k)
-    forgetAccount(key)
+    if (!incoming) forgetAccount(key)
     send({ event: "auth", provider, account: k })
     for (const g of gone) {
       forgetAccount(g)
@@ -1663,8 +1696,9 @@ function makeClient() {
           let kept
           try {
             kept = await changeAuth((all) => {
-              // signed out while the hook ran: it stays signed out
-              if (had && !(key in all)) return false
+              // signed out while the hook ran: it stays signed out; and
+              // signed in to again, it keeps the new sign-in
+              if (had && (!(key in all) || signInsOf(key) !== s.signIns)) return false
               if (JSON.stringify(all[key]) === JSON.stringify(body)) return false
               again = key in all
               all[key] = body
@@ -1748,6 +1782,10 @@ function readJSON(file) {
   } catch {
     return undefined
   }
+}
+
+function hasHostEntry(pkg) {
+  return (typeof pkg?.main === "string" && pkg.main.trim() !== "") || pkg?.exports != null
 }
 
 // entries are the files a plugin's server side may load from, as
@@ -1862,7 +1900,7 @@ async function loadPlugins(list) {
     // A gateway-only package needs no OpenCode entry. Mixed packages
     // still load their provider hooks through the usual entry rules.
     const pkg = readJSON(path.join(p.target, "package.json"))
-    const onlyGateway = isPi || (p.gateway && (p.gateway === p.target || (!pkg?.main && !pkg?.exports && !INDEX_FILES.some((f) => fs.existsSync(path.join(p.target, f))))))
+    const onlyGateway = isPi || (p.gateway && (p.gateway === p.target || (!hasHostEntry(pkg) && !INDEX_FILES.some((f) => fs.existsSync(path.join(p.target, f))))))
     for (const file of onlyGateway ? [] : entries(p.target)) {
       fns = servers(await import(pathToFileURL(file).href))
       if (fns.length) break
@@ -1891,7 +1929,7 @@ async function loadPlugins(list) {
       continue
     }
     for (const x of r.got) hooks.push(x)
-    if (r.gateway) gatewayHooks.push({ spec: p.spec, options: p.options ?? {}, onRequest: r.gateway.onRequest,
+    if (r.gateway) gatewayHooks.push({ spec: p.spec, options: p.options ?? {}, declared: declaredOptions(p.target), onRequest: r.gateway.onRequest,
       onResponse: r.gateway.onResponse, onSignIn: r.gateway.onSignIn,
       state: { calls: 0, failures: 0, totalMillis: 0, lastOutcome: "idle", lastBytes: 0 } })
     if (!isPi) loaded.push({ spec: p.spec })
@@ -1955,9 +1993,21 @@ const GATEWAY_RUN_LIMIT = 128
 const GATEWAY_RUN_TTL = 15 * 60 * 1000
 // A hook's own timeout: gatewayTimeoutMs, an integer clamped to 100–30000
 // ms (a slow deep recall may take 20s, #5890), or 1000 when it isn't one.
+// The user's saved value wins; with none, the package's own
+// agentferry.options.gatewayTimeoutMs, which its options editor shows and its
+// code assumes (Hindsight's 5000 was cut at 1000, plugins#2864).
 // Keep gatewayTimeout in gateway.go the same.
 const GATEWAY_HOOK_LEAST = 100, GATEWAY_HOOK_MOST = 30000
-const gatewayTimeout = (h) => Number.isInteger(h.options.gatewayTimeoutMs) ? Math.min(GATEWAY_HOOK_MOST, Math.max(GATEWAY_HOOK_LEAST, h.options.gatewayTimeoutMs)) : 1000
+const gatewayTimeout = (h) => {
+  const ms = Number.isInteger(h.options.gatewayTimeoutMs) ? h.options.gatewayTimeoutMs : h.declared?.gatewayTimeoutMs
+  return Number.isInteger(ms) ? Math.min(GATEWAY_HOOK_MOST, Math.max(GATEWAY_HOOK_LEAST, ms)) : 1000
+}
+// declaredOptions is a package's agentferry.options: what it suggests before
+// the user saves any. A lone hook file has none.
+function declaredOptions(target) {
+  const o = readJSON(path.join(target, "package.json"))?.agentferry?.options
+  return o && typeof o === "object" && !Array.isArray(o) ? o : {}
+}
 // The chain's budget: the hooks' timeouts summed within 2–10s, as before,
 // or the longest one's own timeout when that is longer, so a hook given
 // more than 10s gets it (at most 30s). gatewayBudget in gateway.go mirrors it.
@@ -2178,7 +2228,7 @@ const signsIn = (spec) => [...new Set(hooks.filter((h) => h.spec === spec && h.h
 // tools it gives (toolList).
 function withProviders(l) {
   const tools = l.error ? [] : toolList(l.spec)
-  if (tools.length) l = { ...l, tools }
+  if (tools.length) l = { ...l, tools, ...(asksSkills(l.spec) ? { readsSkills: true } : {}) }
   const searches = l.error ? [] : searchList(l.spec)
   if (searches.length) l = { ...l, searches }
   const ids = l.error ? [] : signsIn(l.spec)
@@ -2388,7 +2438,59 @@ function toolParts(out) {
   return null
 }
 
-async function runTool({ spec, name, args, ms, agent }, signal) {
+// asksSkills says the plugin spec's package.json lists "skills:read" in
+// agentferry.permissions: its tools are then told the Library skills the
+// calling agent is given (toolSkills). Read once a plugin.
+const skillsAsked = new Map()
+function asksSkills(spec) {
+  if (skillsAsked.has(spec)) return skillsAsked.get(spec)
+  const h = hooks.find((x) => x.spec === spec && x.target)
+  let yes = false
+  if (h) {
+    const dir = fs.statSync(h.target, { throwIfNoEntry: false })?.isDirectory() ? h.target : path.dirname(h.target)
+    const perms = readJSON(path.join(dir, "package.json"))?.agentferry?.permissions
+    yes = Array.isArray(perms) && perms.includes("skills:read")
+  }
+  skillsAsked.set(spec, yes)
+  return yes
+}
+
+// SKILL_MAX is the most of a SKILL.md ctx.readSkill gives, as agentferry
+// reads one for a remote agent (readSkillsMax)
+const SKILL_MAX = 1 << 20
+
+// toolSkills is what a tool's ctx says of the Library skills the calling
+// agent is given, for a plugin that asked (asksSkills), from what agentferry
+// sent with the call: skills, a list of {name, description, source,
+// manual}, null when they couldn't be read (skillsError says why); and
+// readSkill(name), the text of a listed skill's SKILL.md. Nothing here
+// writes: the SKILL.md's path stays in the host, read for a name listed
+// only.
+function toolSkills(spec, skills, skillsError) {
+  if (!asksSkills(spec)) return {}
+  const list = Array.isArray(skills) ? skills : null
+  const files = new Map((list ?? []).map((s) => [s.name, s.file]))
+  return {
+    skills: list && list.map((s) => Object.freeze({ name: s.name, description: s.description ?? "", source: s.source ?? "", manual: !!s.manual })),
+    skillsError: list ? "" : String(skillsError || "the Library's skills couldn't be read"),
+    async readSkill(name) {
+      if (!list) throw new Error(String(skillsError || "the Library's skills couldn't be read"))
+      const file = files.get(String(name))
+      if (!file) throw new Error(`no skill ${name} is given to this agent`)
+      const fh = await fs.promises.open(file, "r")
+      try {
+        const buf = Buffer.alloc(SKILL_MAX + 1)
+        const { bytesRead } = await fh.read(buf, 0, buf.length, 0)
+        if (bytesRead > SKILL_MAX) throw new Error(`${name}'s SKILL.md is over ${SKILL_MAX >> 20} MB`)
+        return buf.subarray(0, bytesRead).toString("utf8")
+      } finally {
+        await fh.close()
+      }
+    },
+  }
+}
+
+async function runTool({ spec, name, args, ms, agent, skills, skillsError }, signal) {
   const def = toolsOf(spec).get(name)
   if (!def) throw new Error(`${spec} has no tool ${name}`)
   args = parsedArgs(name, def.args, args)
@@ -2398,6 +2500,7 @@ async function runTool({ spec, name, args, ms, agent }, signal) {
     sessionID: "", messageID: "", callID: "", agent: agent ?? "",
     directory, worktree: directory, abort,
     metadata() {},
+    ...toolSkills(spec, skills, skillsError),
   }
   const out = await Promise.race([
     Promise.resolve().then(() => def.execute(args, ctx)),
@@ -2559,29 +2662,57 @@ function authOf(provider) {
 
 // ---- providers and models ----------------------------------------------------
 
+// modelsDev is the models.dev catalog's entry for each provider in mdevIds,
+// read from modelsDevPath again when the file changes. The rest of the
+// catalog (~330 providers and ~10,000 models, ~11 MB of the host's heap
+// parsed) isn't kept: info reads the entry of a provider a plugin signs in
+// to and no other.
 let modelsDev
 let modelsDevMtime = 0
-function mdev() {
+// modelsDevSize: the providers the whole catalog last read had
+let modelsDevSize = 0
+// mdevIds are the providers whose entries modelsDev keeps: every plugin's
+// own as the catalog was read, and any other info was asked of.
+const mdevIds = new Set()
+const mdevKept = (md) => {
+  for (const id of auths().keys()) mdevIds.add(id)
+  const kept = Object.create(null)
+  for (const id of mdevIds) if (Object.hasOwn(md, id)) kept[id] = md[id]
+  return kept
+}
+// mdev is the catalog as kept, read again when its file changed; id is a
+// provider whose entry is wanted, read into the same catalog when it
+// wasn't kept (the infos built from the catalog stay as they are).
+function mdev(id) {
+  const miss = id !== undefined && !mdevIds.has(id)
+  if (miss) mdevIds.add(id)
   if (modelsDevPath) {
     try {
       const st = fs.statSync(modelsDevPath, { throwIfNoEntry: false })
       const mtime = st ? st.mtimeMs : 0
-      if (modelsDev === undefined || (mtime > 0 && mtime !== modelsDevMtime) || (Object.keys(modelsDev).length === 0 && mtime > 0)) {
+      if (modelsDev === undefined || (mtime > 0 && mtime !== modelsDevMtime) || (modelsDevSize === 0 && mtime > 0)) {
         // a file caught half written (an older agentferry's catalog.Sync wrote
         // it in place; it goes through a rename now)
         // reads as unknown: keep what was read before, rather than list the
         // providers without models.dev, and read it again next time
         const md = readJSON(modelsDevPath)
-        if (md) {
-          modelsDev = md
+        if (md && typeof md === "object") {
+          modelsDev = mdevKept(md)
           modelsDevMtime = mtime
-        } else if (modelsDev === undefined) modelsDev = {}
+          modelsDevSize = Object.keys(md).length
+        } else if (modelsDev === undefined) modelsDev = Object.create(null)
+      } else if (miss && modelsDevSize > 0) {
+        const md = readJSON(modelsDevPath)
+        if (md && typeof md === "object") {
+          const kept = mdevKept(md)
+          for (const k in kept) if (!(k in modelsDev)) modelsDev[k] = kept[k]
+        }
       }
     } catch {
-      if (modelsDev === undefined) modelsDev = {}
+      if (modelsDev === undefined) modelsDev = Object.create(null)
     }
   } else if (modelsDev === undefined) {
-    modelsDev = {}
+    modelsDev = Object.create(null)
   }
   return modelsDev
 }
@@ -2678,7 +2809,10 @@ function fromModelsDev(p, m) {
 // lists them for account key (the first when none); strict fails where the
 // plugin's list does, rather than keeping the list it was given.
 // quiet asks no models hook (a provider switched off in agentferry): the
-// list is told as fallen back, which keeps the one agentferry had. The
+// list is told as fallen back, which keeps the one agentferry had. local asks
+// only a hook that makes its list of what its plugin keeps on this
+// computer (localModels), told local: true, with no renewal of the
+// sign-in before it and every fetch it makes refused (listsLocally). The
 // listing's caller may give up (signal), which a hook is told through
 // its own options' signal too (#4678).
 // refusedLists is each account whose models hook said its vendor refused
@@ -2701,8 +2835,8 @@ const listErrorEvery = 6 * 60 * 60 * 1000
 // signInOf is what tells one sign-in of an account from the next.
 const signInOf = (a) => JSON.stringify([a?.access ?? "", a?.refresh ?? "", a?.key ?? ""])
 
-async function info(id, key, strict, limit, quiet, signal, refresh) {
-  const md = mdev()[id]
+async function info(id, key, strict, limit, quiet, signal, refresh, local) {
+  const md = mdev(id)[id]
   const cfg = providerConfig(id)
   const out = {
     id,
@@ -2713,6 +2847,9 @@ async function info(id, key, strict, limit, quiet, signal, refresh) {
     npm: cfg?.npm ?? md?.npm,
     api: cfg?.api ?? md?.api,
     website: websiteOf(cfg?.website),
+    // agentferry's own field: the page where the provider's API keys are made,
+    // as the config hook gives it (the auth hook's own goes over it)
+    keysUrl: keysUrlOf(cfg?.keysUrl),
     // agentferry's own field: the plugin serves a decision API (System One)
     // for this provider, asked at its base /systemone through its fetch
     decide: cfg?.decide === true,
@@ -2729,6 +2866,11 @@ async function info(id, key, strict, limit, quiet, signal, refresh) {
     // request as the agent sent it (its bytes, path, query and headers),
     // which agentferry then relays without a change of its own
     passthrough: cfg?.passthrough === true,
+    compaction: cfg?.compaction === true,
+    // agentferry's own field: the provider's upstream seals a Codex lead's
+    // subagent tasks as the ChatGPT backend does and opens them again, so
+    // a sealed task goes back to it (#10456)
+    seals: cfg?.seals === true,
     models: {},
   }
   if (md) for (const m of Object.values(md.models ?? {})) out.models[m.id] = fromModelsDev(md, m)
@@ -2754,6 +2896,7 @@ async function info(id, key, strict, limit, quiet, signal, refresh) {
         ...(m.modalities?.output ? { output: modalities(m.modalities.output) } : {}),
       },
       variants: m.variants ?? was?.variants ?? {},
+      ...(m.multiAgentVersion === "v1" ? { multiAgentVersion: "v1" } : {}),
       // what the config itself says of the model's sampling, as Factory's
       // config models say temperature of their OpenAI route (plugins#154)
       ...(m.temperature !== undefined ? { temperature: m.temperature } : {}),
@@ -2770,6 +2913,8 @@ async function info(id, key, strict, limit, quiet, signal, refresh) {
       ...(Array.isArray(m.also) ? { also: m.also } : was?.also !== undefined ? { also: was.also } : {}),
       // and the ids it was listed by before (Model.Former)
       ...(Array.isArray(m.former) ? { former: m.former } : was?.former !== undefined ? { former: was.former } : {}),
+      // and the longest window its vendor offers above limit.context (Model.MaxContext)
+      ...(Number.isSafeInteger(m.maxContext) && m.maxContext > 0 ? { maxContext: m.maxContext } : was?.maxContext !== undefined ? { maxContext: was.maxContext } : {}),
     }
   }
   const server = auths().get(id)?.spec
@@ -2780,13 +2925,22 @@ async function info(id, key, strict, limit, quiet, signal, refresh) {
     // a plugin that signs in to id too but doesn't serve it: its list
     // would be asked with the serving plugin's account
     if (server && h.spec !== server && signsIn(h.spec).includes(id)) continue
+    // a list asked of what the plugin keeps, which this one doesn't make
+    // (listsLocally): its hook could reach the vendor, so the list kept
+    // stands, as a quiet one's does
+    if (local && ph.localModels !== true) {
+      out.fellBack = true
+      continue
+    }
     const k = key ?? accountsOf(readAuth(), id)[0] ?? id
     // the wait for a due renewal spends the hook's own budget: one
     // provider then costs one listWait in a listing, not listWait plus
     // the renewal wait — the sum (15s + 20s) took a single provider past
     // refreshDeadline, and the whole listing with it (#4065)
     const began = Date.now()
-    await fresh(id, k)
+    // a renewal asks the vendor: a list made of what is kept here needs
+    // none, and the sign-in is renewed when a request or the user asks
+    if (!local) await fresh(id, k)
     const all = readAuth()
     const held = refusedLists.get(k)
     if (held && all[k] && held.sign === signInOf(all[k]) && Date.now() - held.at < retryAfter(held.n)) {
@@ -2805,8 +2959,9 @@ async function info(id, key, strict, limit, quiet, signal, refresh) {
     else signal?.addEventListener("abort", () => ctl.abort(), { once: true })
     try {
       const given = JSON.parse(JSON.stringify(out))
-      const l = { tried: false, lastOk: false }
-      const ask = () => listing.run(l, () => inScope(id, k, () => ph.models(given, { auth: authCopy(k), signal: ctl.signal, ...(refresh ? { refresh: true } : {}) })))
+      const l = { tried: false, lastOk: false, local: !!local }
+      const told = local ? { local: true } : refresh ? { refresh: true } : {}
+      const ask = () => listing.run(l, () => inScope(id, k, () => ph.models(given, { auth: authCopy(k), signal: ctl.signal, ...told })))
       const next = limit > 0 ? await inTime(ask, Math.max(limit - (Date.now() - began), 0), "the plugin's model list", ctl) : await ask()
       // a hook that asked its vendor, got no list and gave back the one it
       // was given fell back: agentferry keeps the list it had, as a built-in
@@ -2814,6 +2969,10 @@ async function info(id, key, strict, limit, quiet, signal, refresh) {
       // says so, handing back a list of its own (Symbol.for("agentferry.fellBack")
       // on it: Command Code's Go table, ZCode's models)
       out.fellBack = (next === given.models && l.tried && !l.lastOk) || next?.[Symbol.for("agentferry.fellBack")] === true
+      // a list made of what is kept that names no model has nothing kept
+      // (agy-tui's account with no folder of its own yet): the list told
+      // last stands, not an empty one in its place
+      if (local && Object.keys(next ?? {}).length === 0) out.fellBack = true
       // why: the plugin's own words when it says them beside the mark
       // (Symbol.for("agentferry.fellBackWhy"): agy-cli's "agy isn't signed
       // in"), else as far as the host saw it. The editor says so rather
@@ -2830,7 +2989,7 @@ async function info(id, key, strict, limit, quiet, signal, refresh) {
       // list a request should be built from
       if (e instanceof Late) out.late = true
       // an error the models hook throws may say what it means for the
-      // sign-in, as an answer's X-AgentFerry-Sign-In does: a built-in whose
+      // sign-in, as an answer's X-Agentferry-Sign-In does: a built-in whose
       // model list the vendor refused marked the account
       if (["expired", "kept", "renewed"].includes(e?.signIn) && all[k]) send({ event: "signIn", provider: id, account: k, said: e.signIn })
       // strict (a move's check) fails on what the account can't do, but
@@ -2907,7 +3066,7 @@ const shown = (v, n) => (typeof v === "string" ? v.trim().slice(0, n) : "")
 // agentferry shows each as an Off/On switch in the provider's editor and keeps
 // what the user sets; the plugin reads it with input.agentferry.option(provider,
 // key). A switch is kept and handed over, and the models listed again (one
-// may go by it); nothing else is run. Keys are [a-z0-9_-], 1–40 long, the
+// may go by it); nothing else is run. Keys are [A-Za-z0-9_-], 1–40 long, the
 // first of a key kept; at most MAX_OPTIONS; one without a key or a label is
 // left out. labels, descriptions and confirms are the same words in the
 // window's other languages ({"zh": "…", "zh-TW": "…", "ja": "…", "de":
@@ -2919,7 +3078,7 @@ const shown = (v, n) => (typeof v === "string" ? v.trim().slice(0, n) : "")
 // plugin (#5269); anything else, or none, keeps it under the models, where
 // an older agentferry draws it.
 const MAX_OPTIONS = 16
-const OPTION_KEY = /^[a-z0-9_-]{1,40}$/
+const OPTION_KEY = /^[A-Za-z0-9_-]{1,40}$/
 // inLanguages are words by language, each capped at n, at most 16, without
 // the empty ones; undefined for none or for what isn't an object
 function inLanguages(m, n) {
@@ -3172,6 +3331,23 @@ function websiteOf(v) {
   }
 }
 
+// keysUrlOf is the page a plugin names where its provider's API keys are
+// made, agentferry's own field: shown beside the key's field as "Get a key",
+// and opened only once the user has seen the host it goes to
+// (openKeysPage in app.js). Only an absolute http(s) URL with a host and
+// no user name or password is carried: https://vendor.com@elsewhere.net
+// reads as the vendor's page and is elsewhere's.
+function keysUrlOf(v) {
+  const s = typeof v === "string" ? v.trim() : ""
+  if (!s || s.length > 2048) return ""
+  try {
+    const u = new URL(s)
+    return (u.protocol === "https:" || u.protocol === "http:") && u.hostname && !u.username && !u.password ? u.href : ""
+  } catch {
+    return ""
+  }
+}
+
 // concurrencyOf is how many requests the plugin says each of its accounts
 // takes at once, agentferry's own field: the auth hook's maxConcurrency, else
 // package.json's magpie.maxConcurrency. A whole number over 0, else none
@@ -3250,18 +3426,27 @@ function tiersOf(v) {
 // typed are the option values the editor's form holds for a provider whose
 // list the user fetches (Fetch models), before a Save, by provider id:
 // its models hooks read them in place of the saved ones (withTyped).
-async function providers({ proxies, off, only, with: also, ask, refresh, typed } = {}, signal) {
+async function providers({ proxies, off, only, with: also, ask, refresh, typed, local } = {}, signal) {
   const stored = readAuth()
   // a provider switched off in agentferry is asked nothing: its models hook
   // (and the sign-in renewal before it) would reach its vendor. It is
   // told as fallen back and quiet, so agentferry keeps the list it had. So is
-  // one that acts only when asked (agentferry puts it in off), and, when only
+  // one that acts only when asked (agentferry names it in local) whose plugin
+  // can't make its list of what it keeps (listsLocally), and, when only
   // names the plugins to ask (one just installed or updated), one of
   // another plugin, unless with names it (the changed plugin served it
   // last) or ask does (signed in just now).
   const asked = new Set([...(Array.isArray(ask) ? ask : []), ...(Array.isArray(also) ? also : [])])
+  // the providers that act only when asked, in a listing agentferry began
+  // itself: one whose plugin makes its list of what it keeps is asked
+  // that list alone, so an update's new capabilities (agy-tui's PDF
+  // input) reach agentferry without the vendor being asked (#10574). One
+  // with no account has nothing kept to make it of.
+  const fromKept = new Set(Array.isArray(local) ? local : [])
   const quietOf = (id, spec) =>
-    off?.includes?.(id) || (Array.isArray(only) && !only.includes(spec) && !asked.has(id))
+    off?.includes?.(id) ||
+    (fromKept.has(id) && (!listsLocally(id) || accountsOf(stored, id).length === 0)) ||
+    (Array.isArray(only) && !only.includes(spec) && !asked.has(id))
   // the providers the user refreshes the list of (Fetch models, Refresh,
   // agentferry sync): their models hooks are told refresh, so one that keeps
   // its list and asks its vendor again only when told (Antigravity's)
@@ -3286,18 +3471,47 @@ async function providers({ proxies, off, only, with: also, ask, refresh, typed }
     // the form's unsaved options, for a provider the user fetches the list
     // of: an info built with them is no request's, so none is kept
     const values = refreshing.has(id) ? typedOf(typed?.[id]) : null
-    const keep = values ? () => {} : keepInfo
+    // nor is one made of what the plugin keeps that had nothing kept: a
+    // request builds its own, as it would have
+    const keep = values ? () => {} : fromKept.has(id) ? (k, q, g) => q.fellBack || keepInfo(k, q, g) : keepInfo
     const [p, own] = await withTyped(id, values, () => Promise.all([
-      via.run(through(), () => info(id, undefined, false, listWait, false, signal, refreshing.has(id))).then((q) => (keep(keys[0] ?? id, q, gens.get(keys[0] ?? id)), q)),
+      via.run(through(), () => info(id, undefined, false, listWait, false, signal, refreshing.has(id), fromKept.has(id))).then((q) => (keep(keys[0] ?? id, q, gens.get(keys[0] ?? id)), q)),
       // each account's own models, as the built-ins read each account's: a
       // plan may serve fewer, or others, than the first account's. One that
       // can't be read is taken to have them all, or the ones it was last
       // told to have, as a built-in account whose fetch failed keeps its own.
-      Promise.all(keys.slice(1).map((k) => via.run(through(k), () => info(id, k, true, listWait, false, signal, refreshing.has(id))).then((q) => (keep(k, q, gens.get(k)), q)).catch((e) => ({ failed: true, listError: e?.message ?? String(e) })))),
+      Promise.all(keys.slice(1).map((k) => via.run(through(k), () => info(id, k, true, listWait, false, signal, refreshing.has(id), fromKept.has(id))).then((q) => (keep(k, q, gens.get(k)), q)).catch((e) => ({ failed: true, listError: e?.message ?? String(e) })))),
     ]))
-    return rowOf(id, a, keys, stored, p, own)
+    // models hooks may backfill account metadata (email, plan) via
+    // client.auth.set during listing: read fresh auth so the returned
+    // account rows carry what the hook just saved.
+    const fresh = readAuth()
+    const current = { ...stored }
+    for (const k of keys) if (fresh[k]) current[k] = fresh[k]
+    const r = rowOf(id, a, keys, current, p, own)
+    // a list made of what is kept that has nothing kept to make it of
+    // tells nothing: agentferry keeps what was told last, each account's
+    // state with it, as for a provider asked nothing
+    return fromKept.has(id) && r.fellBack ? { ...r, quiet: true } : r
   }
   return Promise.all([...auths()].map(row))
+}
+
+// listsLocally is whether the plugin serving provider id makes its list
+// of what it keeps on this computer when its models hook is told local:
+// true (provider.localModels), asking neither its vendor nor the vendor's
+// CLI. A provider that acts only when asked is asked that way in a
+// listing agentferry begins itself; one whose plugin doesn't say so is asked
+// nothing, as its hook may ask the vendor (an Antigravity account was
+// banned with nothing but agentferry's own asks).
+function listsLocally(id) {
+  const server = auths().get(id)?.spec
+  return hooks.some((h) => {
+    const ph = h.hooks.provider
+    if (ph?.id !== id || typeof ph.models !== "function") return false
+    if (server && h.spec !== server && signsIn(h.spec).includes(id)) return false
+    return ph.localModels === true
+  })
 }
 
 // rowOf is the providers row of id (registered as a), its accounts keys
@@ -3320,6 +3534,9 @@ function rowOf(id, a, keys, stored, p, own) {
     npm: p.npm ?? "",
     api: p.api ?? "",
     website: p.website ?? "",
+    // where its API keys are made: the auth hook's keysUrl, else its
+    // config's (keysUrlOf)
+    keysUrl: keysUrlOf(a.auth.keysUrl) || p.keysUrl || "",
     methods: methods(a.auth),
     single: a.auth.single === true,
     // its accounts can be brought in from a file (auth.import), and which
@@ -3349,6 +3566,8 @@ function rowOf(id, a, keys, stored, p, own) {
     searches: p.searches === true,
     deferredTools: p.deferredTools === true,
     passthrough: p.passthrough === true,
+    compaction: p.compaction === true,
+    seals: p.seals === true,
     maxConcurrency: concurrencyOf(a),
     maxAccounts: atOnceOf(a),
     signedIn: keys.length > 0,
@@ -3360,6 +3579,7 @@ function rowOf(id, a, keys, stored, p, own) {
       key: k,
       type: stored[k]?.type ?? "",
       accountId: whoOf(stored[k]),
+      plan: planOf(stored[k]),
       hint: hintOf(stored[k]),
       models: own.length === 0 ? undefined : i === 0 ? ids(p) : own[i - 1]?.models ? ids(own[i - 1]) : undefined,
       fellBack: i === 0 ? !!p.fellBack : !!(own[i - 1]?.fellBack || own[i - 1]?.failed),
@@ -3374,6 +3594,9 @@ function rowOf(id, a, keys, stored, p, own) {
         url: m.api?.url ?? "",
         apiId: m.api?.id ?? m.id,
         context: m.limit?.context ?? 0,
+        // the longest window the vendor offers above context when asked for
+        // (MiniMax Code's DeepSeek-Flash: 400K default, 1M at higher usage)
+        maxContext: Number.isSafeInteger(m.maxContext) && m.maxContext > 0 ? m.maxContext : 0,
         input: m.limit?.input ?? 0,
         output: m.limit?.output ?? 0,
         reasoning: !!m.capabilities?.reasoning,
@@ -3391,6 +3614,7 @@ function rowOf(id, a, keys, stored, p, own) {
         released: m.release_date ?? "",
         cost: m.cost,
         variants: Object.keys(m.variants ?? {}),
+        agentsV1: m.multiAgentVersion === "v1",
         free: m.free === true,
         // what a request costs of the plan's credits, as a multiple,
         // and before a discount running now (Qoder's price_factor)
@@ -3475,15 +3699,17 @@ function validate(provider, index, key, value) {
 // sign-in is that account.
 async function save(provider, key, result, inputs, apiKey, method, again = "") {
   const id = result.provider ?? provider
-  if (id !== provider) key = freshKey(id)
+  if (id !== provider) key = null
+  let info
   if ("refresh" in result) {
     const { type: _t, provider: _p, refresh, access, expires, ...extra } = result
-    await setAuth(key, { type: "oauth", refresh, access, expires, ...extra })
+    info = { type: "oauth", refresh, access, expires, ...extra }
   } else if ("key" in result || apiKey) {
     const md = { ...plainAnswers(provider, method, inputs), ...(result.metadata ?? {}) }
-    await setAuth(key, { type: "api", key: result.key ?? apiKey, ...(Object.keys(md).length ? { metadata: md } : {}) })
+    info = { type: "api", key: result.key ?? apiKey, ...(Object.keys(md).length ? { metadata: md } : {}) }
   }
-  return { provider: id, account: await settle(id, key, id === provider ? again : "") }
+  if (key !== null) await setAuth(key, info)
+  return { provider: id, account: await settle(id, key, id === provider ? again : "", key === null ? info : undefined) }
 }
 
 // plainAnswers are the answers to an "api" method's questions that the
@@ -3515,8 +3741,6 @@ function signInKey(provider, account) {
   return account && account !== "new" && providerOf(account) === provider ? account : freshKey(provider)
 }
 
-let nextSession = 1
-
 // A sign-in goes through the proxy its subscription's requests will (proxy,
 // as fetch's: "", "direct" or its URL), so the vendor sees the account
 // come from one place from its first request on (#1663): authorize and the
@@ -3532,7 +3756,12 @@ let nextSession = 1
 // again is the account a sign-in is started for from its row ("Sign in
 // again", `agentferry plugin login --account`): the sign-in still goes to a new
 // account (account "new"), and settle keeps it there only when it is that
-// account.
+// account. Its plugin is handed a copy of that account's saved sign-in
+// (agentferry's own field, which OpenCode doesn't give: authorize(inputs,
+// { signal, account })), so a method may change one thing of it and keep
+// the rest: Loomy's web session for its check-in, which went stale on its
+// own while the gateway session it chats with still worked, had no way in
+// but a whole new sign-in by SMS (plugins#2764).
 async function authorize({ provider, method, inputs, account, again, proxy }, signal) {
   const m = authOf(provider).methods[method]
   if (!m) throw new Error(`no sign-in method ${method} for ${provider}`)
@@ -3543,7 +3772,7 @@ async function authorize({ provider, method, inputs, account, again, proxy }, si
   // auth login) calls, and a plugin told so asks its questions on the
   // terminal, agentferry's stdin here (opencode-antigravity-auth waited on its
   // "Project ID" prompt, the sign-in never starting)
-  const a = await signingIn(signal, proxy ?? "", provider, key, () => m.authorize(m.prompts?.length ? inputs ?? {} : undefined, { signal }))
+  const a = await signingIn(signal, proxy ?? "", provider, key, () => m.authorize(m.prompts?.length ? inputs ?? {} : undefined, signInCtx(provider, again, signal)))
   if (signal?.aborted) throw abortedSignIn()
   // a plugin that can't start the sign-in may say why as an api method's
   // authorize does ({ type: "failed", error }) rather than throw; with no
@@ -3552,12 +3781,32 @@ async function authorize({ provider, method, inputs, account, again, proxy }, si
   // (plugins#658)
   if (a?.type === "failed") return failed(a)
   if (typeof a?.callback !== "function") return { ok: false, error: `${provider}'s sign-in gave nothing to finish it with` }
-  const session = String(nextSession++)
-  sessions.set(session, { provider, key, a, inputs, proxy: proxy ?? "", again: againOf(provider, again) })
+  // A late callback or cancel must never reach a new host's first session.
+  const session = randomUUID()
+  const parallel = m.parallel === true && a.method === "code" && account === "new" && authOf(provider).single !== true
+  sessions.set(session, { provider, key, a, parallel, proxy: proxy ?? "", again: againOf(provider, again) })
   // opened (not OpenCode's) is a page the plugin's own CLI opened already:
   // Grok Build's `grok login` opens it on macOS and Windows, and agentferry's
   // opening it too showed it twice (andyfmyth on X)
-  return { ok: true, session, url: a.url ?? "", instructions: a.instructions ?? "", method: a.method, opened: a.opened === true }
+  return { ok: true, session, parallel, url: a.url ?? "", instructions: a.instructions ?? "", method: a.method, opened: a.opened === true }
+}
+
+// The user left before pasting a code. A callback already in flight owns
+// its session and receives cancellation through its own signal.
+async function cancelAuthorization({ session }) {
+  const s = sessions.get(session)
+  if (!s) return
+  sessions.delete(session)
+  if (typeof s.a.cancel === "function") await s.a.cancel()
+}
+
+// signInCtx is what a plugin's authorize is handed beside its inputs: the
+// signal, and for a sign-in again (again) a copy of that account's saved
+// sign-in, never another account's or another provider's.
+function signInCtx(provider, again, signal) {
+  const was = againOf(provider, again)
+  const account = was ? authCopy(was) : undefined
+  return { signal, ...(account ? { account } : {}) }
 }
 
 // failed is a sign-in's failure, with why, where the plugin tells it
@@ -3587,7 +3836,7 @@ async function callback({ session, code }, signal) {
   if (!r || r.type !== "success") return failed(r)
   const kept = keptAs(r)
   if (!kept) return { ok: false, error: `${s.provider}'s sign-in gave nothing to keep` }
-  return { ok: true, ...(await save(s.provider, s.key, kept, undefined, undefined, undefined, s.again)) }
+  return { ok: true, ...(await save(s.provider, s.parallel ? null : s.key, kept, undefined, undefined, undefined, s.again)) }
 }
 
 // keptAs is an OAuth callback's success r as save keeps it. save keeps an
@@ -3633,9 +3882,11 @@ function importOf(auth) {
 // container above all, gets it from agentferry's sign-in rather than a shell:
 //   auth.cli.name: the CLI, as the sign-in names it ("Installing {name}…").
 //   auth.cli.installed(): whether it is on this machine now.
-//   auth.cli.install({ signal }): installs it, resolving once it is there;
-//     agentferry's sign-in starts this when installed() is false, then asks
-//     the method's authorize.
+//   auth.cli.install({ signal, progress }): installs it, resolving once it
+//     is there; agentferry's sign-in starts this when installed() is false,
+//     then asks the method's authorize. progress(done, total) says how
+//     many bytes of how many (0 when unknown) it has downloaded, which
+//     the sign-in shows.
 //   auth.cli.manual: how a person installs it, told when install fails.
 function cliOf(auth) {
   const c = auth?.cli
@@ -3657,13 +3908,66 @@ async function cliInstalled({ provider }) {
 }
 
 // installCli runs the plugin's installer through the proxy the
-// subscription's requests take (#1663), ended when agentferry gives it up
+// subscription's requests take (#1663), ended when agentferry gives it up.
+// What it says of its download goes to agentferry as {event: "cliProgress",
+// provider, done, total}, four times a second at most, its newest count
+// always, before the install's answer.
 async function installCli({ provider, proxy }, signal) {
   const c = cliHook(provider)
-  const step = via.run(proxy ?? "", () => c.install({ signal }))
-  await (signal ? bounded(Promise.resolve(step), signal) : step)
+  const progress = cliProgressTo(provider, signal)
+  const step = via.run(proxy ?? "", () => c.install({ signal, progress }))
+  try {
+    await (signal ? bounded(Promise.resolve(step), signal) : step)
+  } finally {
+    progress.end()
+  }
   if (signal?.aborted) throw new DOMException("the install was cancelled", "AbortError")
   return null
+}
+
+const cliProgressEvery = 250
+
+// cliProgressTo is the progress(done, total) an install is handed: each
+// count goes to agentferry at once, or, within a quarter second of the last
+// one sent, once that quarter second is up, so the newest count always
+// gets there even when the download stalls after it. end() sends what is
+// still held and stops it.
+function cliProgressTo(provider, signal) {
+  let last = 0
+  let sent = -1
+  let held = null
+  let timer = null
+  let ended = false
+  const flush = () => {
+    timer = null
+    if (!held || ended || signal?.aborted) return
+    const [done, total] = held
+    held = null
+    last = Date.now()
+    sent = done
+    send({ event: "cliProgress", provider, done, total })
+  }
+  const tell = (done, total) => {
+    if (ended || signal?.aborted) return
+    const d = Number(done)
+    const n = Number(total)
+    if (!Number.isFinite(d) || d < 0) return
+    held = [Math.floor(d), Number.isFinite(n) && n > 0 ? Math.floor(n) : 0]
+    if (held[0] === sent) {
+      held = null
+      return
+    }
+    if (timer) return
+    const wait = last + cliProgressEvery - Date.now()
+    if (wait <= 0) flush()
+    else timer = setTimeout(flush, wait)
+  }
+  tell.end = () => {
+    if (timer) clearTimeout(timer)
+    flush()
+    ended = true
+  }
+  return tell
 }
 
 async function importFiles({ provider, texts, proxy }, signal) {
@@ -3686,7 +3990,7 @@ async function importFiles({ provider, texts, proxy }, signal) {
       continue
     }
     const had = new Set(accountsOf(readAuth(), r.provider ?? provider))
-    const saved = await save(provider, signInKey(provider), kept)
+    const saved = await save(provider, a.single === true ? signInKey(provider) : null, kept)
     results.push({ status: had.has(saved.account) ? "updated" : "added", user, ...saved })
   }
   return { results }
@@ -3702,7 +4006,7 @@ async function apiKey({ provider, method, inputs, key, account, again, proxy }, 
     await setAuth(at, { type: "api", key, ...md })
     return { ok: true, provider, account: await settle(provider, at, to) }
   }
-  const r = await signingIn(signal, proxy ?? "", provider, at, () => m.authorize(inputs ?? {}, { signal }))
+  const r = await signingIn(signal, proxy ?? "", provider, at, () => m.authorize(inputs ?? {}, signInCtx(provider, again, signal)))
   if (signal?.aborted) throw abortedSignIn()
   if (!r || r.type !== "success") return failed(r)
   // nothing to keep: no key typed, and the plugin's authorize gave none
@@ -3935,6 +4239,23 @@ function changed(now, was) {
   return !now || secretOf(now) !== secretOf(was) || now.access !== was.access
 }
 
+// authNow is plugin-auth.json's sign-ins as the file holds them now, for
+// a renewal to start from: read past authSeen, a read refused for a moment
+// waited out (readFileSteadyAsync). It throws when the file can't be read,
+// or doesn't parse: the last good read, or the .bak, can be a sign-in older
+// than one another host renewed and saved since, and its refresh token
+// spent already; a vendor that spends one once revoked the whole sign-in
+// when it came again (five WorkBuddy accounts at once, plugins#2156). Not
+// renewed then, the sign-in goes on as it is, and is renewed on a later
+// try.
+async function authNow() {
+  const buf = await readFileSteadyAsync(authPath)
+  if (buf === null) return {}
+  const v = parseAuth(buf.toString("utf8"))
+  if (!v) throw new Error(`plugin-auth.json can't be read (${describeBad(buf)}); not renewed now, so no refresh token is spent twice`)
+  return v
+}
+
 // A plugin that renews a sign-in itself, inside a request (WorkBuddy's
 // renewal before a request once its token is a day old, its renewal after
 // a 401), spent the refresh token outside the lock above: two hosts of one
@@ -3944,9 +4265,11 @@ function changed(now, was) {
 // was killed two seconds in, the vendor having spent the old token and the
 // new one never saved. So the plugin is offered client.auth.lock({path:
 // {id}}, fn): fn(stored) runs holding the account's renewal lock, stored
-// being the sign-in as plugin-auth.json holds it now (read past authSeen),
-// so a token another host renewed and saved meanwhile is taken rather than
-// spent again. What fn saves (auth.set) is saved before the lock is let go.
+// being the sign-in as plugin-auth.json holds it now (authNow), so a token
+// another host renewed and saved meanwhile is taken rather than spent
+// again. When the file can't be read as it is now, fn isn't run and the
+// lock throws: a plugin renews nothing then. What fn saves (auth.set) is
+// saved before the lock is let go.
 // It counts as a renewal while it runs: the host doesn't exit, nor agentferry
 // kill it, in the middle of one. Called again for the same account within
 // fn, or from agentferry's own renewal (auth.refresh, which holds the lock
@@ -3956,24 +4279,17 @@ const renewHeld = new AsyncLocalStorage() // the accounts whose lock is held her
 const heldWith = (key) => new Set([...(renewHeld.getStore() ?? []), key])
 
 async function underRenewLock(key, fn) {
-  const stored = () => {
-    let all
-    try {
-      all = readAuthState().all
-    } catch {
-      // refused for a moment: the last good read, this host's writes in it
-      all = readAuth()
-    }
-    const v = all[key]
+  const stored = async () => {
+    const v = (await authNow())[key]
     return v === undefined ? undefined : structuredClone(v)
   }
-  if (renewHeld.getStore()?.has(key)) return fn(stored())
+  if (renewHeld.getStore()?.has(key)) return fn(await stored())
   const unlock = await lockRenew(key)
   pending++
   renewLocking++
   tellRenewing()
   try {
-    return await renewHeld.run(heldWith(key), () => fn(stored()))
+    return await renewHeld.run(heldWith(key), async () => fn(await stored()))
   } finally {
     unlock()
     renewLocking--
@@ -4004,8 +4320,16 @@ function renewedWhose(provider) {
 
 async function renewLocked(provider, key, a, was) {
   // read past authSeen: another host renewed it while this one waited,
-  // and its token stands
-  const now = readAuthState().all[key]
+  // and its token stands. A file that can't be read now isn't renewed
+  // from (authNow): the last good read or the .bak can hold a spent token.
+  let now
+  try {
+    now = (await authNow())[key]
+  } catch (e) {
+    failedRenewal(key, was, false, String(e?.message ?? e))
+    send({ event: "log", level: "warn", message: `${renewedWhose(provider)}: ${e?.message ?? e}; the sign-in is kept and renewed on a later try` })
+    return
+  }
   if (changed(now, was)) {
     unrenewed.delete(key)
     forgetAccount(key)
@@ -4129,7 +4453,8 @@ async function load({ provider, account, proxy }) {
 //       account may spend),
 //     windows?: [{ name, used (percent, 0–100; left out: the plugin didn't
 //       say, which is no share and not 0%), resetsAt? (ISO or ms),
-//       resetSecs?, display?, amount? / limit? / unit? (the window's own
+//       startsAt? (ISO or ms: when the window began, for the mark of the
+//       time gone by on its meter), resetSecs?, display?, amount? / limit? / unit? (the window's own
 //       count, when it counts in amounts: amount of limit used, in unit,
 //       "credits"), span? (seconds the window runs), model? (a
 //       word in the ids of the only models it counts), models? / notModels?
@@ -4165,7 +4490,7 @@ async function load({ provider, account, proxy }) {
 //       position the vendor names, beside the fill or alone; display
 //       only, #9314) }],
 //     signIn?: "expired" | "kept" | "renewed" (what the read means for the
-//       account's sign-in, as a model request's X-AgentFerry-Sign-In says;
+//       account's sign-in, as a model request's X-Agentferry-Sign-In says;
 //       without it an error saying to sign in again marks the account and
 //       a clean read clears it)
 //   }
@@ -4215,6 +4540,7 @@ async function usageOf(provider, account, signal, printOnly = false, asked = fal
   const ids = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : [])
   return {
     ...(u.notRead === true ? { notRead: true } : {}),
+    ...(u.kind === "subscription" || u.kind === "plan" || u.kind === "balance" ? { kind: u.kind } : {}),
     plan: text(u.plan),
     until: when(u.until),
     renew: u.renew === "auto" || u.renew === "off" ? u.renew : "",
@@ -4239,6 +4565,7 @@ async function usageOf(provider, account, signal, printOnly = false, asked = fal
       name: text(w?.name),
       used: w?.used == null ? null : Math.max(0, num(w?.used)), // past 100 when overspent; null: not said
       resetsAt: when(w?.resetsAt),
+      startsAt: when(w?.startsAt),
       resetSecs: Math.max(0, Math.round(num(w?.resetSecs))),
       display: text(w?.display),
       amount: Math.max(0, num(w?.amount)),
@@ -4658,6 +4985,7 @@ const handlers = {
   prompt: async (p) => ({ prompt: await nextPrompt(p.provider, p.method, p.inputs ?? {}) }),
   validate: (p) => ({ error: validate(p.provider, p.method, p.key, p.value) }),
   authorize,
+  cancelAuthorization,
   callback,
   tool: runTool,
   search: runSearch,

@@ -47,7 +47,7 @@ const sessionReadsUsage = "usage: agentferry sessions read [on|off all|<agent>..
 const notAskedLine = "agentferry reads no agent's session history until you allow it: agentferry sessions read on all (or on <agent>…), or the Sessions page"
 
 // sessionReadsTo: `agentferry sessions read` — which agents' session history
-// agentferry may read, as the Sessions page's consent and Settings › Privacy
+// agentferry may read, as the Sessions page's consent and Settings › Privacy & Security
 // set it; `read on|off all|<agent>…` changes it. "all" is every agent,
 // those found later too.
 func sessionReadsTo(w io.Writer, args []string) error {

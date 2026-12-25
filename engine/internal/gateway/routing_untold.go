@@ -7,9 +7,9 @@ import (
 )
 
 // A reply tells the agent on this computer how agentferry routed it: which of
-// the user's providers answered (X-AgentFerry-Provider), which model of it
-// (X-AgentFerry-Model, a group's member or a fallback's; #822), and when a
-// subscription out of quota is back (X-AgentFerry-Resets-At). A caller the
+// the user's providers answered (X-Agentferry-Provider), which model of it
+// (X-Agentferry-Model, a group's member or a fallback's; #822), and when a
+// subscription out of quota is back (X-Agentferry-Resets-At). A caller the
 // gateway is shared with is told none of it: one with a gateway key, or
 // from another computer (the LAN, Tailscale, a tunnel, a share). It was
 // given models to use, not a view of the owner's subscriptions, and a key
@@ -17,7 +17,8 @@ import (
 // and member stood behind it (an X user sharing agentferry asked how to take
 // the headers off). Another agentferry is still told: its Remote agentferry
 // provider reads them to rest the model that refused (answeredThere), as
-// it reads the tier it was sent at (stampTier). Its User-Agent says so,
+// it reads the tier it was sent at (stampTier), and its Routing page the
+// route the request is in here (routeHeader). Its User-Agent says so,
 // which a key's holder can claim too, so the headers keep a request's
 // key from no one who sets out to read them; the default is that nobody
 // is shown them by accident.
@@ -31,7 +32,7 @@ import (
 // model; who pays for it is the owner's (the X user who asked about the
 // headers didn't want a remote caller to see account information).
 var (
-	routingNotes = []string{providerHeader, modelHeader, resetsHeader}
+	routingNotes = []string{providerHeader, modelHeader, resetsHeader, routeHeader}
 	ownerNotes   = []string{"Openai-Organization", "Openai-Project", "Anthropic-Organization-Id", "Chatgpt-Account-Id"}
 	untoldNotes  = append(append([]string{}, routingNotes...), ownerNotes...)
 )

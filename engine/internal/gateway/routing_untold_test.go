@@ -12,8 +12,8 @@ import (
 
 // A caller the gateway is shared with (a gateway key, from the LAN or
 // through Tailscale Serve) isn't told which of the owner's providers and
-// models answered: no reply to it carries X-AgentFerry-Provider or
-// X-AgentFerry-Model, whole or streamed, on any route (an X user sharing
+// models answered: no reply to it carries X-Agentferry-Provider or
+// X-Agentferry-Model, whole or streamed, on any route (an X user sharing
 // agentferry asked to take them off). Nor the vendor's names for the owner's
 // organization or account, which the native route would hand on. An
 // agent on this computer with no key is still told all of it (#822), and

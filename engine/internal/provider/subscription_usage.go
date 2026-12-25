@@ -133,6 +133,17 @@ type QuotaWindow struct {
 	Span  time.Duration `json:"-"`
 	Model string        `json:"-"`
 	Aside bool          `json:"aside,omitempty"`
+	// part is what the whole window is of the plan's month (1), as the
+	// vendor's docs tell it, on a plan whose usage gives percents only
+	// (OpenCode Go's 5 hours, 20% of the month): ShortRatio weighs the
+	// windows by it. Zero when not told.
+	part float64
+	// Apart is set on a window whose money is not the card's Balance,
+	// though it is in the same currency: Vercel's Token Pass, in dollars
+	// beside the team's AI Gateway credits (readVercelPass). Its left is
+	// never taken for the balance told twice (BalanceRepeated, and
+	// balanceRepeated in plugins/usage/page.js).
+	Apart bool `json:"apart,omitempty"`
 	// Group is set on a custom provider's quota group (quota_groups.go),
 	// and AlertAt on one with an alert share of its own, which the usage
 	// alert tells it at in place of Settings' (dueAlerts).
@@ -194,10 +205,28 @@ type QuotaWindow struct {
 	// isn't told, why (Spend*). Neither on any other window.
 	Spend    *WindowSpend `json:"spend,omitempty"`
 	SpendWhy string       `json:"spendWhy,omitempty"`
-	// StartsAt is when the window began (Bounds), for the GUI only
-	// (WithWindowStarts): with ResetsAt it places an even pace through the
-	// window, which the card's Pace number is measured from (fflake33).
+	// StartsAt is when the window began, as a plugin says (startsAt) or,
+	// for the GUI only, from its bounds (Bounds, WithWindowStarts): with
+	// ResetsAt it places an even pace through the window, which the card's
+	// Pace number is measured from (fflake33).
 	StartsAt *time.Time `json:"startsAt,omitempty"`
+	// Rolls is a window whose use comes back bit by bit, not all at once at
+	// a reset: ResetsAt is then only when the next bit does (Synthetic's
+	// nextRegenAt and nextTickAt). It has no start, so no share of its time
+	// is ever gone by: nothing measures a pace by it (Pace,
+	// WithWindowStarts). Kept with the reading, as Span isn't.
+	Rolls bool `json:"rolls,omitempty"`
+	// AheadUntil is set on a window more of which is used than an even pace
+	// through it would have used by now, until time has caught up with
+	// what was used (aheadWindows): an account whose user keeps the window
+	// to its pace is held till then (cap_pace.go).
+	AheadUntil *time.Time `json:"aheadUntil,omitempty"`
+	// CanPace is, for the GUI only (WithWindowStarts), set on a window its
+	// user can keep to its pace: one with a limit, whose length is known,
+	// though it may not have begun, and whose reset doesn't slide.
+	CanPace bool      `json:"canPace,omitempty"`
+	pace    paceLine  // the even pace it was judged by, zero for none
+	pacedAt time.Time // when it was read, as far as that goes
 	// Period is, for the GUI only (WithWindowPeriods), how long the window
 	// runs in seconds, as agentferry knows it (Length): the Usage table puts
 	// a window in the column of its length, whatever its name (LotusDecoder
@@ -257,8 +286,13 @@ type SubscriptionQuota struct {
 	Windows   []QuotaWindow `json:"windows"`
 	// Models is, for the GUI only (WithModelScope), what a window's
 	// ForModels are out of: the models the account is listed with.
-	Models  []string `json:"models,omitempty"`
-	Balance string   `json:"balance,omitempty"` // what is left on an API key, instead of windows
+	Models []string `json:"models,omitempty"`
+	// FreeModels is, for the GUI only (WithModelScope), those of Models
+	// that cost nothing on this provider (Provider.FreeModels): a Routing
+	// seat whose card's windows all exclude the model can tell "free ·
+	// costs nothing" from an unknown allowance.
+	FreeModels []string `json:"freeModels,omitempty"`
+	Balance    string   `json:"balance,omitempty"` // what is left on an API key, instead of windows
 	// BalanceParts are the Balance's amounts each apart, when the balance
 	// field the user wrote has several or a percent (cardParts)
 	BalanceParts []BalancePart `json:"balanceParts,omitempty"`
@@ -365,8 +399,9 @@ type SubscriptionQuota struct {
 	// "All N accounts" strip counts it. Never cached, added as the page
 	// asks.
 	Off bool `json:"off,omitempty"`
-	// Kind is the card's kind as another agentferry is told it (CachedCards):
-	// subscription, plan or balance; "" here.
+	// Kind is the card's kind as another agentferry is told it (CachedCards) or
+	// as a plugin's auth.usage declared it (#10794): subscription, plan or
+	// balance; "" defaults to the bucket's own kind.
 	Kind string `json:"kind,omitempty"`
 	// Actions are the buttons a plugin's card names (auth.usage's
 	// actions), each run by the plugin on the user's click
@@ -392,6 +427,10 @@ type SubscriptionQuota struct {
 	// handed out, never cached.
 	Alias string `json:"alias,omitempty"`
 	Seat  string `json:"seat,omitempty"`
+	// Wallet is the plugin provider (PluginProvider) whose vendor bills
+	// this account's wallet past its plan (WalletPastPlan), for the card's
+	// Use wallet balance switch (SetSpendsWallet); "" for any other.
+	Wallet string `json:"wallet,omitempty"`
 	// Named is set when Alias is the user's own name (AccountNames), not
 	// the plugin's name for the account (PluginUserOf, a masked phone) or
 	// Seat: the GUI's Hide accounts keeps the user's own name in sight
@@ -403,6 +442,10 @@ type SubscriptionQuota struct {
 	// by the key's name now (KeyShownOf), a rename before the next read
 	// too (quentin_hsu on X). "" on any other card.
 	Key string `json:"key,omitempty"`
+	// SignInKey is, on a card read with a key's own sign-in (the Qwen AI
+	// platform's, qianwen_plan.go), that key's id: signing in again from
+	// the card signs that key in, not the provider. "" on any other card.
+	SignInKey string `json:"signInKey,omitempty"`
 	// GatewayKey is set on the card of a gateway key a remote agentferry gave
 	// this computer (#1547, remote_key_limits.go): the limit that agentferry
 	// holds the key to, beside the windows that show it.
@@ -614,7 +657,7 @@ func SubscriptionUsageReading() bool {
 // visibleQuotas drops accounts removed from agentferry since the last refresh.
 func visibleQuotas(all []SubscriptionQuota) []SubscriptionQuota {
 	hidden := map[string]bool{}
-	for _, p := range load().Providers {
+	for _, p := range storedFile().Providers {
 		hidden[p.ID] = p.Hidden || p.Off // switched off: not asked either
 	}
 	var chosen map[string]map[string]bool
@@ -736,12 +779,15 @@ func fetchSubscriptionUsage(ctx context.Context) []SubscriptionQuota {
 	}
 	ctx, _ = quotaReading(ctx)
 	// read for every card's caller alike, or for the one card ctx reads
-	// again (RefreshUsage), as long as a refresh of them all would be
-	ctx0, cancel := context.WithTimeout(context.WithoutCancel(ctx), subscriptionTimeout)
+	// again (RefreshUsage), as long as a refresh of them all would be:
+	// subscriptionTimeout, not counting the time a read waits its turn
+	// (usageReadsAtOnce), so 400 accounts read six at a time each get
+	// their full time
+	ctx0, cancel := withQueueDeadline(ctx, subscriptionTimeout, usageQueueLongest)
 	defer cancel()
 	// each account asked through its own proxy, if it has one (#237)
 	proxies := map[string]string{}
-	for _, p := range load().Providers {
+	for _, p := range storedFile().Providers {
 		proxies[p.ID] = p.Proxy
 	}
 	via := func(id string) context.Context { return netproxy.With(ctx0, proxies[id]) }
@@ -749,12 +795,12 @@ func fetchSubscriptionUsage(ctx context.Context) []SubscriptionQuota {
 	// and loginQuota ask each so)
 	viaLogin := func(id, user string) context.Context { return ViaLogin(ctx0, id, user) }
 	hidden := map[string]bool{}
-	for _, p := range load().Providers {
+	for _, p := range storedFile().Providers {
 		hidden[p.ID] = p.Hidden || p.Off // switched off: not asked either
 	}
 	if r, ok := refreshing(ctx); ok {
 		// one card read again: the others not asked
-		for _, p := range load().Providers {
+		for _, p := range storedFile().Providers {
 			hidden[p.ID] = hidden[p.ID] || p.ID != r.provider
 		}
 		for _, id := range []string{"claude", "cursor", "grok", "codex", "copilot", "kiro", "zcode", wbCN.id, wbAI.id, CommandCodePlanID, "qoder", QoderCNID, "zed", "devin", "factory", MiMoID, ChatGPTAPIID, "gemini", "antigravity"} {
@@ -851,7 +897,9 @@ func fetchSubscriptionUsage(ctx context.Context) []SubscriptionQuota {
 	fetches = append(fetches, agyCardFetches(ctx, via, hidden)...)
 	fetches = append(fetches, agyTUICardFetches(ctx, via, hidden)...)
 	// each fetch keeps what it read (keepLast) itself: an account's
-	// reading, shared with LoginUsage, is kept once
+	// reading, shared with LoginUsage, is kept once. Every fetch starts
+	// at once, in its own place in out; an account's read waits there
+	// for a slot of its vendor's (takeUsageSlot)
 	out := make([]SubscriptionQuota, len(fetches))
 	var wg sync.WaitGroup
 	for i, f := range fetches {
@@ -981,6 +1029,7 @@ var claudeUsage struct {
 }
 
 type claudeUsageEntry struct {
+	signIn   uint64 // a refusal belongs to the sign-in the read started under
 	at       time.Time
 	ws       []QuotaWindow
 	heard    time.Time     // when Claude Code last told it, answering
@@ -993,6 +1042,38 @@ type claudeUsageEntry struct {
 	// statuses is each window's status Claude Code told, by kind: a new map
 	// each telling, never written to in place (KeptClaudeLimits)
 	statuses map[string]claudeStatusTold
+}
+
+// A new sign-in retires the old one's /usage refusal, even one on
+// its way back. The allowance and the floor between reads still stand.
+func forgetClaudeUsageRefusal(user string) {
+	key := strings.ToLower(user)
+	claudeUsage.Lock()
+	defer claudeUsage.Unlock()
+	if e, ok := claudeUsage.m[key]; ok {
+		e.signIn++
+		if e.err != nil && (signInGone.MatchString(e.err.Error()) || ClaudeSignInRequired(e.err.Error())) {
+			e.err = nil
+		}
+		claudeUsage.m[key] = e
+	}
+}
+
+// withoutRun answers from the current account when no /usage was due
+// or the one just run belonged to its previous sign-in.
+func (e claudeUsageEntry) withoutRun(user string, active bool, now time.Time) ([]QuotaWindow, error) {
+	switch {
+	case e.err != nil && !(claudeHeardStands(e, user, now) && !claudeDenied(e.err.Error())):
+		return []QuotaWindow{}, e.err
+	case e.ws != nil:
+		return e.windows(now), nil
+	case active:
+		return []QuotaWindow{}, errClaudeNotAsked
+	case claudeTokenAccount(user):
+		return []QuotaWindow{}, errClaudeSetupToken
+	default:
+		return []QuotaWindow{}, errClaudeSaved
+	}
 }
 
 // windows is what e keeps as of now, partial where /usage never read it.
@@ -1223,7 +1304,7 @@ func claudeWindows(ctx context.Context, user string, active bool) ([]QuotaWindow
 	now := time.Now()
 	asked := claudeAskGeneration.Load()
 	c.Lock()
-	e, ok := c.m[key]
+	e := c.m[key]
 	c.Unlock()
 	// the account Claude Code is on is read sooner near out
 	// (claudeWaitOf), and at once once Claude Code was refused for its
@@ -1256,7 +1337,7 @@ func claudeWindows(ctx context.Context, user string, active bool) ([]QuotaWindow
 	c.Lock()
 	// one reading an ask or a wait, its first caller's; the others keep
 	// to it
-	if f := c.m[key]; read && !f.tried.Equal(e.tried) {
+	if f := c.m[key]; f.signIn != e.signIn || read && !f.tried.Equal(e.tried) {
 		read, e = false, f
 	}
 	if read {
@@ -1268,21 +1349,8 @@ func claudeWindows(ctx context.Context, user string, active bool) ([]QuotaWindow
 		c.m[key] = e
 	}
 	c.Unlock()
-	heard := claudeHeardStands(e, user, now)
 	if !read {
-		switch {
-		case ok && e.err != nil && !(heard && !claudeDenied(e.err.Error())):
-			return []QuotaWindow{}, e.err
-		case ok && e.ws != nil:
-			return e.windows(now), nil
-		case active:
-			return []QuotaWindow{}, errClaudeNotAsked
-		case claudeTokenAccount(user):
-			// a refresh wouldn't read it either (readSavedClaudeUsage)
-			return []QuotaWindow{}, errClaudeSetupToken
-		default:
-			return []QuotaWindow{}, errClaudeSaved
-		}
+		return e.withoutRun(user, active, now)
 	}
 	// /usage tells of the account Claude Code is signed in to as it runs:
 	// one it was moved off before or while it ran (a switch, "Make first")
@@ -1314,6 +1382,10 @@ func claudeWindows(ctx context.Context, user string, active bool) ([]QuotaWindow
 		noteClaudeSaid(user, err.Error(), time.Now()) // "You've hit your … limit" (claude_said_out.go)
 		c.Lock()
 		if f, ok := c.m[key]; ok {
+			if f.signIn != e.signIn {
+				c.Unlock()
+				return f.withoutRun(user, active, time.Now())
+			}
 			// A failed read cannot establish that an account refusal cleared.
 			// A successful reading or a new header clears it instead.
 			if f.err != nil && claudeDenied(f.err.Error()) && !claudeDenied(err.Error()) {
@@ -1349,8 +1421,12 @@ func claudeWindows(ctx context.Context, user string, active bool) ([]QuotaWindow
 	if c.m == nil {
 		c.m = map[string]claudeUsageEntry{}
 	}
+	if f := c.m[key]; f.signIn != e.signIn {
+		c.Unlock()
+		return f.withoutRun(user, active, time.Now())
+	}
 	// a status told stands while /usage reads its window as told
-	c.m[key] = claudeUsageEntry{at: now, ws: ws, heard: e.heard, statuses: c.m[key].statuses, tried: now, asked: asked, wait: e.wait, whole: true}
+	c.m[key] = claudeUsageEntry{signIn: e.signIn, at: now, ws: ws, heard: e.heard, statuses: c.m[key].statuses, tried: now, asked: asked, wait: e.wait, whole: true}
 	c.Unlock()
 	clearClaudeSaid(user, ws) // read well: the reading decides (claude_said_out.go)
 	// as of now, as a kept reading is: /usage gives a reset to the minute

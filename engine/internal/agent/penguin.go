@@ -44,6 +44,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -77,6 +78,14 @@ func (r *penguinRef) value() string {
 		return ""
 	}
 	return r.Provider + "/" + r.ModelID
+}
+
+// agentferry is the model of agentferry's the pair names, "" for any other.
+func (r *penguinRef) agentferry() string {
+	if r == nil || r.Provider != agentferryID {
+		return ""
+	}
+	return r.ModelID
 }
 
 // readPenguin is the config at path; a missing file is an empty one, and
@@ -126,50 +135,74 @@ func penguinIn(at place) *Agent {
 	absentKey := at.key("penguin.before.absent")
 	key := func() string { return agentKeyAt("penguin", at.gw()) }
 	get := func() string { c, _ := readPenguin(path); return c.DefaultModel.value() }
-	writeAgentFerry := func() error {
-		// Penguin keeps its config private (it holds API keys), so a file
-		// agentferry starts is made the same way.
-		if _, err := os.Stat(path); os.IsNotExist(err) {
-			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-				return err
-			}
-			if err := os.WriteFile(path, nil, 0o600); err != nil {
-				return err
-			}
+	// private makes the config, where there is none, as Penguin keeps it:
+	// private, as it holds API keys
+	private := func() error {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			return nil
 		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			return err
+		}
+		return os.WriteFile(path, nil, 0o600)
+	}
+	// writeAgentFerry puts agentferry's provider and models in file, the config in
+	// edit.Once, on's entry among them (the default, unless the gateway
+	// refuses it: sharedModelsWith) and that of a vision model picked among
+	// them in Penguin
+	writeAgentFerry := func(file, on string) error {
 		kvs := []edit.KV{
 			{Path: "base_url", Value: at.v1()},
 			{Path: "client_type", Value: penguinClient},
 			{Path: "api_key", Value: key()},
 		}
 		// A sync with nothing new leaves the file, and its time, alone.
-		t, _ := edit.GetTOMLTable(path, providerTable)
+		t, _ := edit.GetTOMLTable(file, providerTable)
 		same := t != nil
 		for _, kv := range kvs {
 			same = same && t[kv.Path] == kv.Value
 		}
 		if !same {
-			if err := kimiProvider(path, providerTable, kvs...); err != nil {
+			if err := kimiProvider(file, providerTable, kvs...); err != nil {
 				return err
 			}
 		}
-		return edit.SetTOMLArrayTables(path, "models", "provider", agentferryID, penguinBlocks(agentferryModels("penguin")))
-	}
-	dropAgentFerry := func() error {
-		if err := edit.SetTOMLArrayTables(path, "models", "provider", agentferryID, nil); err != nil {
+		c, err := readPenguin(file)
+		if err != nil {
 			return err
 		}
-		return edit.DelTOMLTable(path, providerTable)
+		refs := []string{on, c.VisionModel.agentferry()}
+		ms := sharedModelsWith("penguin", refs...)
+		blocks := penguinBlocks(ms)
+		for _, ref := range refs {
+			if !unsure("penguin", ref) {
+				continue
+			}
+			was, err := edit.TOMLArrayEntry(file, "models", edit.KV{Path: "provider", Value: agentferryID}, edit.KV{Path: "model_id", Value: ref})
+			if err != nil {
+				return err
+			}
+			if i := slices.IndexFunc(ms, func(m catalog.Model) bool { return m.ID == ref }); i >= 0 && was != "" {
+				blocks[i] = was
+			}
+		}
+		return edit.SetTOMLArrayTables(file, "models", "provider", agentferryID, blocks)
+	}
+	dropAgentFerry := func(file string) error {
+		if err := edit.SetTOMLArrayTables(file, "models", "provider", agentferryID, nil); err != nil {
+			return err
+		}
+		return edit.DelTOMLTable(file, providerTable)
 	}
 	// setRef points key (default_model, vision_model) at provider/model_id,
 	// or takes it out for ""
-	setRef := func(k, v string) error {
+	setRef := func(file, k, v string) error {
 		if v == "" {
-			return edit.DelTOMLTop(path, k)
+			return edit.DelTOMLTop(file, k)
 		}
 		p, m, _ := strings.Cut(v, "/")
 		// spelled as Penguin's own writer spells it
-		return edit.SetTOMLTop(path, edit.KV{Path: k, Value: edit.Raw(
+		return edit.SetTOMLTop(file, edit.KV{Path: k, Value: edit.Raw(
 			"{ provider = " + penguinString(p) + ", model_id = " + penguinString(m) + " }")})
 	}
 	// own reports whether Penguin has the entry v of the user's
@@ -195,10 +228,22 @@ func penguinIn(at place) *Agent {
 		ListOnly: true,
 		Sync: func() error {
 			t, err := edit.GetTOMLTable(path, providerTable)
-			if err != nil || t == nil {
+			if err != nil {
 				return err
 			}
-			return writeAgentFerry()
+			c, err := readPenguin(path)
+			if err != nil {
+				return err
+			}
+			// on agentferry's model with its provider gone: that is what it lost
+			on := c.DefaultModel.agentferry()
+			if t == nil && on == "" {
+				return nil
+			}
+			if err := private(); err != nil {
+				return err
+			}
+			return edit.Once(path, func(file string) error { return writeAgentFerry(file, on) })
 		},
 		Check: func() string {
 			c, err := readPenguin(path)
@@ -213,7 +258,7 @@ func penguinIn(at place) *Agent {
 				found = found || m.Provider == agentferryID && m.ModelID == c.DefaultModel.ModelID
 			}
 			if !found {
-				return "PenguinHarness's model " + c.DefaultModel.ModelID + " (.project_config.toml) is gone, so it no longer reaches agentferry"
+				return modelGone("penguin", "PenguinHarness", c.DefaultModel.ModelID, path, c.DefaultModel.ModelID)
 			}
 			t, err := edit.GetTOMLTable(path, providerTable)
 			if err != nil {
@@ -225,31 +270,16 @@ func penguinIn(at place) *Agent {
 			return wiringOff("PenguinHarness", path, func(k string) (string, bool) { v, ok := t[k]; return v, ok },
 				"base_url", at.v1(), "api_key", key())
 		},
-		// a file agentferry made is taken away again once nothing is left in it
-		Restore: func() error {
-			if unstash(absentKey) != "1" {
-				return nil
-			}
-			raw, err := os.ReadFile(path)
-			if err != nil {
-				return nil
-			}
-			var now map[string]any
-			if edit.UnmarshalTOML(raw, &now) != nil || len(now) > 0 {
-				return nil
-			}
-			if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return err
-			}
-			return nil
-		},
 		Fields: []Field{{
 			// default_model, as provider/model_id
 			Key: "model", Label: "model",
 			Get: get,
 			Set: func(v string) error {
 				cur := get()
-				if ref, ok := strings.CutPrefix(v, agentferryID+"/"); ok && isAgentFerry(ref) {
+				if ref, ok := strings.CutPrefix(v, agentferryID+"/"); ok {
+					if refused("penguin", ref) {
+						return unserved("PenguinHarness", ref)
+					}
 					if !usesAgentFerry(cur) {
 						kept := map[string]string{stashKey: cur}
 						if t, _ := edit.GetTOMLTable(path, providerTable); t == nil {
@@ -261,10 +291,15 @@ func penguinIn(at place) *Agent {
 						}
 						stash(kept)
 					}
-					if err := writeAgentFerry(); err != nil {
+					if err := private(); err != nil {
 						return err
 					}
-					return setRef("default_model", v)
+					return edit.Once(path, func(file string) error {
+						if err := writeAgentFerry(file, ref); err != nil {
+							return err
+						}
+						return setRef(file, "default_model", v)
+					})
 				}
 				if v != "" && !strings.Contains(strings.Trim(v, "/"), "/") {
 					return errors.New("expected provider/model_id, got " + strconv.Quote(v))
@@ -275,16 +310,33 @@ func penguinIn(at place) *Agent {
 						v = was
 					}
 				}
-				if err := setRef("default_model", v); err != nil {
-					return err
-				}
-				// a vision model picked among agentferry's in Penguin goes with them
-				if c, err := readPenguin(path); err == nil && c.VisionModel != nil && c.VisionModel.Provider == agentferryID {
-					if err := setRef("vision_model", ""); err != nil {
+				made := unstashPeek(absentKey) == "1"
+				if err := edit.Once(path, func(file string) error {
+					if err := setRef(file, "default_model", v); err != nil {
 						return err
 					}
+					// a vision model picked among agentferry's in Penguin goes
+					// with them
+					if c, err := readPenguin(file); err == nil && c.VisionModel != nil && c.VisionModel.Provider == agentferryID {
+						if err := setRef(file, "vision_model", ""); err != nil {
+							return err
+						}
+					}
+					if err := dropAgentFerry(file); err != nil {
+						return err
+					}
+					// a file agentferry made is taken away again once nothing
+					// is left in it
+					var left map[string]any
+					if raw, err := edit.Read(file); made && err == nil && edit.UnmarshalTOML(raw, &left) == nil && len(left) == 0 {
+						return edit.Remove(file)
+					}
+					return nil
+				}); err != nil {
+					return err
 				}
-				return dropAgentFerry()
+				forget(absentKey)
+				return nil
 			},
 			Options: func(cur map[string]string) []Option {
 				return withVia(penguinOwnOptions(path, cur["model"]), "penguin", agentferryID+"/")

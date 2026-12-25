@@ -17,7 +17,7 @@ import (
 
 // Discover's counts: how many computers use each plugin, and its likes.
 // With the day's event, unless the user turned off what agentferry is used
-// with, the stats server is told which plugins Discover lists are installed
+// with, useagentferry.ai is told which plugins Discover lists are installed
 // and on here (plugin.Public: never a private repository, a folder or a
 // package no list names), under the same random id; it counts the
 // computers that said so in the last seven days. The Library's MCP
@@ -42,7 +42,7 @@ var (
 	publicServers = library.PublicServers
 )
 
-// sendPlugins tells the stats server the plugins installed here Discover
+// sendPlugins tells useagentferry.ai the plugins installed here Discover
 // lists, and the Library's servers the market lists; nothing when there
 // are none.
 func sendPlugins(ctx context.Context, id string) error {
@@ -66,21 +66,23 @@ func sendPlugins(ctx context.Context, id string) error {
 	return post(ctx, "/api/plugins/report", body, nil)
 }
 
-// Counts is what the stats server says of each plugin: the computers that
-// had it in the last seven days, and its likes.
+// Counts is what useagentferry.ai says of each plugin: the computers that
+// had it in the last seven days, how many of them first had it in those
+// days (Discover's Trending), and its likes.
 type Counts struct {
 	Users int `json:"users,omitempty"`
+	New   int `json:"new,omitempty"`
 	Likes int `json:"likes,omitempty"`
 }
 
-// Board is what the stats server counts: each plugin's, by Discover's key,
+// Board is what useagentferry.ai counts: each plugin's, by Discover's key,
 // and each MCP server's, by its market id.
 type Board struct {
 	Plugins map[string]Counts `json:"plugins"`
 	Servers map[string]Counts `json:"servers"`
 }
 
-// PluginCounts asks the stats server each plugin's and each server's counts.
+// PluginCounts asks useagentferry.ai each plugin's and each server's counts.
 func PluginCounts(ctx context.Context) (Board, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -142,9 +144,9 @@ func post(ctx context.Context, path string, in any, out any) error {
 		var e struct{ Error string }
 		_ = json.NewDecoder(http.MaxBytesReader(nil, res.Body, 64<<10)).Decode(&e)
 		if e.Error != "" {
-			return fmt.Errorf("the stats server: %s", e.Error)
+			return fmt.Errorf("useagentferry.ai: %s", e.Error)
 		}
-		return fmt.Errorf("the stats server: %s", res.Status)
+		return fmt.Errorf("useagentferry.ai: %s", res.Status)
 	}
 	if out != nil {
 		return json.NewDecoder(http.MaxBytesReader(nil, res.Body, 64<<10)).Decode(out)

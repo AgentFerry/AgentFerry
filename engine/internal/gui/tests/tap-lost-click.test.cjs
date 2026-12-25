@@ -71,7 +71,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const w = (s) => tr(lang, s);
           const ctx = await browser.newContext({ viewport: { width, height: 800 } });
           await ctx.addInitScript(() => {
-            try { localStorage.setItem("agentferry.libTab", "mcp"); } catch {}
+            try { localStorage.setItem("agentferry.libTab", "mcp"); localStorage.setItem("agentferry.mcpPart", "servers"); } catch {}
             // the engine that sends the mouseup and no click: the next
             // trusted click after a mouseup is lost, once per arming
             let up = false;

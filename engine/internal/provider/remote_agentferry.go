@@ -64,26 +64,38 @@ import (
 // whose names aren't Jev's.
 
 // DrawersHeader asks a agentferry's model list for its image models as well.
-const DrawersHeader = "X-AgentFerry-Drawers"
+const DrawersHeader = "X-Agentferry-Drawers"
 
 // VideomakersHeader asks a agentferry's model list for its video models as
 // well: a agentferry that doesn't send it would take grok-imagine-video, whose
 // id says "imagine", for an image model.
-const VideomakersHeader = "X-AgentFerry-Videomakers"
+const VideomakersHeader = "X-Agentferry-Videomakers"
 
 // ServingHeader asks a agentferry's model list for its models made for the
 // other APIs as well: embedding, rerank, speech and transcription. A
 // agentferry that doesn't send it is told none of them, as before; one from
 // before it, asked, tells none.
-const ServingHeader = "X-AgentFerry-Serving"
+const ServingHeader = "X-Agentferry-Serving"
 
 // PricesHeader asks a agentferry's model list for what each model costs
 // there ("agentferry_price"): a agentferry that doesn't send it is told nothing
 // more than before.
-const PricesHeader = "X-AgentFerry-Prices"
+const PricesHeader = "X-Agentferry-Prices"
 
 // DecidersHeader asks a agentferry's model list for its decision models too.
-const DecidersHeader = "X-AgentFerry-Deciders"
+const DecidersHeader = "X-Agentferry-Deciders"
+
+// SelvesHeader names agentferrys by their catalog.Self, comma-separated. On
+// a model list it asks for, it is the agentferry asking: the list it gets
+// leaves out what would lead back to it, a model it had from the asker
+// and a routing group whose every member goes back there (@eachg0 on X:
+// two agentferrys each the other's remote, and the found group of a model
+// both had held the asker's own one). On a request passed on to a remote
+// agentferry it is every agentferry the request has come through, this one
+// last: the remote passes over a member that goes back to one of them,
+// and a agentferry that finds itself in it before the last answers 508
+// (the gateway's withCaller). Only a remote agentferry is sent it.
+const SelvesHeader = "X-Agentferry-Selves"
 
 // RemoteAgentFerryPreset is the preset's id.
 const RemoteAgentFerryPreset = "remote-agentferry"
@@ -281,7 +293,7 @@ func (p Provider) customRoots() []string {
 	}
 	path := b.Path
 	for _, u := range []string{customCut("chat", p.Chat), customCut("responses", p.Responses), customCut("anthropic", p.Anthropic),
-		customCut("gemini", p.Gemini), customCut("decide", p.Decide), customCut("", p.MediaURL), customCut("", p.ModelsURL), customCut("", p.BalanceURL)} {
+		customCut("gemini", p.Gemini), customCut("decide", p.Decide), customCut("", p.Decisions), customCut("", p.MediaURL), customCut("", p.ModelsURL), customCut("", p.BalanceURL)} {
 		e, err := url.Parse(u)
 		if u == "" || err != nil || !strings.EqualFold(e.Scheme, b.Scheme) || !strings.EqualFold(hostPort(e), hostPort(b)) {
 			continue
@@ -349,6 +361,7 @@ func (p Provider) listHeaders() map[string]string {
 	h[PricesHeader] = "1"
 	h[DecidersHeader] = "1"
 	h[ServingHeader] = "1"
+	h[SelvesHeader] = catalog.Self()
 	return h
 }
 
@@ -357,6 +370,15 @@ func (p Provider) listHeaders() map[string]string {
 // user set one on the provider.
 func (p Provider) listHeadersAt(u string) map[string]string {
 	h := p.listHeaders()
+	if p.Account == nil && !p.IsPlugin() && (p.Preset == "commandcode" || CommandCodeURL(u)) {
+		if !slices.ContainsFunc(slices.Collect(maps.Keys(h)), func(k string) bool { return strings.EqualFold(k, CommandCodeSessionHeader) }) {
+			h = maps.Clone(h)
+			if h == nil {
+				h = map[string]string{}
+			}
+			h[CommandCodeSessionHeader] = OwnConversation("agentferry-").Session
+		}
+	}
 	if !OpenCodeURL(u) {
 		return h
 	}
@@ -381,13 +403,13 @@ func (p Provider) listHeadersAt(u string) map[string]string {
 	return h
 }
 
-// remotePrice is what a remote agentferry's list said the model costs there,
-// if it said.
-func (p Provider) remotePrice(model string) (catalog.Price, bool) {
+// remotePrice is what a remote agentferry's list said its model of the id own
+// costs there, if it said.
+func (p Provider) remotePrice(own string) (catalog.Price, bool) {
 	if !p.IsRemoteAgentFerry() {
 		return catalog.Price{}, false
 	}
-	for _, m := range p.liveByID(model) {
+	for _, m := range p.liveByOwnID(own) {
 		if m.Price != nil {
 			return *m.Price, true
 		}
@@ -398,7 +420,7 @@ func (p Provider) remotePrice(model string) (catalog.Price, bool) {
 // RemotePriced reports whether the model's list price is the one a remote
 // agentferry's list gave, for the editor to say whose it is.
 func (p Provider) RemotePriced(model string) bool {
-	_, ok := p.remotePrice(model)
+	_, ok := p.remotePrice(p.OwnModelID(model))
 	return ok
 }
 

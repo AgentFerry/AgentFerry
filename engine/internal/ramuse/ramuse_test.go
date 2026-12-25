@@ -10,16 +10,16 @@ import (
 
 func TestPkgOfFunc(t *testing.T) {
 	for fn, want := range map[string]string{
-		"github.com/agentferry/agentferry/engine/internal/sessions.(*reader).state":         "sessions",
-		"github.com/agentferry/agentferry/engine/internal/gateway.(*Server).serve.func3":    "gateway",
-		"github.com/agentferry/agentferry/engine/internal/plugin/host.start":                "plugin/host",
-		"github.com/agentferry/agentferry/engine/internal/usage.read[go.shape.struct {}]":   "usage",
-		"github.com/agentferry/agentferry/engine/cmd/agentferry.main":                           "",
-		"net/http.(*conn).serve":                                             "",
-		"runtime.malg":                                                       "",
+		"github.com/agentferry/agentferry/engine/internal/sessions.(*reader).state":       "sessions",
+		"github.com/agentferry/agentferry/engine/internal/gateway.(*Server).serve.func3":  "gateway",
+		"github.com/agentferry/agentferry/engine/internal/plugin/host.start":              "plugin/host",
+		"github.com/agentferry/agentferry/engine/internal/usage.read[go.shape.struct {}]": "usage",
+		"github.com/agentferry/agentferry/engine/cmd/agentferry.main":                     "",
+		"net/http.(*conn).serve": "",
+		"runtime.malg":           "",
 		"github.com/agentferry/agentferry/engine/internal/dirent.Read":                      "dirent",
 		"github.com/agentferry/agentferry/engine/internalx.f":                               "",
-		"github.com/other/thing/internal/sessions.(*reader).state":           "",
+		"github.com/other/thing/internal/sessions.(*reader).state":                          "",
 		"github.com/agentferry/agentferry/engine/internal/provider.init.0.func1":            "provider",
 		"github.com/agentferry/agentferry/engine/internal/gui.Handler.func12.1":             "gui",
 		"github.com/agentferry/agentferry/engine/internal/redact.(*masker[...]).mask.func2": "redact",
@@ -68,10 +68,10 @@ func TestGroup(t *testing.T) {
 		{PID: 200, PPID: 1, Name: "com.apple.WebKit.WebContent", Bytes: 600},
 		{PID: 201, PPID: 1, Name: "com.apple.WebKit.Networking", Bytes: 10},
 		{PID: 300, PPID: root, Name: "agentferry-bun", Bytes: 250},
-		{PID: 301, PPID: 300, Name: "node", Bytes: 50},      // a plugin's own child
-		{PID: 400, PPID: root, Name: "agentferry", Bytes: 30},   // a helper agentferry started
-		{PID: 401, PPID: 400, Name: "claude", Bytes: 70},    // what that helper runs
-		{PID: 500, PPID: root, Name: "codex.exe", Bytes: 9}, // Windows' name
+		{PID: 301, PPID: 300, Name: "node", Bytes: 50},        // a plugin's own child
+		{PID: 400, PPID: root, Name: "agentferry", Bytes: 30}, // a helper agentferry started
+		{PID: 401, PPID: 400, Name: "claude", Bytes: 70},      // what that helper runs
+		{PID: 500, PPID: root, Name: "codex.exe", Bytes: 9},   // Windows' name
 		{PID: 501, PPID: root, Name: "a", Bytes: 8},
 		{PID: 502, PPID: root, Name: "b", Bytes: 7},
 		{PID: 503, PPID: root, Name: "c", Bytes: 6},

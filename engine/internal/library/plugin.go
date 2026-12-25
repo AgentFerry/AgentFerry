@@ -18,6 +18,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/agentferry/agentferry/engine/internal/lazyre"
+	"github.com/agentferry/agentferry/engine/internal/skillscan"
 )
 
 // A bundle is a Claude Code plugin kept in the library as one item
@@ -963,6 +964,9 @@ type PluginCandidate struct {
 	// Have: the library has it already
 	Have bool         `json:"have,omitempty"`
 	Left []PluginLeft `json:"left,omitempty"`
+	// Scan is the plugin check of its files (plugin_scan.go), when they
+	// are here to read
+	Scan *skillscan.Report `json:"scan,omitempty"`
 	// where it is, in the probe's folder
 	dir  string
 	over map[string]any
@@ -1248,6 +1252,7 @@ func ProbePlugins(input string) (*PluginProbe, error) {
 			p.Candidates[i].Have = l.plugin(p.Candidates[i].Name) != nil
 		}
 	}
+	scanPluginCandidates(p)
 	if tmp != "" {
 		// the install that follows uses this download; it is removed
 		// with the probe's life, as a skill's is
@@ -1874,6 +1879,9 @@ type PluginView struct {
 	// Check is what the last check for updates found of it
 	// (plugin_check.go)
 	Check *PluginCheck `json:"check,omitempty"`
+	// whole is whether an agent with plugins of its own is given it as
+	// one (nativeWhole), for PluginTakes
+	whole bool
 }
 
 func (l *Library) pluginsView() []PluginView {
@@ -1881,7 +1889,7 @@ func (l *Library) pluginsView() []PluginView {
 	natives := l.claudeNatives("")
 	given := nativeGiven()
 	for _, b := range l.Plugins {
-		v := PluginView{Plugin: b, Dir: pluginDir(b.Name), Check: lastPluginCheck(b.Name), Native: given[b.Name]}
+		v := PluginView{Plugin: b, Dir: pluginDir(b.Name), Check: lastPluginCheck(b.Name), Native: given[b.Name], whole: l.nativeWhole(b)}
 		if id := natives[b.Name]; slices.Contains(b.Agents, "claude") && !strings.HasSuffix(id, "@"+nativeMarket) {
 			// agentferry's own install of it is Native's
 			v.ClaudeNative = id

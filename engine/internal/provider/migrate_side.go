@@ -16,7 +16,7 @@ import (
 
 func init() {
 	movers["devin"] = &mover{
-		pkg:    "@agentferry-community/opencode-devin-auth",
+		pkg:    "@magpie-community/opencode-devin-auth",
 		min:    "0.1.52", // 0.1.52: an image-only tool result from OpenCode goes to Devin on its tool message, not as "(no output)" with the image in a user turn of its own (plugins#1979); the reasons for earlier mins are in this line's git history
 		agents: []string{"devin"},
 		out: func() ([]Moving, error) {
@@ -96,7 +96,7 @@ func init() {
 	// Grok's plugin reads the CLI's auth.json in the home its sign-in
 	// names, as the built-in does: the homes stay where they are.
 	movers["grok"] = &mover{
-		pkg:    "@agentferry-community/opencode-grok-auth",
+		pkg:    "@magpie-community/opencode-grok-auth",
 		min:    "0.2.16", // 0.2.16: a replayed custom_tool_call or tool search item without an id gets one made from its call_id, which Grok requires (plugins#2150); the reasons for earlier mins are in this line's git history
 		agents: []string{"grok"},
 		out: func() ([]Moving, error) {
@@ -138,8 +138,8 @@ func init() {
 	}
 
 	movers[CommandCodePlanID] = &mover{
-		pkg:    "@agentferry-community/opencode-commandcode-auth",
-		min:    "0.1.31", // 0.1.31: speak as command-code 1.96.1 with x-cli-surface: cli and /v1/* CLI routes so Go keys pass Command Code's >= 1.96.0 gate (plugins#2531); earlier mins in git history
+		pkg:    "@magpie-community/opencode-commandcode-auth",
+		min:    "0.1.34", // 0.1.34: a model on chat and Responses lists both, so a Responses client goes native; earlier mins in git history
 		agents: []string{CommandCodePlanID},
 		out: func() ([]Moving, error) {
 			var out []Moving
@@ -209,7 +209,7 @@ func init() {
 	// Cursor's one account is cursor-agent's own, which agentferry never keeps:
 	// the plugin reads cursor-agent's token as the built-in does.
 	movers["cursor"] = &mover{
-		pkg:    "@agentferry-community/opencode-cursor-auth",
+		pkg:    "@magpie-community/opencode-cursor-auth",
 		min:    "0.2.88", // 0.2.88: cursor-agent's sign-in read from the OS secret store (Windows auth.dpapi, Linux Secret Service), and cursor-agent.cmd run through cmd.exe (plugins#2598); the reasons for earlier mins are in this line's git history
 		agents: []string{"cursor"},
 		out: func() ([]Moving, error) {
