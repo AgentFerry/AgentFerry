@@ -6462,7 +6462,7 @@ function renderProviders(quiet) {
   if (accountArranging || providerArranging) { accountRenderPending = true; return; }
   providersBehind = false;
   // a rebuild clamps the scroll to the top: put it back
-  const page = $("#page-providers"), top = page.scrollTop, wasAdding = page.classList.contains("pv-adding");
+  const page = $("#view-providers"), top = page.scrollTop, wasAdding = page.classList.contains("pv-adding");
   if (!providers.providers.length && !providers.fileError && editing === null && !importing && !importingApps) adding = true;
   // no provider: why saved accounts aren't offered stays over the catalog
   page.classList.toggle("pv-adding", adding);
