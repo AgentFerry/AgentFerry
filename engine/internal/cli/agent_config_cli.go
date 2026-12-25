@@ -3,13 +3,13 @@ package cli
 import (
 	"bufio"
 	"encoding/json"
-	"fmt"
 	"io"
 	"os"
 	"strings"
 
 	"github.com/agentferry/agentferry/engine/internal/agent"
 	"github.com/agentferry/agentferry/engine/internal/gateway"
+	fmt "github.com/agentferry/agentferry/engine/internal/termsafe/termfmt"
 )
 
 // agentConfigUsage is `agentferry agent config --help`.

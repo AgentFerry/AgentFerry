@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"fmt"
 	"net"
 	"net/url"
 	"os"
@@ -16,6 +15,7 @@ import (
 	"github.com/agentferry/agentferry/engine/internal/library"
 	"github.com/agentferry/agentferry/engine/internal/proc"
 	"github.com/agentferry/agentferry/engine/internal/stats"
+	fmt "github.com/agentferry/agentferry/engine/internal/termsafe/termfmt"
 )
 
 // webAddr is where `agentferry web` listens unless told: beside the gateway.

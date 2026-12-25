@@ -9,7 +9,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -19,6 +18,7 @@ import (
 
 	"github.com/agentferry/agentferry/engine/internal/gateway"
 	"github.com/agentferry/agentferry/engine/internal/ramuse"
+	fmt "github.com/agentferry/agentferry/engine/internal/termsafe/termfmt"
 )
 
 const heapUsage = `usage: agentferry heap [<file>]

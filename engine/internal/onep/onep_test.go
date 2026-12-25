@@ -13,6 +13,7 @@ import (
 
 	"github.com/agentferry/agentferry/engine/internal/claudetui"
 	"github.com/agentferry/agentferry/engine/internal/onep"
+	"github.com/agentferry/agentferry/engine/internal/testenv"
 	"github.com/agentferry/agentferry/engine/internal/tuihelper"
 	"github.com/agentferry/agentferry/engine/internal/tuitools"
 )
@@ -20,6 +21,7 @@ import (
 // The child: the test binary started with a command as its first
 // argument, which onep's init reads before the tests run.
 func TestMain(m *testing.M) {
+	testenv.Offline()
 	if os.Getenv("ONEP_CHILD") != "" {
 		fmt.Printf("ONEP %d\n", runtime.GOMAXPROCS(0))
 		os.Exit(0)

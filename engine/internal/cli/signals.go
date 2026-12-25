@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"os/signal"
 	"sync"
@@ -17,6 +16,7 @@ import (
 	"github.com/agentferry/agentferry/engine/internal/provider"
 	"github.com/agentferry/agentferry/engine/internal/redact"
 	"github.com/agentferry/agentferry/engine/internal/sessions"
+	fmt "github.com/agentferry/agentferry/engine/internal/termsafe/termfmt"
 )
 
 // endProbesOnSignal: the probes agentferry asks a CLI with lead a session of

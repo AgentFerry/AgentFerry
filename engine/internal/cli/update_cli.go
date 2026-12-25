@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"path/filepath"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/agentferry/agentferry/engine/internal/gateway"
 	"github.com/agentferry/agentferry/engine/internal/settings"
+	fmt "github.com/agentferry/agentferry/engine/internal/termsafe/termfmt"
 	"github.com/agentferry/agentferry/engine/internal/update"
 )
 

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -17,6 +16,7 @@ import (
 	"github.com/agentferry/agentferry/engine/internal/memory"
 	"github.com/agentferry/agentferry/engine/internal/skillscan"
 	"github.com/agentferry/agentferry/engine/internal/termsafe"
+	fmt "github.com/agentferry/agentferry/engine/internal/termsafe/termfmt"
 )
 
 const libraryUsage = `agentferry library                     what the library gives each agent: instructions, MCP servers, skills

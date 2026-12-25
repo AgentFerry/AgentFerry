@@ -2,7 +2,6 @@ package cli
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"slices"
 
@@ -11,6 +10,7 @@ import (
 	"github.com/agentferry/agentferry/engine/internal/gateway"
 	"github.com/agentferry/agentferry/engine/internal/plugin"
 	"github.com/agentferry/agentferry/engine/internal/proc"
+	fmt "github.com/agentferry/agentferry/engine/internal/termsafe/termfmt"
 	"github.com/agentferry/agentferry/engine/internal/update"
 )
 

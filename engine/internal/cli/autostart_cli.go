@@ -1,10 +1,10 @@
 package cli
 
 import (
-	"fmt"
 	"runtime"
 
 	"github.com/agentferry/agentferry/engine/internal/autostart"
+	fmt "github.com/agentferry/agentferry/engine/internal/termsafe/termfmt"
 )
 
 // agentferry autostart [on|off]: whether agentferry opens at login, in the tray.

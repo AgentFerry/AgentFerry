@@ -3,13 +3,13 @@ package cli
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"strings"
 
 	"github.com/agentferry/agentferry/engine/internal/groupshare"
 	"github.com/agentferry/agentferry/engine/internal/provider"
+	fmt "github.com/agentferry/agentferry/engine/internal/termsafe/termfmt"
 )
 
 // groupShareCmd: `agentferry group share <id> [--title …] [--about …] [--by …]

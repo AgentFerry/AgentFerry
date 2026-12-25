@@ -2,7 +2,6 @@ package cli
 
 import (
 	"encoding/json"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/agentferry/agentferry/engine/internal/agent"
 	"github.com/agentferry/agentferry/engine/internal/sessions"
+	fmt "github.com/agentferry/agentferry/engine/internal/termsafe/termfmt"
 	stats "github.com/agentferry/agentferry/engine/internal/usage"
 )
 

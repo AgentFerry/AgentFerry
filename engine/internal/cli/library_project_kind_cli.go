@@ -1,13 +1,13 @@
 package cli
 
 import (
-	"fmt"
 	"os"
 	"slices"
 	"sort"
 	"strings"
 
 	"github.com/agentferry/agentferry/engine/internal/library"
+	fmt "github.com/agentferry/agentferry/engine/internal/termsafe/termfmt"
 )
 
 // projectKind is one of the library's resources a project takes besides

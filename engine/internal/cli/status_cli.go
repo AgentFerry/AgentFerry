@@ -2,10 +2,10 @@ package cli
 
 import (
 	"encoding/json"
-	"fmt"
 	"strconv"
 
 	"github.com/agentferry/agentferry/engine/internal/gateway"
+	fmt "github.com/agentferry/agentferry/engine/internal/termsafe/termfmt"
 )
 
 // status is what `agentferry status` tells of the agentferry serving the gateway.

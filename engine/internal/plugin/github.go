@@ -67,6 +67,9 @@ type Tagged struct {
 	// the repository's agentferry-plugin.json names one (PluginFile); "" for
 	// one at the root
 	Dir string `json:"dir,omitempty"`
+	// the ban risk its package.json declares, npm's copy's when the card
+	// installs that one and it declares any
+	BanRisk
 }
 
 // PluginFile, at a tagged repository's root, names the folder its plugin is
@@ -625,6 +628,7 @@ func readTagged(pc context.Context, t Tagged, branch string) (Tagged, bool, bool
 	t.Name, t.Summary = ownName(pj.AgentFerry.Name), ownSummary(pj.AgentFerry.Summary)
 	runs := mk.runs()
 	t.Kind = mk.kind()
+	t.BanRisk = banRisk(mk.AgentFerry.Providers)
 	// published to npm from this repository: npm's copy is the one
 	// built to be installed (a repository often leaves its dist out,
 	// built only to publish), so it is installed from npm
@@ -639,7 +643,7 @@ func readTagged(pc context.Context, t Tagged, branch string) (Tagged, bool, bool
 	npmNames := false
 	if err == nil {
 		var l npmLatest
-		if json.Unmarshal(b, &l) == nil && l.Version != "" && strings.EqualFold(githubRepo(repoURL(l.Repository)), t.Repo) {
+		if json.Unmarshal(withMagpieKey(b), &l) == nil && l.Version != "" && strings.EqualFold(githubRepo(repoURL(l.Repository)), t.Repo) {
 			t.Spec, t.Version = pj.Name, l.Version
 			// the copy installed says what it is: its words when it
 			// says any, else the repository's
@@ -648,6 +652,9 @@ func readTagged(pc context.Context, t Tagged, branch string) (Tagged, bool, bool
 			}
 			if s := ownSummary(l.AgentFerry.Summary); s != nil {
 				t.Summary = s
+			}
+			if r := banRisk(l.AgentFerry.Providers); r.Risk {
+				t.BanRisk = r
 			}
 			npmNames = hasHostEntry(l.Main, l.Exports)
 		}

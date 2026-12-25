@@ -1,11 +1,11 @@
 package cli
 
 import (
-	"fmt"
 	"strings"
 	"time"
 
 	"github.com/agentferry/agentferry/engine/internal/provider"
+	fmt "github.com/agentferry/agentferry/engine/internal/termsafe/termfmt"
 	stats "github.com/agentferry/agentferry/engine/internal/usage"
 )
 

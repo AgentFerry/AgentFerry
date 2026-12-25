@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -23,6 +24,7 @@ import (
 	"time"
 
 	"github.com/agentferry/agentferry/engine/internal/edit"
+	"github.com/agentferry/agentferry/engine/internal/lazyre"
 )
 
 // Sharing (docs/subsystems/artifacts.md, "Sharing"): the user shares an
@@ -292,11 +294,26 @@ func changeShare(id, sid string, fn func(*Share) bool) error {
 
 // ShareLatest shares the artifact's newest version, as the user asks: at a
 // new link, or, shared already, at its link in place of the version it
-// showed.
+// showed. A link with a version a visitor asked for to come (held) takes
+// none here: ErrHeld.
 func ShareLatest(ctx context.Context, id string) (*Share, error) {
 	shareMu.Lock()
 	defer shareMu.Unlock()
-	return shareNewest(ctx, id, false)
+	return shareNewest(ctx, id, false, 0)
+}
+
+// UpdateLink gives the artifact's link version n, the newest, as its viewer
+// asks in the page's viewer: the one way there for a version a visitor asked
+// for. A newer one than they saw is not shared (ErrConflict).
+func UpdateLink(ctx context.Context, id string, n int) (*Share, error) {
+	shareMu.Lock()
+	defer shareMu.Unlock()
+	if s, err := Shared(id); err != nil {
+		return nil, err
+	} else if s == nil {
+		return nil, errors.New("it isn't shared")
+	}
+	return shareNewest(ctx, id, false, n)
 }
 
 // InviteComments has the artifact's link take comments, sharing its newest
@@ -311,7 +328,7 @@ func InviteComments(ctx context.Context, id string) (*Share, error) {
 	}
 	shareMu.Lock()
 	defer shareMu.Unlock()
-	return shareNewest(ctx, id, true)
+	return shareNewest(ctx, id, true, 0)
 }
 
 // StopComments has the link take no more comments. What was written is
@@ -348,8 +365,9 @@ func StopComments(ctx context.Context, id string) (*Share, error) {
 	return Shared(id)
 }
 
-// shareNewest is ShareLatest under shareMu; invite asks for comments too.
-func shareNewest(ctx context.Context, id string, invite bool) (*Share, error) {
+// shareNewest is ShareLatest under shareMu; invite asks for comments too,
+// and seen is the version the user puts on a held link, 0 when they don't.
+func shareNewest(ctx context.Context, id string, invite bool, seen int) (*Share, error) {
 	a, err := readMeta(id)
 	if err != nil {
 		return nil, err
@@ -368,10 +386,16 @@ func shareNewest(ctx context.Context, id string, invite bool) (*Share, error) {
 		return nil, errors.New("sharing is off here")
 	}
 	v := a.Latest()
+	switch {
+	case seen > 0 && seen != v.N:
+		return nil, fmt.Errorf("%w: version %d is the newest", ErrConflict, v.N)
+	case seen == 0 && old != nil && held(a, old.Version):
+		return nil, ErrHeld
+	}
 	var body []byte
 	var ctype string
 	if old == nil || old.Version != v.N || invite {
-		if body, ctype, err = shareBody(a, v, invite); err != nil {
+		if body, ctype, err = shareBody(ctx, a, v, invite); err != nil {
 			return nil, err
 		}
 	}
@@ -594,21 +618,181 @@ func validShareID(id string) bool {
 	return true
 }
 
+var sharedLibRefRe = lazyre.New(`/a/_libs/([A-Za-z0-9][A-Za-z0-9_.-]{0,63})`)
+
+// An esm-*.mjs shim fetches its library's script from beside itself, by a
+// name sharedLibRefRe can't see. A page's import map names many shims, often
+// every one, and few of them are imported.
+var (
+	sharedShimRefRe   = lazyre.New(`/a/_libs/(esm-[A-Za-z0-9_-]+\.mjs)`)
+	sharedShimMapRe   = lazyre.New(`["']([^"'\s]+)["']\s*:\s*["']/a/_libs/(esm-[A-Za-z0-9_-]+\.mjs)["']`)
+	sharedImportingRe = lazyre.New("\\b(?:from|import)\\s*\\(?\\s*[\"'`]([^\"'`\\s]+)[\"'`]")
+)
+
+// sharedShimScripts is the scripts that the shims texts really import load:
+// one named by its path, or by a name an import map gives it.
+func sharedShimScripts(texts [][]byte) []string {
+	named := map[string][]string{} // a name imported -> the shims it may be
+	imported := map[string]bool{}
+	shims := map[string]bool{}
+	for _, b := range texts {
+		for _, m := range sharedShimMapRe.FindAllSubmatch(b, -1) {
+			named[string(m[1])] = append(named[string(m[1])], string(m[2]))
+		}
+		for _, m := range sharedShimRefRe.FindAllSubmatch(sharedShimMapRe.ReplaceAll(b, nil), -1) {
+			shims[string(m[1])] = true
+		}
+		for _, m := range sharedImportingRe.FindAllSubmatch(b, -1) {
+			imported[string(m[1])] = true
+		}
+	}
+	for name := range imported {
+		for _, shim := range named[name] {
+			shims[shim] = true
+		}
+	}
+	var out []string
+	for _, spec := range offlineESMLibs {
+		if shims[spec.esmFile] {
+			out = append(append(out, spec.deps...), spec.umdFile)
+		}
+	}
+	return out
+}
+
+func isLibScannableText(name string) bool {
+	ext := strings.ToLower(path.Ext(name))
+	switch ext {
+	case ".html", ".htm", ".js", ".mjs", ".jsx", ".tsx", ".ts", ".css":
+		return true
+	}
+	return false
+}
+
+func relativeLibsPrefix(filePath string) string {
+	dir := path.Dir(filePath)
+	if dir == "." || dir == "" {
+		return "./_libs/"
+	}
+	if dir == "_libs" {
+		return "./"
+	}
+	depth := strings.Count(dir, "/") + 1
+	return strings.Repeat("../", depth) + "_libs/"
+}
+
 // shareBody is version v of a as site/shares.js reads it: a meta part,
 // then part i holding files[i], the page first. invite asks for comments on
 // the link; without it the site leaves them as they are.
-func shareBody(a *Artifact, v *Version, invite bool) ([]byte, string, error) {
+// Supporting .jsx/.tsx/.ts files are pre-transpiled to JS, and any bundled
+// /a/_libs/<name> offline libraries referenced by the page (plus transitive
+// font/CSS references) are packaged under _libs/<name> with rewritten relative
+// URLs so shared pages run identically on useagentferry.com with zero 404s.
+func shareBody(ctx context.Context, a *Artifact, v *Version, invite bool) ([]byte, string, error) {
 	if v.Size > MaxShared {
 		return nil, "", fmt.Errorf("%s is %.1f MB with its files; a shared page holds %d MB at most", a.Title, float64(v.Size)/(1<<20), MaxShared>>20)
 	}
-	names := append([]string{Page}, v.Files...)
+	rt := SharedRuntime(v)
+	origNames := append([]string{Page}, v.Files...)
+	names := make([]string, 0, len(origNames))
+	bodies := make([][]byte, 0, len(origNames))
+	seenFiles := make(map[string]bool, len(origNames))
+	var queueLibs []string
+	queuedLib := map[string]bool{}
+	enqueueLib := func(libName string) {
+		if !queuedLib[libName] {
+			queuedLib[libName] = true
+			queueLibs = append(queueLibs, libName)
+		}
+	}
+	enqueueLibs := func(raw []byte) {
+		for _, m := range sharedLibRefRe.FindAllSubmatch(raw, -1) {
+			enqueueLib(string(m[1]))
+		}
+	}
+
+	var totalBytes int64
+	var texts [][]byte
+	for _, name := range origNames {
+		b, err := os.ReadFile(filepath.Join(versionDir(a.ID, v.N), filepath.FromSlash(name)))
+		if err != nil {
+			return nil, "", err
+		}
+		if IsTranspilableScript(name) {
+			compiled, err := TransformJSX(ctx, name, string(b))
+			if err != nil {
+				return nil, "", fmt.Errorf("compile %s for sharing: %w", name, err)
+			}
+			b = []byte(compiled)
+		}
+		if isLibScannableText(name) {
+			enqueueLibs(b)
+			texts = append(texts, b)
+		}
+		names = append(names, name)
+		bodies = append(bodies, b)
+		seenFiles[name] = true
+		totalBytes += int64(len(b))
+	}
+
+	for _, libName := range sharedShimScripts(texts) {
+		enqueueLib(libName)
+	}
+
+	// Resolve referenced bundled offline libraries transitively (e.g. fonts.css -> *.woff2).
+	bundledLibs := map[string]bool{}
+	for idx := 0; idx < len(queueLibs); idx++ {
+		libName := queueLibs[idx]
+		data, _, _, err := ReadLib(libName, "/a/_libs/", false)
+		if err != nil || len(data) == 0 {
+			continue
+		}
+		bundledLibs[libName] = true
+		targetPath := "_libs/" + libName
+		if seenFiles[targetPath] {
+			continue
+		}
+		if isLibScannableText(targetPath) {
+			enqueueLibs(data)
+		}
+		names = append(names, targetPath)
+		bodies = append(bodies, data)
+		seenFiles[targetPath] = true
+		totalBytes += int64(len(data))
+	}
+
+	// Rewrite /a/_libs/<name> to relative _libs paths for every bundled lib,
+	// and inject the shared runtime into HTML documents.
+	for i, name := range names {
+		b := bodies[i]
+		if len(bundledLibs) > 0 && isLibScannableText(name) {
+			prefix := relativeLibsPrefix(name)
+			b = sharedLibRefRe.ReplaceAllFunc(b, func(match []byte) []byte {
+				sub := sharedLibRefRe.FindSubmatch(match)
+				if len(sub) == 2 && bundledLibs[string(sub[1])] {
+					return []byte(prefix + string(sub[1]))
+				}
+				return match
+			})
+		}
+		// its pages run window.claude there too, with only shared caps served
+		if name == Page {
+			b = WithRuntime(Served(b), rt)
+		} else if htmlName(name) {
+			b = WithRuntime(b, rt)
+		}
+		bodies[i] = b
+	}
+	if totalBytes > MaxShared {
+		return nil, "", fmt.Errorf("%s is %.1f MB with bundled libraries; a shared page holds %d MB at most", a.Title, float64(totalBytes)/(1<<20), MaxShared>>20)
+	}
+
 	var buf bytes.Buffer
 	w := multipart.NewWriter(&buf)
 	m := map[string]any{"title": a.Title, "description": a.Description, "files": names, "artifactVersion": v.N}
 	if invite {
 		m["comments"] = true
 	}
-	rt := SharedRuntime(v)
 	if len(rt.Caps) > 0 {
 		// what useagentferry.ai serves the page (site/live.js), and who on it
 		// is the owner: their data/users/<id>/ stay theirs there
@@ -634,22 +818,12 @@ func shareBody(a *Artifact, v *Version, invite bool) ([]byte, string, error) {
 			return nil, "", err
 		}
 	}
-	for i, name := range names {
-		b, err := os.ReadFile(filepath.Join(versionDir(a.ID, v.N), filepath.FromSlash(name)))
-		if err != nil {
-			return nil, "", err
-		}
-		// its pages run window.claude there too, with nothing served
-		if name == Page {
-			b = WithRuntime(Served(b), rt)
-		} else if htmlName(name) {
-			b = WithRuntime(b, rt)
-		}
+	for i := range names {
 		part, err := w.CreateFormFile(fmt.Sprint(i), "file")
 		if err != nil {
 			return nil, "", err
 		}
-		part.Write(b)
+		part.Write(bodies[i])
 	}
 	if err := w.Close(); err != nil {
 		return nil, "", err
@@ -1020,6 +1194,15 @@ func ImportShared(ctx context.Context, shareURL, inviteToken, agent string) (*Ar
 			return nil, fmt.Errorf("the shared page's capabilities don't read: %w", err)
 		}
 		maps.DeleteFunc(all, func(name string, _ json.RawMessage) bool { return !slices.Contains(SharedCaps, name) })
+		// nor does it run on its own: a shared copy's schedules aren't run,
+		// and here they would, with the page never opened
+		if raw, ok := all["endpoints"]; ok {
+			var ep map[string]json.RawMessage
+			if json.Unmarshal(raw, &ep) == nil {
+				maps.DeleteFunc(ep, func(name string, _ json.RawMessage) bool { return strings.EqualFold(name, "schedules") })
+				all["endpoints"], _ = json.Marshal(ep)
+			}
+		}
 		if len(all) > 0 {
 			kept, _ := json.Marshal(all)
 			if caps, err = ParseCapabilities(kept); err != nil {

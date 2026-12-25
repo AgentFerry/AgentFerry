@@ -1,12 +1,12 @@
 package cli
 
 import (
-	"fmt"
 	"strings"
 	"time"
 
 	"github.com/agentferry/agentferry/engine/internal/codexrelay"
 	"github.com/agentferry/agentferry/engine/internal/gateway"
+	fmt "github.com/agentferry/agentferry/engine/internal/termsafe/termfmt"
 )
 
 // gatewayFreeEvery is how often agentferry serve, waiting for the gateway's

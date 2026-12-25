@@ -352,7 +352,7 @@ export const FakePlugin = async ({ client, agentferry }) => ({
         // where agentferry said the agent works, as the plugin read it; its own
         // headers go on too, as a plugin that sends on what it got sends
         // them, for the host to take off
-        for (const k of ["x-agentferry-work-dir", "x-agentferry-work-git", "x-agentferry-fallback", "x-agentferry-session", "x-agentferry-subagent", "x-agentferry-parent-subagent", "x-agentferry-effort", "x-agentferry-caller-agent", "x-agentferry-caller-name", "x-agentferry-caller-via"]) if (h.has(k)) h.set("x-saw-" + k.slice(9), h.get(k))
+        for (const k of ["x-agentferry-work-dir", "x-agentferry-work-git", "x-agentferry-fallback", "x-agentferry-session", "x-agentferry-subagent", "x-agentferry-parent-subagent", "x-agentferry-effort", "x-agentferry-caller-agent", "x-agentferry-caller-name", "x-agentferry-caller-via", "x-agentferry-caller-elsewhere"]) if (h.has(k)) h.set("x-saw-" + k.slice(9), h.get(k))
         // $FAKE_QUEUE: that model is queued at the vendor, as Qoder's free
         // models are: waited out (here until agentferry gives up) unless agentferry
         // said it needn't be, then said at once with the queue's 503

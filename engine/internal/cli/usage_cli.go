@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"math"
 	"os"
@@ -16,6 +15,7 @@ import (
 	"github.com/agentferry/agentferry/engine/internal/fx"
 	pr "github.com/agentferry/agentferry/engine/internal/provider"
 	"github.com/agentferry/agentferry/engine/internal/settings"
+	fmt "github.com/agentferry/agentferry/engine/internal/termsafe/termfmt"
 	stats "github.com/agentferry/agentferry/engine/internal/usage"
 	"github.com/agentferry/agentferry/engine/internal/usageapi"
 )

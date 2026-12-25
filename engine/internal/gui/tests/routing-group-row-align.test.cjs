@@ -97,7 +97,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", serve(lang));
         // the groups agentferry found shown, not folded under the user's (group-pin-found.test.cjs)
-        await page.addInitScript(() => localStorage.setItem("agentferry.routingFoundOpen", "1"));
+        await page.addInitScript(() => ["Found", "Off"].forEach((k) => localStorage.setItem(`agentferry.routing${k}Open`, "1")));
         await page.goto("http://agentferry.test/?view=groups");
         const rows = page.locator(".rt-groups > .rt-group");
         await rows.nth(groups.groups.length - 1).waitFor();

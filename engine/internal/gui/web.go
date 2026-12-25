@@ -24,6 +24,7 @@ import (
 	"github.com/klauspost/compress/gzhttp"
 	"github.com/klauspost/compress/gzip"
 
+	"github.com/agentferry/agentferry/engine/internal/duplex"
 	"github.com/agentferry/agentferry/engine/internal/gateway"
 	"github.com/agentferry/agentferry/engine/internal/plugin"
 	"github.com/agentferry/agentferry/engine/internal/proc"
@@ -837,7 +838,7 @@ func onePort(signedIn func(*http.Request) bool, page http.Handler) http.Handler 
 			gw.Front().ServeHTTP(rw, r)
 			return
 		}
-		toGateway.ServeHTTP(rw, r)
+		duplex.Serve(toGateway, rw, r)
 	})
 }
 

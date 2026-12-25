@@ -1,9 +1,8 @@
 package cli
 
 import (
-	"fmt"
-
 	"github.com/agentferry/agentferry/engine/internal/provider"
+	fmt "github.com/agentferry/agentferry/engine/internal/termsafe/termfmt"
 )
 
 const endpointRateUsage = "agentferry provider endpoint-rate <id> [chat|responses|anthropic|gemini [rate|default]]"

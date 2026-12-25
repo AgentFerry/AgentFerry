@@ -2,7 +2,6 @@ package cli
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +9,7 @@ import (
 	"github.com/agentferry/agentferry/engine/internal/gateway"
 	"github.com/agentferry/agentferry/engine/internal/mtls"
 	"github.com/agentferry/agentferry/engine/internal/settings"
+	fmt "github.com/agentferry/agentferry/engine/internal/termsafe/termfmt"
 )
 
 const httpsUsage = `usage: agentferry https [on|off|trust|untrust|import <cert.pem> [<key.pem>…]|remove|ca [--out <folder>]]

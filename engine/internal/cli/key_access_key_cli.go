@@ -1,10 +1,10 @@
 package cli
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/agentferry/agentferry/engine/internal/provider"
+	fmt "github.com/agentferry/agentferry/engine/internal/termsafe/termfmt"
 )
 
 const keyAccessKeyUsage = "agentferry provider key-access-key <id> <key> <access-key-id> <secret|-> | <id> <key> off"

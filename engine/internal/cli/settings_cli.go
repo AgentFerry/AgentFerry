@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"os"
 	"reflect"
 	"strconv"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/agentferry/agentferry/engine/internal/settings"
 	"github.com/agentferry/agentferry/engine/internal/settingsapi"
+	fmt "github.com/agentferry/agentferry/engine/internal/termsafe/termfmt"
 )
 
 const settingsUsage = `  agentferry settings [list] [--json]          every setting the window's Settings saves: its value now and its default

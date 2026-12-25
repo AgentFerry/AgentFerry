@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/agentferry/agentferry/engine/internal/daemon"
 	"github.com/agentferry/agentferry/engine/internal/gateway"
+	fmt "github.com/agentferry/agentferry/engine/internal/termsafe/termfmt"
 	"github.com/agentferry/agentferry/engine/internal/uninstall"
 )
 

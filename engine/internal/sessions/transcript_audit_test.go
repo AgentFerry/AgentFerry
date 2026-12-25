@@ -85,7 +85,7 @@ func TestDshBookkeepingIsNotConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	var parts []Part
-	if err := dshTranscript(path, func(_ bool, p Part) bool {
+	if err := dshTranscript(path, nil, func(_ bool, p Part) bool {
 		parts = append(parts, p)
 		return true
 	}); err != nil {

@@ -1,10 +1,10 @@
 package cli
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/agentferry/agentferry/engine/internal/library"
+	fmt "github.com/agentferry/agentferry/engine/internal/termsafe/termfmt"
 )
 
 // libraryNativeCmd is agentferry library native: what the plugins Codex and

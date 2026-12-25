@@ -12,6 +12,7 @@ import (
 
 	"github.com/agentferry/agentferry/engine/internal/catalog"
 	"github.com/agentferry/agentferry/engine/internal/settings"
+	"github.com/agentferry/agentferry/engine/internal/termsafe"
 )
 
 // A routing group shared as text (laincatx on X): one group's routing,
@@ -79,6 +80,7 @@ func sharedGroup(id string) (SharedGroup, error) {
 	g.Former = nil            // the ids it had here: another agentferry's requests never asked them
 	g.ListedAs = ""           // the name this agentferry's agents are given for it
 	g.RoutedAt = time.Time{}  // when the user here last changed its routing
+	g.BehindAt = nil          // and what it lists ahead of each member
 	g.First = ""              // the account here put first: another agentferry has its own
 	g.Rules = slices.DeleteFunc(g.Rules, Rule.ByFolder)
 	return SharedGroup{AgentFerry: ShareMark, Version: ShareVersion, Group: g}, nil
@@ -170,6 +172,7 @@ func ReadShared(text string) (SharedGroup, error) {
 		return s, &ShareError{Why: "unreadable", Err: err}
 	}
 	s.AgentFerry, s.Version = probe.AgentFerry, probe.Version
+	s.Group.Name, s.Group.Note = termsafe.Line(s.Group.Name), termsafe.Text(s.Group.Note)
 	return s, nil
 }
 
@@ -503,7 +506,7 @@ func planShared(s SharedGroup, use map[string]string, over bool) (Group, Importe
 	g.ClassifyImage = false // and whether its images go to the classifier
 	g.Template = ""         // the picks as written, made of the sender's models
 	g.Former = nil          // the sender's old ids: a request here asking one means another group
-	g.RoutedAt = time.Time{}
+	g.RoutedAt, g.BehindAt = time.Time{}, nil
 	g.First = ""              // an account of the sender's put first
 	withoutMemberAccounts(&g) // and a member's own account (a text made before ShareGroup dropped them)
 	entries := providerEntries()

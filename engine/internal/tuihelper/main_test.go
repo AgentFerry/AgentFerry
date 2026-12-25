@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agentferry/agentferry/engine/internal/testenv"
 	"github.com/agentferry/agentferry/engine/internal/tuitools"
 )
 
@@ -20,6 +21,7 @@ import (
 const fakeAgentEnv = "TUIHELPER_FAKE_AGENT"
 
 func TestMain(m *testing.M) {
+	testenv.Offline()
 	// the tool server the helper names is this binary, as it is agentferry's
 	if len(os.Args) > 1 && os.Args[1] == tuitools.Command {
 		if err := tuitools.RunMCP(os.Args[2:]); err != nil {

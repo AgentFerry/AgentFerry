@@ -42,8 +42,10 @@ func agyDrainedStream(delta string) string {
 // window it tells as read
 const agyDrainedDelta = `{"input_tokens":0,"cache_read_input_tokens":198996,"cache_creation_input_tokens":0,"output_tokens":0,"agentferry_estimated":{"input_tokens":0,"cache_read_input_tokens":198996,"cache_creation_input_tokens":0,"output_tokens":0}}`
 
-// relayedByAgentFerry is the stream as the second agentferry relays it to the
-// first: message_start given its estimate when it counted no prompt.
+// relayedByAgentFerry is the stream as a second agentferry relayed it to the first
+// until it stopped telling a agentferry its estimate (usage_marks.go), as an
+// older one still does: message_start given the estimate when it counted no
+// prompt.
 func relayedByAgentFerry(t *testing.T, stream string, estimate int) string {
 	t.Helper()
 	f := &startFill{estimate: func() int { return estimate }}
@@ -81,6 +83,7 @@ func chatTold(t *testing.T, body string) (prompt, cached int) {
 }
 
 func TestChainedAgentFerryDeltaReplacesEstimate(t *testing.T) {
+	believeMarks(t)
 	relayed := relayedByAgentFerry(t, agyDrainedStream(agyDrainedDelta), chainEstimate)
 	const tools = `"tools":[{"type":"function","function":{"name":"read","parameters":{"type":"object"}}}]`
 	for _, c := range []struct{ name, path, request string }{

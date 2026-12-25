@@ -2,7 +2,6 @@ package cli
 
 import (
 	"errors"
-	"fmt"
 	"net"
 	"os"
 	"strconv"
@@ -12,6 +11,7 @@ import (
 	"github.com/agentferry/agentferry/engine/internal/daemon"
 	"github.com/agentferry/agentferry/engine/internal/gateway"
 	"github.com/agentferry/agentferry/engine/internal/gui"
+	fmt "github.com/agentferry/agentferry/engine/internal/termsafe/termfmt"
 )
 
 const daemonUsage = "usage: agentferry daemon [install|uninstall|start|stop|restart|status] · agentferry daemon install [--web] [--lan] [--addr host:port] [--no-web] [--tls-cert <file> --tls-key <file>|--no-tls] · agentferry daemon web [on|off] [--lan] [--addr host:port]"

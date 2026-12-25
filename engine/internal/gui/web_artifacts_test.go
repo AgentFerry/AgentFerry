@@ -9,6 +9,7 @@ import (
 
 	"github.com/agentferry/agentferry/engine/internal/artifact"
 	"github.com/agentferry/agentferry/engine/internal/gateway"
+	"github.com/agentferry/agentferry/engine/internal/testenv"
 )
 
 // #7665 (tossp): agentferry web on a server opens an artifact to the browser
@@ -241,4 +242,18 @@ func TestBootArtifactWebBase(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A reply another agentferry's gateway streams goes on to its end when it
+// starts before the request's end has been read (#6370).
+func TestToGatewayStreamOutlivesTheRequestsLastRead(t *testing.T) {
+	l := testenv.NewLateEnd(t)
+	gw := httptest.NewServer(l.Service())
+	t.Cleanup(gw.Close)
+	t.Setenv("AGENTFERRY_ADDR", gw.Listener.Addr().String())
+	prev := served.Swap(nil)
+	t.Cleanup(func() { served.Store(prev) })
+	srv := httptest.NewServer(l.Front(onePort(func(*http.Request) bool { return false }, http.NotFoundHandler())))
+	t.Cleanup(srv.Close)
+	l.Check(srv.URL + "/v1/messages")
 }

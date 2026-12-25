@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -15,6 +14,7 @@ import (
 	"github.com/agentferry/agentferry/engine/internal/claudecode"
 	"github.com/agentferry/agentferry/engine/internal/gateway"
 	"github.com/agentferry/agentferry/engine/internal/settings"
+	fmt "github.com/agentferry/agentferry/engine/internal/termsafe/termfmt"
 )
 
 const claudeCodeUsage = "usage: agentferry claude-code                  which Claude Code the Claude subscription runs\n" +
@@ -407,7 +407,7 @@ func installClaudeCode(yes bool) error {
 			return
 		}
 		last = time.Now()
-		fmt.Printf("\r  %s of %s", mb(done), mb(r.Size))
+		io.WriteString(os.Stdout, "\r  "+mb(done)+" of "+mb(r.Size))
 	})
 	if tty {
 		fmt.Println()

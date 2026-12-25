@@ -8,8 +8,9 @@ import (
 
 // A reply tells the agent on this computer how agentferry routed it: which of
 // the user's providers answered (X-Agentferry-Provider), which model of it
-// (X-Agentferry-Model, a group's member or a fallback's; #822), and when a
-// subscription out of quota is back (X-Agentferry-Resets-At). A caller the
+// (X-Agentferry-Model, a group's member or a fallback's; #822), the route it is
+// in (X-Agentferry-Route, routeHeader), and when a subscription out of quota is
+// back (X-Agentferry-Resets-At). A caller the
 // gateway is shared with is told none of it: one with a gateway key, or
 // from another computer (the LAN, Tailscale, a tunnel, a share). It was
 // given models to use, not a view of the owner's subscriptions, and a key

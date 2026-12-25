@@ -16,13 +16,14 @@ import (
 	"time"
 
 	"github.com/agentferry/agentferry/engine/internal/agent"
+	"github.com/agentferry/agentferry/engine/internal/testenv"
 )
 
 // helpHome points the home and every config, cache and data folder into
 // one new folder, and gives it.
 func helpHome(t *testing.T) string {
 	t.Helper()
-	root := t.TempDir()
+	root := testenv.TempDir(t)
 	for k, v := range map[string]string{
 		"HOME": root, "USERPROFILE": root,
 		"XDG_CONFIG_HOME": filepath.Join(root, ".config"),

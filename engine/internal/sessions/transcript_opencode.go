@@ -20,6 +20,9 @@ func openCodeTranscript(s Session, add func(bool, Part) bool) error {
 func openCodeTranscriptOf(agent string, s Session, add func(bool, Part) bool) error {
 	storeMu.RLock()
 	defer storeMu.RUnlock()
+	if agent == "opencode" && s.WSL != "" {
+		return wslOCTranscript(s, add)
+	}
 	// the store handles are shared with the reads that hold mu: they are
 	// opened and given back under it, and read from without it
 	mu.Lock()
@@ -52,89 +55,94 @@ func openCodeTranscriptOf(agent string, s Session, add func(bool, Part) bool) er
 			}
 			return ErrNoTranscript
 		}
-		if v, ok := f.m().oc.(ocV2DB); ok {
-			rows, err := v.db.Query("SELECT type, data, time_created FROM session_message WHERE session_id=? AND type IN ('user','assistant') ORDER BY seq", s.ID)
-			if err != nil {
+		return openCodeTranscriptRows(f.m().oc, s.ID, add)
+	}
+	return ErrNoTranscript
+}
+
+// openCodeTranscriptRows is the session sid of store, in message order.
+func openCodeTranscriptRows(store ocStore, sid string, add func(bool, Part) bool) error {
+	if v, ok := store.(ocV2DB); ok {
+		rows, err := v.db.Query("SELECT type, data, time_created FROM session_message WHERE session_id=? AND type IN ('user','assistant') ORDER BY seq", sid)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var role string
+			var raw []byte
+			var created int64
+			if err := rows.Scan(&role, &raw, &created); err != nil {
 				return err
 			}
-			defer rows.Close()
-			for rows.Next() {
-				var role string
-				var raw []byte
-				var created int64
-				if err := rows.Scan(&role, &raw, &created); err != nil {
-					return err
-				}
-				var m struct {
-					Text     string            `json:"text"`
-					ParentID string            `json:"parentID"`
-					Content  []json.RawMessage `json:"content"`
-					Time     struct {
-						Created int64 `json:"created"`
-					} `json:"time"`
-					Model struct {
-						ID string `json:"id"`
-					} `json:"model"`
-				}
-				if err := json.Unmarshal(raw, &m); err != nil {
-					return err
-				}
-				at := atTime(ms(m.Time.Created))
-				if at == "" {
-					at = atTime(ms(created))
-				}
-				if role == "user" {
-					if len(m.Content) > 0 {
-						for _, p := range m.Content {
-							if !openCodeTranscriptPart(role, "", at, m.ParentID, p, add) {
-								return nil
-							}
+			var m struct {
+				Text     string            `json:"text"`
+				ParentID string            `json:"parentID"`
+				Content  []json.RawMessage `json:"content"`
+				Time     struct {
+					Created int64 `json:"created"`
+				} `json:"time"`
+				Model struct {
+					ID string `json:"id"`
+				} `json:"model"`
+			}
+			if err := json.Unmarshal(raw, &m); err != nil {
+				return err
+			}
+			at := atTime(ms(m.Time.Created))
+			if at == "" {
+				at = atTime(ms(created))
+			}
+			if role == "user" {
+				if len(m.Content) > 0 {
+					for _, p := range m.Content {
+						if !openCodeTranscriptPart(role, "", at, m.ParentID, p, add) {
+							return nil
 						}
-						continue
-					}
-					if strings.TrimSpace(m.Text) == "" {
-						continue
-					}
-					p := textPart(role, m.Text)
-					p.At = at
-					p.Parent = m.ParentID
-					if !add(true, p) {
-						return nil
 					}
 					continue
 				}
-				for _, p := range m.Content {
-					if !openCodeTranscriptPart(role, m.Model.ID, at, m.ParentID, p, add) {
-						return nil
-					}
+				if strings.TrimSpace(m.Text) == "" {
+					continue
 				}
+				p := textPart(role, m.Text)
+				p.At = at
+				p.Parent = m.ParentID
+				if !add(true, p) {
+					return nil
+				}
+				continue
 			}
-			return rows.Err()
-		}
-		var messages []ocMessage
-		for _, b := range f.m().oc.messages(f.m().sid) {
-			var m ocMessage
-			if json.Unmarshal(b, &m) == nil {
-				messages = append(messages, m)
-			}
-		}
-		sort.SliceStable(messages, func(i, j int) bool {
-			if messages[i].Time.Created != messages[j].Time.Created {
-				return messages[i].Time.Created < messages[j].Time.Created
-			}
-			return messages[i].ID < messages[j].ID
-		})
-		for _, m := range messages {
-			at := atTime(ms(m.Time.Created))
-			for _, p := range f.m().oc.parts(m.ID) {
-				if !openCodeTranscriptPart(m.Role, m.ModelID, at, m.ParentID, p, add) {
+			for _, p := range m.Content {
+				if !openCodeTranscriptPart(role, m.Model.ID, at, m.ParentID, p, add) {
 					return nil
 				}
 			}
 		}
-		return nil
+		return rows.Err()
 	}
-	return ErrNoTranscript
+	var messages []ocMessage
+	for _, b := range store.messages(sid) {
+		var m ocMessage
+		if json.Unmarshal(b, &m) == nil {
+			messages = append(messages, m)
+		}
+	}
+	sort.SliceStable(messages, func(i, j int) bool {
+		if messages[i].Time.Created != messages[j].Time.Created {
+			return messages[i].Time.Created < messages[j].Time.Created
+		}
+		return messages[i].ID < messages[j].ID
+	})
+	for _, m := range messages {
+		at := atTime(ms(m.Time.Created))
+		for _, p := range store.parts(m.ID) {
+			if !openCodeTranscriptPart(m.Role, m.ModelID, at, m.ParentID, p, add) {
+				return nil
+			}
+		}
+	}
+	return nil
 }
 
 // openCodeTranscriptPart tells add one part of a message; model is the

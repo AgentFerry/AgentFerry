@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/agentferry/agentferry/engine/internal/edit"
 	"github.com/agentferry/agentferry/engine/internal/gateway"
 	"github.com/agentferry/agentferry/engine/internal/mcpauth"
 	"github.com/agentferry/agentferry/engine/internal/settings"
@@ -471,6 +472,13 @@ func (l *Library) syncMCP(t *Target, b *backups, res *Result) {
 	// a file of its that can't be read is nothing the library did
 	if len(a.MCP) == 0 && len(a.ToolRules) == 0 && (t.Gone || !slices.ContainsFunc(l.MCP, func(s *Server) bool { return slices.Contains(s.Agents, id) && t.MCP.takes(s) })) {
 		return
+	}
+	if gateway.KeyHere() {
+		// one an older agentferry, or the agent, wrote with the key in it as
+		// anyone's to read
+		for _, p := range t.MCP.files() {
+			edit.KeepKeyed(p)
+		}
 	}
 	how := toolsOffOf(t)
 	toolsOff := map[string][]string{}  // what agentferry's in each entry's list now
@@ -965,6 +973,12 @@ type View struct {
 	CheckDue bool `json:"checkDue,omitempty"`
 	// PluginCheckDue is CheckDue for the Claude plugins (plugin_check.go)
 	PluginCheckDue bool `json:"pluginCheckDue,omitempty"`
+	// IconsDue is set while a server's website is being asked for its icon
+	// (AskIcons): the page reads itself again to show it
+	IconsDue bool `json:"iconsDue,omitempty"`
+	// iconHosts are the hosts whose websites' icons the servers show, or
+	// would (siteHost)
+	iconHosts []string
 	// Partial is a glance (Glance): FoundSkills and each skill's Behind
 	// aren't read yet
 	Partial bool `json:"partial,omitempty"`
@@ -1230,7 +1244,7 @@ func readView(problems []Problem, kind readKind) (*View, error) {
 			c.Agents = []string{}
 			s = &c
 		}
-		sv := ServerView{Server: s, Icon: serverIcon(l, s), Problems: of("mcp:" + s.Name)}
+		sv := ServerView{Server: s, Icon: v.iconOf(l, s), Problems: of("mcp:" + s.Name)}
 		if r := ownRoute(s); bridged && r != "" {
 			sv.Dead = gateway.OwnDeadTools(r)
 		}
@@ -1256,7 +1270,7 @@ func readView(problems []Problem, kind readKind) (*View, error) {
 	if kind == readMCP {
 		v.FoundServers = foundServersOf(l, targets)
 		for i := range v.FoundServers {
-			v.FoundServers[i].Icon = serverIcon(l, v.FoundServers[i].Server)
+			v.FoundServers[i].Icon = v.iconOf(l, v.FoundServers[i].Server)
 		}
 		v.Projects = projectViews(l, problems)
 		v.Plugins = l.pluginsView()
@@ -1327,7 +1341,7 @@ func readView(problems []Problem, kind readKind) (*View, error) {
 	}
 	v.FoundServers = foundServersOf(l, targets)
 	for i := range v.FoundServers {
-		v.FoundServers[i].Icon = serverIcon(l, v.FoundServers[i].Server)
+		v.FoundServers[i].Icon = v.iconOf(l, v.FoundServers[i].Server)
 	}
 	v.FoundHooks = foundHooksOf(l, targets)
 	v.NewSkills = newSkills(l)

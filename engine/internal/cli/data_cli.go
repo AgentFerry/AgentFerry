@@ -2,7 +2,6 @@ package cli
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +9,7 @@ import (
 	"github.com/agentferry/agentferry/engine/internal/appdir"
 	"github.com/agentferry/agentferry/engine/internal/codexrelay"
 	"github.com/agentferry/agentferry/engine/internal/gateway"
+	fmt "github.com/agentferry/agentferry/engine/internal/termsafe/termfmt"
 	"github.com/agentferry/agentferry/engine/internal/update"
 )
 

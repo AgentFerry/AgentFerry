@@ -767,8 +767,8 @@ func TestQwenDroidClineCarryReadBack(t *testing.T) {
 	Reset()
 	for _, want := range []struct{ agent, id, tool string }{
 		{"qwen", q1.ID, "tool/tool_result/read_file: file body"},
-		{"droid", d.ID, "tool/tool_result/: file body"},
-		{"cline", c.ID, "tool/tool_result/: file body"},
+		{"droid", d.ID, "tool/tool_result/read_file: file body"},
+		{"cline", c.ID, "tool/tool_result/read_file: file body"},
 	} {
 		s, ok := Find(want.agent, want.id)
 		if !ok {

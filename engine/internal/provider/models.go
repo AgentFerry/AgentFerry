@@ -137,7 +137,7 @@ func (p Provider) listed() []catalog.Model {
 		// a relay's ids of one model at each effort as that model, with
 		// those efforts (effort_variants.go)
 		out := catalog.Decorate(live, known)
-		if p.synthetic() {
+		if p.synthetic() || p.IsCloudflareAI() {
 			catalog.KeepListedLevels(out, live)
 		}
 		// out is Decorate's own, and foldEffortVariants gives it or a
@@ -148,6 +148,11 @@ func (p Provider) listed() []catalog.Model {
 		// an Azure resource serves its deployments alone, named as the
 		// user likes: the catalog only names the ones its list gave
 		return nil
+	}
+	if p.IsCloudflareAI() {
+		// what it serves is its own list's to say; one that was never read
+		// is not known, and the decision models it always has are offered
+		return slices.Clone(cloudflareDecideModels)
 	}
 	if signedIn {
 		if p.ID == "devin" { // with the variants the user picked
@@ -896,15 +901,27 @@ func FetchingNew() bool { return newRunning.Load() > 0 || fetchingNew.Load() }
 // whether an account is left without its list (one that failed, or that
 // failed less than newFetchRetry ago), for a caller with no page to ask
 // again from (the terminal, agentferry serve) to try once more later.
-func FetchNew(timeout time.Duration) (missing bool) { return fetchNew(timeout, false) }
+func FetchNew(timeout time.Duration) (missing bool) {
+	return fetchNew(timeout, false)
+}
+
+// FetchNewAtStart is FetchNew as agentferry starts, when no page waits for it:
+// a vendor's other accounts are asked one after another (paced).
+func FetchNewAtStart(timeout time.Duration) (missing bool) {
+	return fetchNewWith(paced(context.Background()), timeout+usageSpread, false)
+}
 
 // fetchNew is FetchNew; patient for a page's background ask, which leaves
 // an account that keeps failing longer (newFetchWait).
 func fetchNew(timeout time.Duration, patient bool) (missing bool) {
+	return fetchNewWith(context.Background(), timeout, patient)
+}
+
+func fetchNewWith(ctx context.Context, timeout time.Duration, patient bool) (missing bool) {
 	newRunning.Add(1)
 	defer newRunning.Add(-1)
 	newFetches.Lock()
-	missing = fetchNewHeld(context.Background(), timeout, patient)
+	missing = fetchNewHeld(ctx, timeout, patient)
 	newFetches.Unlock()
 	// the plugins' listing, one every caller shares, is waited for
 	// outside the lock: a page's read after a sign-in isn't held behind
@@ -1089,6 +1106,15 @@ func (p Provider) fetchOne(ctx context.Context) (fetched, error) {
 	if p.IsAzure() && (p.Chat != "" || p.Responses != "") {
 		// its deployments, asked with the key in api-key
 		ms, base, err := p.azureModels(ctx)
+		if err != nil {
+			return fetched{}, err
+		}
+		return fetched{ms, base, nil, nil}, nil
+	}
+	if p.IsCloudflareAI() {
+		// Workers AI's own list, which names every model's task: its
+		// OpenAI-compatible address has none
+		ms, base, err := p.cloudflareModels(ctx)
 		if err != nil {
 			return fetched{}, err
 		}
@@ -1822,11 +1848,13 @@ func (p Provider) setV1(base string) string {
 	return base
 }
 
-// fetchPerKey asks with each key in turn, at the endpoint it is made for: a
-// relay that hands out a key per group lists each group's models to its key
-// only. The lists are merged, each model marking the keys that see it. A
-// key that can't be asked now keeps the models it saw last time, and so does
-// a base of its own that can't be asked (#904).
+// fetchPerKey asks with each key, at the endpoint it is made for (askKeys):
+// a relay that hands out a key per group lists each group's models to its
+// key only. The lists are merged in the keys' order, each model marking the
+// keys that see it. A key that can't be asked now keeps the models it saw
+// last time, and so does a base of its own that can't be asked (#904); how
+// many those are is told (CountKeysRead), and with no key's list read the
+// fetch failed.
 func (p Provider) fetchPerKey(ctx context.Context, keys []KeyAccount) ([]catalog.Model, error) {
 	old, _, _ := catalog.Live(p.ID)
 	old = append(old, catalog.LiveDrawers(p.ID)...)
@@ -1870,23 +1898,17 @@ func (p Provider) fetchPerKey(ctx context.Context, keys []KeyAccount) ([]catalog
 	var oldOf map[string][]int // a key's models in old, made when one fails
 	keptOld := map[int]bool{}  // the models of old kept for a key that failed
 	var base string
-	var lastErr error
-	for _, k := range keys {
+	read, round := KeysRead{Keys: len(keys)}, keyRound{}
+	fresh := p.freshKeys(ctx, keys) // FetchNewKeys'
+	own := map[string][]string{}    // their own lists
+	answers := p.askKeys(ctx, keys, old, fresh)
+	for n, k := range keys {
 		id := keyID(k.Key)
-		q := p.WithKey(k)
-		var l fetched
-		var err error
-		if ms, ok := q.planOnly(); ok {
-			// a key at a plan with no list to ask (Volcengine's Agent
-			// Plan beside its pay as you go): the plan's models, unasked
-			l = fetched{models: ms, base: cmp.Or(q.Base(Chat), q.Base(Anthropic))}
-		} else {
-			// through the key's own proxy (AccountProxies), not the
-			// first key's that ctx came with
-			l, err = q.fetchOne(q.Via(ctx))
-		}
-		if err != nil {
-			lastErr = err
+		l := <-answers[n]
+		answers[n] = nil // merged below, and let go
+		if l.err != nil {
+			read.missed(l.err)
+			round.missed(id, l.err)
 			if oldOf == nil {
 				oldOf = map[string][]int{}
 				for j, m := range old {
@@ -1914,6 +1936,9 @@ func (p Provider) fetchPerKey(ctx context.Context, keys []KeyAccount) ([]catalog
 		for _, m := range l.models {
 			add(m, id)
 		}
+		if fresh[id] && p.WithKey(k).listsOwn() {
+			own[id] = l.own()
+		}
 		// the bases this key's fetch asked, listed or not
 		for b := range l.sides {
 			asked[b] = true
@@ -1932,8 +1957,12 @@ func (p Provider) fetchPerKey(ctx context.Context, keys []KeyAccount) ([]catalog
 			}
 		}
 	}
-	if len(out) == 0 {
-		return nil, lastErr
+	round.keep(p.ID, len(keys))
+	if n, ok := ctx.Value(keysReadKey{}).(*KeysRead); ok {
+		*n = read
+	}
+	if read.Unread == len(keys) || len(out) == 0 {
+		return nil, read.Err
 	}
 	// the parts saved beside the list say which bases listed a model kept
 	// for a key that could not be asked at all, so it is as its own base's
@@ -1975,7 +2004,11 @@ func (p Provider) fetchPerKey(ctx context.Context, keys []KeyAccount) ([]catalog
 			}
 		}
 	}
-	return catalog.Chat(out), catalog.SaveLiveSides(p.ID, base, out, sides)
+	err := catalog.SaveLiveSides(p.ID, base, out, sides)
+	if err == nil {
+		p.giveOwnLists(own)
+	}
+	return catalog.Chat(out), err
 }
 
 // basesOf are the saved parts that listed a model: where a model a failed
@@ -2120,13 +2153,38 @@ func (p Provider) keyLists() (*keyLists, bool) {
 func (p Provider) ServesNone() bool { return p.NoModels && !p.picking() }
 
 // waitsForPicks is a provider whose every pick its list stopped listing
-// (Delisted, none left in Models) less than pickWait ago: none are served
-// until one comes back, not the vendor's whole list as for a provider
-// nothing was picked of. Past pickWait, or set aside with no time kept,
-// the picks are taken as gone for good and the list is served as if none
-// were picked; they still come back with a list that has them.
+// (Delisted, none left in Models) less than its picksWait ago: none are
+// served until one comes back, not the vendor's whole list as for a
+// provider nothing was picked of. Past that, or set aside with no time
+// kept, the picks are taken as gone for good and the list is served as if
+// none were picked; they still come back with a list that has them.
 func (p Provider) waitsForPicks() bool {
-	return !p.picking() && len(p.Delisted) > 0 && !p.DelistedAt.IsZero() && time.Since(p.DelistedAt) < pickWait
+	return !p.picking() && len(p.Delisted) > 0 && !p.DelistedAt.IsZero() && time.Since(p.DelistedAt) < p.picksWait()
+}
+
+// PicksAway are the picks a provider that serves none waits for
+// (waitsForPicks): what its row and its editor say isn't listed now. None
+// while any pick is served.
+func (p Provider) PicksAway() []string {
+	if !p.waitsForPicks() {
+		return nil
+	}
+	return slices.Clone(p.Delisted)
+}
+
+// DropAway gives up the picks p's list stopped listing, at the next Save:
+// the vendor's list, Best in family or Free only was asked for in their
+// place, and is served at once. A Save that says nothing of them keeps them
+// (delistedWith).
+func (p *Provider) DropAway() { p.Delisted, p.DelistedAt = []string{}, time.Time{} }
+
+// picksWait is how long p waits for its picks: pickWait, or relayPickWait
+// for a provider of the user's own.
+func (p Provider) picksWait() time.Duration {
+	if p.ownList() && !p.IsRemoteAgentFerry() {
+		return relayPickWait
+	}
+	return pickWait
 }
 
 // pickWait is how long a provider whose every pick left its list waits for
@@ -2136,6 +2194,15 @@ func (p Provider) waitsForPicks() bool {
 // none of the provider's models served is as long as the user is left
 // without them.
 const pickWait = time.Hour
+
+// relayPickWait is pickWait for a provider of the user's own, a relay or a
+// vendor by its key. A relay changes what it lists from hour to hour: glm-6.3
+// alone, then a lot of others without it, then it again (33333 on Discord).
+// Its list is read every few hours, so one read without the pick outlasted
+// an hour, and everything the relay listed was given to agents until the
+// next. A user who picked one of its models would rather have none than the
+// others, for a week; after it the model is taken as gone for good.
+const relayPickWait = 7 * 24 * time.Hour
 
 // Exposed lists the models agentferry offers to agents for this provider: the
 // user's picks; else the preset's; else everything, when that is few, the
@@ -2570,7 +2637,8 @@ func (p Provider) PicksOf(avail []catalog.Model) []string {
 // toggles) was served the list as it was then, and never Haiku 5.5 when
 // models.dev listed it (wakaka on Discord, after 9b51428e). A model that
 // was listed and left unpicked stays left out, and so do new ones beside
-// picks that left any out. A subscription's picks saved before PickedFrom
+// picks that left any out, listed today or not (leftOut). A subscription's
+// picks saved before PickedFrom
 // was kept are taken to have held every model when they hold every one
 // released up to the newest of them, and a model released after it is the
 // new one. A provider of keys has no such rule: its picks without
@@ -2594,6 +2662,10 @@ func (p Provider) withNewlyListed(picks []string, avail []catalog.Model) []strin
 	picked := make(map[string]bool, len(picks))
 	for _, id := range picks {
 		picked[id] = true
+	}
+	partial := p.leftOut(picked)
+	if partial && !remote {
+		return picks
 	}
 	var isNew func(catalog.Model) bool
 	if p.PickedFrom != nil {
@@ -2623,7 +2695,6 @@ func (p Provider) withNewlyListed(picks []string, avail []catalog.Model) []strin
 		isNew = func(m catalog.Model) bool { return m.Released > newest }
 	}
 	var added, groups []string
-	partial := false
 	for _, m := range avail {
 		if picked[m.ID] {
 			continue
@@ -2646,6 +2717,23 @@ func (p Provider) withNewlyListed(picks []string, avail []catalog.Model) []strin
 	return p.newFirst(added, picks)
 }
 
+// leftOut says the picks left out a model the vendor listed when they were
+// saved, whether it lists that one today or not. Judged by today's list
+// alone, a relay that listed glm-6.3 and none of the others it had then
+// read as one whose every model was picked, and all it listed next came
+// beside the one pick (33333 on Discord). A pick its list dropped since
+// (Delisted) wasn't left out. The one model of a relay that listed one
+// counts as left out of: its editor offers no Select all for a list of one,
+// so its tick is that model, not every one.
+func (p Provider) leftOut(picked map[string]bool) bool {
+	if len(p.PickedFrom) == 1 && p.ownList() && !p.IsRemoteAgentFerry() {
+		return true
+	}
+	return slices.ContainsFunc(p.PickedFrom, func(id string) bool {
+		return !picked[id] && !slices.Contains(p.Delisted, id)
+	})
+}
+
 // RejectsTemperature reports whether the model is known to refuse
 // temperature and top_p. The answer comes from the catalog — models.dev
 // plus the vendor's own list — so a model released after this binary was
@@ -2657,6 +2745,21 @@ func (p Provider) RejectsTemperature(model string) bool {
 		}
 	}
 	return false
+}
+
+// TemperatureRejects are the models RejectsTemperature says refuse it, for
+// a caller that asks of many: the list is built once, not for each.
+func (p Provider) TemperatureRejects() map[string]bool {
+	out, said := map[string]bool{}, map[string]bool{}
+	for _, m := range p.Available() {
+		if m.Temperature != nil && !said[m.ID] {
+			said[m.ID] = true
+			if !*m.Temperature {
+				out[m.ID] = true
+			}
+		}
+	}
+	return out
 }
 
 // Efforts are the reasoning levels the model takes, when known: its own,
@@ -3306,6 +3409,9 @@ func (p Provider) listPriceBase(c priceCats, model, own string) (catalog.Price, 
 		return pr, true, pricedOwn
 	}
 	if pr, ok := p.copilotListPrice(own); ok {
+		return pr, true, pricedOwn
+	}
+	if pr, ok := p.cloudflareListPrice(own); ok {
 		return pr, true, pricedOwn
 	}
 	if c.cline && p.clineFree(own) || c.kilo && p.kiloFree(own) || p.codexReviewFree(model) {
@@ -5019,6 +5125,11 @@ type Entry struct {
 	// By is the provider a remote agentferry's list names as serving the
 	// model there, the first in a chain of agentferrys (catalog.Model's)
 	By string `json:"-"`
+	// Listed and ByShown are Name and By as that agentferry's own lists say
+	// them, with the name its user gave the subscription: for lists alone,
+	// "" when they are the same (catalog.Model's Shown and ByShown)
+	Listed  string `json:"-"`
+	ByShown string `json:"-"`
 	// Local is the logo of the server on one of the user's computers
 	// that runs a remote agentferry's model there, as its list said
 	// (catalog.Model's; LocalServer)
@@ -5525,10 +5636,10 @@ func sharedEntry(p *Provider, m catalog.Model, s settings.Settings) Entry {
 	if n, ok := modelNameIn(s.ModelNames, p.ID, m.ID); ok {
 		e.Name, e.Default = n, name
 	} else {
-		e.Plain = m.Plain
+		e.Plain, e.Listed = m.Plain, m.Shown
 	}
 	if p.IsRemoteAgentFerry() {
-		e.By, e.Local, e.Cards, e.CardsTold = m.By, m.Local, m.Cards, m.CardsTold
+		e.By, e.ByShown, e.Local, e.Cards, e.CardsTold = m.By, m.ByShown, m.Local, m.Cards, m.CardsTold
 	}
 	// a model that thinks still does with the levels the user kept or
 	// none at all; one its source says nothing of thinks as most of the
@@ -5732,7 +5843,7 @@ func resolveInRef(entries []Entry, id string) (p *Provider, model string, own, o
 		// model not listed lands here
 		if p := lookIn(sharedAll(), pid); p != nil {
 			if p.On() && !p.ServesNone() {
-				return p, model, true, true
+				return p, p.askedFor(model), true, true
 			}
 			// it names one of the user's providers, which takes no
 			// request now: that provider's model, served by none. Read

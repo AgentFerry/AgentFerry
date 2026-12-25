@@ -148,7 +148,11 @@ assets-car:
 		--minimum-deployment-target 11.0 --app-icon AppIcon --output-partial-info-plist build/darwin/actool/partial.plist >/dev/null
 	@mv build/darwin/actool/Assets.car build/darwin/Assets.car && rm -rf build/darwin/actool
 
-# macOS bundle: menu bar app with no Dock icon (LSUIElement).
+# macOS bundle: menu bar app with no Dock icon (LSUIElement). With
+# SKYDIVE_APP=1 it has Skydive's engine in it as an app of its own, which a
+# signed agentferry then starts in place of itself (skydive.OwnApp). Sign that
+# one first, with build/darwin/skydive/skydive.entitlements.
+SKYDIVE  = "agentferry.app/Contents/Helpers/agentferry Skydive.app"
 app: build-release
 	@$(MAKE) --no-print-directory assets-car
 	@rm -rf agentferry.app
@@ -158,6 +162,12 @@ app: build-release
 	@cp build/darwin/Assets.car agentferry.app/Contents/Resources/Assets.car
 	@cp THIRD_PARTY_NOTICES agentferry.app/Contents/Resources/THIRD_PARTY_NOTICES
 	@sed 's/@VERSION@/$(VERSION)/' build/darwin/Info.plist > agentferry.app/Contents/Info.plist
+ifdef SKYDIVE_APP
+	@mkdir -p $(SKYDIVE)/Contents/MacOS $(SKYDIVE)/Contents/Resources
+	$(OVERLAY) go build $$F -trimpath -ldflags="-s -w" -o $(SKYDIVE)/Contents/MacOS/agentferry-skydive ./internal/skydive/app
+	@cp build/darwin/agentferry.icns $(SKYDIVE)/Contents/Resources/agentferry.icns
+	@sed 's/@VERSION@/$(VERSION)/' build/darwin/skydive/Info.plist > $(SKYDIVE)/Contents/Info.plist
+endif
 	@echo "  agentferry.app"
 
 icons:

@@ -2,11 +2,11 @@ package cli
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"slices"
 
 	"github.com/agentferry/agentferry/engine/internal/agent"
+	fmt "github.com/agentferry/agentferry/engine/internal/termsafe/termfmt"
 )
 
 // `agentferry claude-desktop launcher [add|remove]` is the isolated Claude

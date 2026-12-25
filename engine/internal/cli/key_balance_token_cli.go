@@ -1,10 +1,10 @@
 package cli
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/agentferry/agentferry/engine/internal/provider"
+	fmt "github.com/agentferry/agentferry/engine/internal/termsafe/termfmt"
 )
 
 const keyBalanceTokenUsage = "agentferry provider key-balance-token <id> <key> <token|-> [user-id] | <id> <key> off"

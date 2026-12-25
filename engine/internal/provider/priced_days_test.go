@@ -93,6 +93,9 @@ func TestPricedDaysAgentFerry(t *testing.T) {
 	if os.Getenv("AGENTFERRY_PRICED_DAYS_RULES") == "before" {
 		provider.PriceSnapshotsAsBefore()
 	}
+	if os.Getenv("AGENTFERRY_PRICED_DAYS_RULES") == "before Kimi" {
+		provider.PriceKimiFlashAsBefore()
+	}
 	usage.Clock = func() time.Time { return ledgerNow }
 	plugin.UseCached([]plugin.Provider{{
 		ID: "opendesign", Spec: "@agentferry-community/opencode-opendesign-auth", Name: "Open Design",

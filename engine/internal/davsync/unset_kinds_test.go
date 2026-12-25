@@ -148,6 +148,7 @@ func TestPartsUnsetCountEveryField(t *testing.T) {
 		"Memory":      "its part is never unset",
 		"Usage":       "a backup's, not synced",
 		"KeyDelivery": "how the keys travel: not user data",
+		"PluginsLeft": "a backup file's: the names of what it leaves out, none in a sync's",
 	}
 	empty := func() backup.Bundle {
 		d := settings.Defaults()

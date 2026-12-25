@@ -25,6 +25,8 @@ var keySurfaceNeither = []string{
 	"GET /v1/agentferry/usage", "GET /v1/agentferry/usage/requests", "POST /v1/agentferry/usage/requests",
 	"GET /v1/agentferry/limit", "GET /v1/agentferry/concurrency", "GET /v1/agentferry/library",
 	"GET " + SkillsArchivePath, "GET " + SkillsPullPath,
+	// a run on a visitor's comment, by its own secret, never with a key
+	"POST " + visitorRunPath + "{run}/v1/messages", visitorRunPath + "{run}/mcp",
 	// another computer's agentferry telling its agents and their models: it
 	// uses no model and is told nothing back (agent_reports.go)
 	"POST " + provider.RemoteAgentReportPath,

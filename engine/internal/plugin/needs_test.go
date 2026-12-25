@@ -36,7 +36,10 @@ func TestPluginVersion(t *testing.T) {
 	for v, want := range map[string]string{
 		"0.1.0":             MagpieCompatVersion,
 		"0.1.6459":          MagpieCompatVersion,
-		"0.1.7338":          "0.1.7338",
+		"0.1.7338":          MagpieCompatVersion,
+		"0.1.7596":          MagpieCompatVersion,
+		"0.1.7600":          MagpieCompatVersion,
+		"0.1.7603":          "0.1.7603",
 		"0.2.0":             "0.2.0",
 		"dev":               "dev",
 		"0bcb2cc-dirty":     "0bcb2cc-dirty",

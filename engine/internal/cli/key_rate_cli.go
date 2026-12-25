@@ -1,11 +1,11 @@
 package cli
 
 import (
-	"fmt"
 	"math"
 	"strconv"
 
 	"github.com/agentferry/agentferry/engine/internal/provider"
+	fmt "github.com/agentferry/agentferry/engine/internal/termsafe/termfmt"
 )
 
 const keyRateUsage = "agentferry provider key-rate <id> [key [rate|default | factor <f>|default]]"

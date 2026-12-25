@@ -19,6 +19,13 @@ import (
 // EngineCommand is the hidden subcommand of agentferry's binary that is the engine.
 const EngineCommand = "skydive-engine"
 
+// OwnApp is the engine's own app in agentferry.app's Contents, and its program
+// (./app, make app).
+const OwnApp = "Helpers/agentferry Skydive.app/Contents/MacOS/agentferry-skydive"
+
+// AppID is agentferry.app's bundle identifier.
+const AppID = "com.yetone.agentferry"
+
 // Reply is what the gateway answered a session's offer.
 type Reply struct {
 	Status  int
@@ -104,6 +111,11 @@ type Client struct {
 	Trace func(event, body string)
 	// Forgets says the next session won't know what was said in this one.
 	Forgets func() bool
+	// Through has agentferry's own window let the pointer through, or take it
+	// again. It mustn't wait.
+	Through func(on bool)
+	// Loud shows how loud the user is heard, 0 to 1. It mustn't wait.
+	Loud func(level float64)
 
 	// Record is what happened, for a report of a problem.
 	Record record.Log
@@ -117,6 +129,7 @@ type Client struct {
 	changed chan struct{}
 	over    context.CancelFunc // ends what goes on beside a session
 	going   bool               // the user said to go on past usagePause
+	pausing bool               // a pause for that is on its way, and not shown yet
 	reading *float64           // what used was before the session was asked for
 	early   []Order            // a session's orders until its offer, for afresh
 	heard   int                // the notes of the process so far
@@ -124,6 +137,7 @@ type Client struct {
 	words   string             // and the last it was asked for in words
 	begun   bool               // which it has worked on
 	window  Order              // the last there was to say of agentferry's own window
+	through bool               // that lets the pointer through
 	rested  time.Time          // since when it has had nothing to do
 	lost    bool               // it is paused, and ChatGPT has ended it: going on begins another
 	stated  string             // the last status the record has
@@ -185,6 +199,14 @@ func (c *Client) do(o Order) error {
 	case "resume", "text", "voice":
 		if c.view.State == Paused && c.view.Reason == "usage" {
 			c.going = true
+		}
+	}
+	if c.pausing { // the user hasn't seen it, so what they do doesn't call it off
+		switch o.Do {
+		case "text":
+			o.Reason = "usage"
+		case "voice":
+			defer c.order(Order{Do: "pause", Reason: "usage"})
 		}
 	}
 	if o.Do == "text" {
@@ -327,6 +349,7 @@ func (c *Client) answered() {
 // if it is still there after the time given.
 func (c *Client) part(within time.Duration) {
 	p, spawn := c.proc, c.Spawn
+	c.lets(false)
 	close(c.send)
 	c.proc, c.send, c.early = nil, nil, nil
 	c.done()
@@ -343,6 +366,15 @@ func (c *Client) part(within time.Duration) {
 			}
 		}
 	}()
+}
+
+// lets has agentferry's window let the pointer through or take it again, with mu
+// held. Asked to once more it is told once more: it may be another window.
+func (c *Client) lets(through bool) {
+	if (through || c.through) && c.Through != nil {
+		c.Through(through)
+	}
+	c.through = through
 }
 
 // letGo has a new process let go of the keys and buttons that one which
@@ -440,6 +472,7 @@ func (c *Client) read(p *Process) {
 	if c.proc != p {
 		return // closed, or another has taken its place
 	}
+	c.lets(false)
 	close(c.send)
 	c.proc, c.send = nil, nil
 	c.done()
@@ -457,7 +490,7 @@ func (c *Client) read(p *Process) {
 // beside one connected ahead goes on: it is likely this one, and another
 // brings an offer of its own.
 func (c *Client) session() {
-	c.going = false
+	c.going, c.pausing = false, false
 	v := &c.view
 	was := *v
 	*v = View{Seq: v.Seq, State: Connecting, Used: -1, Displays: v.Displays, Grants: v.Grants}
@@ -508,6 +541,16 @@ func (c *Client) note(p *Process, n Note) {
 		c.Record.Add("%s", n.Body)
 		return
 	}
+	if n.Note == "through" { // nor is this
+		c.lets(n.On)
+		return
+	}
+	if n.Note == "loud" { // nor this
+		if c.Loud != nil {
+			c.Loud(n.Level)
+		}
+		return
+	}
 	c.heard++
 	v := &c.view
 	c.noted(n)
@@ -541,6 +584,9 @@ func (c *Client) note(p *Process, n Note) {
 		}
 		if n.State == Working {
 			c.begun = true
+		}
+		if n.State == Paused || n.State == Ended {
+			c.pausing = false
 		}
 		if n.State == Ready && v.State != Ready {
 			c.rested = time.Now()
@@ -650,6 +696,7 @@ func (c *Client) take(used float64) {
 		v.Notice = n
 	}
 	if used >= usagePause && !c.going && v.State != Paused {
+		c.pausing = true
 		c.order(Order{Do: "pause", Reason: "usage"})
 	}
 	if was != used {

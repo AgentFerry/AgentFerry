@@ -1,9 +1,23 @@
 # Changelog
 
-## Unreleased
+## 0.1.9 — 2026-12-25
 
 ### Changed
 
+- **Synced the engine to upstream Magpie's current `main` again**: the pin
+  moves from `7530d696` to `4bb6a2cc` (410 commits, 0.1.7603's build series; the last ten fix Claude usage reading at "When I ask", signed-out gateway 401s, plugin Discover rows, Workers AI model names, Cursor Private Inference's version row, a shared routing group staying answered, a plugin page reply cut after its first event, and closing the window giving back memory).
+  Merged across the engine: the Claude usage/allowance series, masking CPU
+  work, Cloudflare Workers AI (FLUX, Leonardo and embedding models), memory
+  learning from Alma/Droid/Cline/DeepSeek Harness sessions, CLI terminal
+  anti-injection, gateway key badges, billion-context, artifact commands
+  ending with the app, Windows back-button styling, plugins added from a
+  folder or file into sync, skill checks (hooks/MCP/SKILL.md command scans),
+  gateway and provider plugins/accounts work, the split Droid/Cline/dsh/Alma
+  transcript readers (with the fork's `At`/`Parent` and dsh streamed-reply
+  handling kept), the GUI phone strip, site documentation pages and the new
+  test guards. The AgentFerry brand, icons, default ports, plugin scope, fork
+  features and `engine/UPSTREAM` pin are kept; `engine/site` stays trimmed to
+  the fork's own page set.
 - **Synced the engine to upstream Magpie's current `main`**: the pin moves
   from `baf6f86d` to `7530d696` (1310 commits, 0.1.7338's build series).
   Merged across the engine: the GUI shell and page work (adaptive sidebar,
@@ -28,7 +42,7 @@
   artifact visitor comments, the gateway saving what was sent when its
   listener fails, PII turn-scoped masking, per-provider refresh, S3/WebDAV
   User-Agent, Claude paste-cache cleanup and the sync docs pages).
-- `plugin.MagpieCompatVersion` is now `0.1.7338`, the release the pin names;
+- `plugin.MagpieCompatVersion` is now `0.1.7603`, the release the pin names;
   `engine/UPSTREAM`, `docs/UPSTREAM.md`, `docs/ENGINE.md` and `engine/README.md`
   name the new pin.
 - The artifact share-server prompt follows this fork's semantics (blank turns
