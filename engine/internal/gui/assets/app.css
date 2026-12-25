@@ -32,7 +32,7 @@
      1.77:1). Over a background image appearance.go inks them again for
      the picture's own dark end (wallInkCSS) */
   --muted: #5f6f67;
-  --faint: #7d8d84;
+  --faint: #65726a;
   --accent: #0b6e5b;
   --accent-soft: #dff3ea;
   --accent-fg: #ffffff;
@@ -65,7 +65,7 @@
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
   --code: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --logo-invert: 0;
-  --tk-s: #1a7f45; --tk-k: #7c3aed; --tk-f: #1d4ed8; --tk-n: #9a6415; --tk-v: #0e7490; --tk-o: #a21caf; --tk-c: #7d8d84;
+  --tk-s: #1a7f45; --tk-k: #7c3aed; --tk-f: #1d4ed8; --tk-n: #9a6415; --tk-v: #0e7490; --tk-o: #a21caf; --tk-c: #65726a;
   /* what a chart tells apart: providers, agents, models */
   --c1: #2563eb; --c2: #d97706; --c3: #059669; --c4: #db2777; --c5: #0891b2; --c6: #7c3aed; --c7: #64748b;
 }
@@ -245,9 +245,9 @@ body.linux.panel { --panel-tint: var(--bg); }
 }
 :root[data-theme="dark"] body.panel { --bg: #0d1814; --card: #10201b; --card-2: #0e1b16; --line: rgba(190, 255, 230, .08); --line-2: rgba(190, 255, 230, .06); --pill: #16302a; --pill-hover: #1b352e; --pill-line: rgba(190, 255, 230, .12); --pill-shadow: 0 1px 2px rgba(0, 0, 0, .28); --muted: #9aada4; --faint: #8a9d94; --card-edge: inset 0 0 0 1px rgba(190, 255, 230, .07); }
 @media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) body.panel { --bg: #eef5f0; --card: #ffffff; --card-2: #f7faf7; --line: rgba(16, 48, 38, .09); --line-2: rgba(16, 48, 38, .07); --pill: #ffffff; --pill-hover: #e7f0ea; --skel: #e9f1eb; --skel-hi: #dce9e1; --pill-line: rgba(16, 48, 38, .14); --pill-shadow: 0 1px 1px rgba(16, 48, 38, .06); --faint: #6b7d73; --card-edge: 0 0 0 1px rgba(16, 48, 38, .06), 0 1px 2px rgba(16, 48, 38, .04); }
+  :root:not([data-theme="dark"]) body.panel { --bg: #eef5f0; --card: #ffffff; --card-2: #f7faf7; --line: rgba(16, 48, 38, .09); --line-2: rgba(16, 48, 38, .07); --pill: #ffffff; --pill-hover: #e7f0ea; --skel: #e9f1eb; --skel-hi: #dce9e1; --pill-line: rgba(16, 48, 38, .14); --pill-shadow: 0 1px 1px rgba(16, 48, 38, .06); --faint: #65726a; --card-edge: 0 0 0 1px rgba(16, 48, 38, .06), 0 1px 2px rgba(16, 48, 38, .04); }
 }
-:root[data-theme="light"] body.panel { --bg: #eef5f0; --card: #ffffff; --card-2: #f7faf7; --line: rgba(16, 48, 38, .09); --line-2: rgba(16, 48, 38, .07); --pill: #ffffff; --pill-hover: #e7f0ea; --skel: #e9f1eb; --skel-hi: #dce9e1; --pill-line: rgba(16, 48, 38, .14); --pill-shadow: 0 1px 1px rgba(16, 48, 38, .06); --faint: #6b7d73; --card-edge: 0 0 0 1px rgba(16, 48, 38, .06), 0 1px 2px rgba(16, 48, 38, .04); }
+:root[data-theme="light"] body.panel { --bg: #eef5f0; --card: #ffffff; --card-2: #f7faf7; --line: rgba(16, 48, 38, .09); --line-2: rgba(16, 48, 38, .07); --pill: #ffffff; --pill-hover: #e7f0ea; --skel: #e9f1eb; --skel-hi: #dce9e1; --pill-line: rgba(16, 48, 38, .14); --pill-shadow: 0 1px 1px rgba(16, 48, 38, .06); --faint: #65726a; --card-edge: 0 0 0 1px rgba(16, 48, 38, .06), 0 1px 2px rgba(16, 48, 38, .04); }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: default; appearance: none; -webkit-appearance: none; text-align: center; }
 /* the text button's base, before any rule naming one: a later .text won over
    .led-spd-check's 0 padding, and 检查… sat low in its 20px */
